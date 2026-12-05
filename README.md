@@ -24,9 +24,9 @@ Not sure? Get the **NM-CYD-C5**: it has the largest screen and a ready-made inst
 
 ## Install in 3 steps
 
-1. **Download** [SignalScout-Offline-Flasher.html](https://github.com/VALE-SOLUTIONS/SignalScout/releases/latest/download/SignalScout-Offline-Flasher.html) from the latest release.
-2. **Open** it in desktop **Chrome** or **Edge** (it works offline, straight from your Downloads folder).
-3. **Plug in** the board's USB-C port, click **Connect board**, then **Install**. The installer enters download mode, checks the chip and verifies the write.
+1. **Choose** the [online installer](https://vale-solutions.github.io/SignalScout/) to load the currently hosted firmware, or [download the offline installer](https://github.com/VALE-SOLUTIONS/SignalScout/releases/latest/download/SignalScout-Offline-Flasher.html).
+2. **Open** the online page or downloaded file in desktop **Chrome** or **Edge**. The online installer needs internet; the downloaded installer works offline.
+3. **Connect** the board's native USB-C port, click **Connect board**, then **Install**. Both installers check the chip and verify the write.
 
 Want to try it first? The [offline simulator](https://github.com/VALE-SOLUTIONS/SignalScout/releases/download/v1.19.0/SignalScout-Offline-Simulator.html) runs in your browser with demo signals, no hardware needed ([guide](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Offline-Simulator)).
 
@@ -125,7 +125,7 @@ In landscape only the icon is shown. Without a battery the firmware version is s
 
 - [SignalScout Wiki](https://github.com/VALE-SOLUTIONS/SignalScout/wiki)
 - [Installation, recovery, calibration and controls](docs/scanner.md)
-- [Build from source](docs/build.md) · [Manual flash images and offsets](firmware/README.md) · [Offline flasher source](tools/offline-flasher)
+- [Build from source](docs/build.md) · [Manual flash images and offsets](firmware/README.md) · [Browser flasher source](tools/offline-flasher)
 - [Validation and remaining hardware checks](docs/validation.md) · [Composite Bench](docs/composite-bench.md)
 - [Recovered code and video provenance](docs/reused-sources.md) · [Branding and compatibility](docs/branding.md)
 

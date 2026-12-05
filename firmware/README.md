@@ -2,7 +2,8 @@
 
 The standard release is **SignalScout 1.19.0**, built for the RockBase NM-CYD-C5
 with ESP32-C5, 16 MB flash and 8 MB PSRAM. The
-[latest offline installer](https://github.com/VALE-SOLUTIONS/SignalScout/releases/latest/download/SignalScout-Offline-Flasher.html)
+[online installer](https://vale-solutions.github.io/SignalScout/) loads the
+currently hosted firmware, while the [offline installer](https://github.com/VALE-SOLUTIONS/SignalScout/releases/latest/download/SignalScout-Offline-Flasher.html)
 bundles all three images.
 
 | File | Flash address |

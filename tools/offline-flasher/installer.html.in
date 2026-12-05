@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>SignalScout Offline Installer</title>
+  <meta http-equiv="Content-Security-Policy" content="@@CSP@@">
+  <title>SignalScout @@INSTALLER_LABEL@@</title>
   <style>
     :root { color-scheme: dark; font: 16px/1.5 system-ui, sans-serif; color: #eef3fa; background: #0a0e14; }
     * { box-sizing: border-box; }
@@ -54,7 +54,7 @@
   <main>
     <header>
       <h1>SignalScout</h1>
-      <p class="subtitle">Offline firmware installer for the RockBase NM-CYD-C5</p>
+      <p class="subtitle">@@INSTALLER_SUBTITLE@@</p>
     </header>
     <div class="layout">
       <section class="panel" aria-labelledby="install-heading">
@@ -86,9 +86,9 @@
         </div>
       </section>
       <section class="panel" aria-labelledby="firmware-heading">
-        <h2 id="firmware-heading">Bundled firmware</h2>
+        <h2 id="firmware-heading">@@FIRMWARE_HEADING@@</h2>
         <dl>
-          <div><dt>Release</dt><dd>@@VERSION@@</dd></div>
+          <div><dt>Release</dt><dd id="release-version">@@VERSION@@</dd></div>
           <div><dt>Target</dt><dd>ESP32-C5 · 16 MB flash</dd></div>
         </dl>
         <table aria-label="Flash layout">
@@ -104,7 +104,7 @@
     <footer>
       <details>
         <summary>Licenses and source</summary>
-        <p>See the <a href="https://github.com/VALE-SOLUTIONS/SignalScout/tree/@@SOURCE_TAG@@">SignalScout source and notices</a>. The firmware is GPL-3.0-only. Bundled installer dependencies retain their license notices below.</p>
+        <p>See the <a id="source-link" href="https://github.com/VALE-SOLUTIONS/SignalScout/tree/@@SOURCE_TAG@@">SignalScout source and notices</a>. The firmware is GPL-3.0-only. Bundled installer dependencies retain their license notices below.</p>
         <pre>@@LICENSES@@</pre>
       </details>
     </footer>
@@ -114,9 +114,11 @@
   <script>@@MD5@@</script>
   <script type="module">
     const get = id => document.getElementById(id);
-    const manifest = JSON.parse(get("manifest").textContent);
+    const config = JSON.parse(get("manifest").textContent);
     const serial = navigator.serial;
     const sizeMiB = 1024 * 1024;
+    let manifest;
+    let firmwareImages = [];
     let tools;
     let session;
     let busy = false;
@@ -134,7 +136,7 @@
     }
 
     function controls() {
-      get("connect").disabled = !tools || busy || Boolean(session);
+      get("connect").disabled = !tools || !firmwareImages.length || busy || Boolean(session);
       get("connect-manual").disabled = get("connect").disabled;
       get("disconnect").hidden = !session;
       get("disconnect").disabled = busy;
@@ -156,6 +158,66 @@
 
     function md5(bytes) {
       return SparkMD5.ArrayBuffer.hash(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+    }
+
+    async function fetchChecked(url, expectedStatus = 200) {
+      const response = await fetch(url, { cache: "no-store" });
+      if (response.status !== expectedStatus) {
+        throw new Error(`Download failed (${response.status}): ${url}`);
+      }
+      return response;
+    }
+
+    function checkLayout(images) {
+      const [bootloader, partitions, app] = images.map(image => image.data);
+      for (const image of [bootloader, app]) {
+        if (image[0] !== 0xe9 || new DataView(image.buffer, image.byteOffset).getUint16(12, true) !== 23 ||
+            image[2] !== 0x02 || image[3] !== 0x4f) {
+          throw new Error("The release does not contain an ESP32-C5 image for 16 MB flash.");
+        }
+      }
+      if (bootloader.length > 0x6000 || partitions.length > 0x1000 || app.length > 0x200000) {
+        throw new Error("A release image exceeds its flash region.");
+      }
+      const view = new DataView(partitions.buffer, partitions.byteOffset);
+      const records = [0, 32, 64].map(offset => [
+        view.getUint16(offset, true), view.getUint8(offset + 2), view.getUint8(offset + 3),
+        view.getUint32(offset + 4, true), view.getUint32(offset + 8, true),
+      ]);
+      const expected = [[0x50aa, 1, 2, 0x9000, 0x6000], [0x50aa, 1, 1, 0x11000, 0x1000],
+        [0x50aa, 0, 0, 0x20000, 0x200000]];
+      if (JSON.stringify(records) !== JSON.stringify(expected)) {
+        throw new Error("The release does not use the standalone SignalScout partition map.");
+      }
+    }
+
+    async function loadFirmware() {
+      if (config.mode !== "online") {
+        manifest = config;
+        firmwareImages = manifest.images.map(image => ({
+          ...image,
+          data: Uint8Array.from(atob(image.base64), byte => byte.charCodeAt(0)),
+        }));
+      } else {
+        status(`Downloading and verifying SignalScout ${config.version}…`);
+        const base = new URL(config.firmwarePath, document.baseURI);
+        const fetched = await Promise.all(config.images.map(async image => {
+          const response = await fetchChecked(new URL(image.path, base));
+          const data = new Uint8Array(await response.arrayBuffer());
+          const actual = hex(new Uint8Array(await crypto.subtle.digest("SHA-256", data)));
+          if (!image.sha256 || actual !== image.sha256) {
+            throw new Error(`The ${image.name} image failed its SHA-256 check.`);
+          }
+          return { ...image, data, size: data.length, sha256: actual };
+        }));
+        const app = fetched[2].data;
+        const appVersion = new TextDecoder().decode(app.subarray(48, 80)).split("\0", 1)[0];
+        if (appVersion !== config.version) throw new Error("The firmware version does not match the hosted installer.");
+        firmwareImages = fetched;
+        manifest = { version: config.version, images: fetched };
+      }
+      get("release-version").textContent = manifest.version;
+      checkLayout(firmwareImages);
     }
 
     async function close(transport = session?.transport) {
@@ -215,13 +277,13 @@
     }
 
     async function writeFirmware({ loader }) {
-      progress("Checking the bundled firmware", 0);
+      progress("Checking firmware integrity", 0);
       const images = [];
-      for (const image of manifest.images) {
-        const data = Uint8Array.from(atob(image.base64), byte => byte.charCodeAt(0));
+      for (const image of firmwareImages) {
+        const data = image.data;
         const checksum = hex(new Uint8Array(await crypto.subtle.digest("SHA-256", data)));
         if (data.length !== image.size || checksum !== image.sha256) {
-          throw new Error(`The bundled ${image.name} failed its integrity check.`);
+          throw new Error(`The ${image.name} firmware image failed its integrity check.`);
         }
         images.push({ data, address: image.address });
       }
@@ -305,7 +367,9 @@
     });
 
     if (!serial || !window.isSecureContext) {
-      status("Open this downloaded HTML file in desktop Chrome or Microsoft Edge to enable USB serial access.", true);
+      status(config.mode === "online"
+        ? "Open this page over HTTPS in desktop Chrome or Microsoft Edge to enable USB serial access."
+        : "Open this downloaded HTML file in desktop Chrome or Microsoft Edge to enable USB serial access.", true);
     } else {
       serial.addEventListener("disconnect", async event => {
         if (busy || event.target !== session?.port) return;
@@ -314,17 +378,19 @@
         get("progress-wrap").hidden = true;
         status("The CYD was disconnected. Reconnect it to continue.", true);
       });
-      const url = URL.createObjectURL(new Blob([get("esptool-bundle").textContent], { type: "text/javascript" }));
       try {
+        const url = URL.createObjectURL(new Blob([get("esptool-bundle").textContent], { type: "text/javascript" }));
         tools = await import(url);
-        status("Ready to connect. The installer will enter download mode over USB.");
-      } catch (error) {
-        log(`Flasher load failed: ${error.message}\n`);
-        status("The embedded flasher could not load. Open a fresh copy of the installer in Chrome or Edge.", true);
-      } finally {
         URL.revokeObjectURL(url);
-        controls();
+        await loadFirmware();
+        status(`Ready to connect. Release ${manifest.version} will be installed.`);
+      } catch (error) {
+        log(`Installer initialization failed: ${error.message}\n`);
+        status(config.mode === "online"
+          ? "Could not download and verify the hosted firmware. Check your internet connection, then reload."
+          : "The embedded flasher could not load. Open a fresh copy of the installer in Chrome or Edge.", true);
       }
+      controls();
     }
   </script>
 </body>

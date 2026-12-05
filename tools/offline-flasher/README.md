@@ -1,4 +1,6 @@
-# SignalScout offline installer
+# SignalScout browser installers
+
+For an internet-connected install, open the [online installer](https://vale-solutions.github.io/SignalScout/) in desktop Chrome or Edge. It downloads the currently hosted firmware from the same site and checks each image against the builder-verified SHA-256 values before enabling installation.
 
 Download the [latest offline installer](https://github.com/VALE-SOLUTIONS/SignalScout/releases/latest/download/SignalScout-Offline-Flasher.html)
 and open it directly in desktop Chrome or Edge. It installs SignalScout
@@ -29,6 +31,12 @@ release images against their SHA-256 checksums.
 New-Item -ItemType Directory -Force offline-packages
 npm pack esptool-js@0.7.1 pako@2.1.0 atob-lite@2.0.0 spark-md5@3.0.2 --pack-destination offline-packages
 python tools/offline-flasher/build.py offline-packages SignalScout-Offline-Flasher.html
+```
+
+For the hosted online installer, pass `--online` and write the generated page to the site root. The command writes the verified firmware images alongside `index.html`:
+
+```powershell
+python tools/offline-flasher/build.py offline-packages site/index.html --online
 ```
 
 With the tarballs present, the build also runs offline. It bundles the standard

@@ -237,7 +237,7 @@ sleep calls to the scan loop. Real RF correlation remains unverified without a V
 
 ## Installation and recovery
 
-For a browser install, download the [offline flasher](https://github.com/VALE-SOLUTIONS/SignalScout/releases/latest/download/SignalScout-Offline-Flasher.html) and open it in desktop Chrome or Edge. Connect the native USB-C port and select **Connect board** to enter download mode automatically. The page offers a verified stock backup before installation. See the [flasher guide](../tools/offline-flasher) for manual connection and rebuild instructions.
+For a browser install, use the [online installer](https://vale-solutions.github.io/SignalScout/) in desktop Chrome or Edge to load and verify the currently hosted firmware, or download the [offline flasher](https://github.com/VALE-SOLUTIONS/SignalScout/releases/latest/download/SignalScout-Offline-Flasher.html) and open it from disk. Both installers connect over the native USB-C port, offer a verified stock backup, and verify images before writing. The online installer needs an internet connection. See the [flasher guide](../tools/offline-flasher) for manual connection and rebuild instructions.
 
 Use the **native ESP32 USB-C connector** and close serial monitors or flashers that could hold the port open. Find the current port with:
 

@@ -53,7 +53,7 @@ def check_layout(bootloader, partitions, app):
         raise ValueError("Expected the standalone Scout partition map")
 
 
-def build(packages, app_path, output):
+def build(packages, app_path, output, online=False):
     bootloader = read_release(FIRMWARE, "bootloader/bootloader.bin")
     partitions = read_release(FIRMWARE, "partition_table/partition-table.bin")
     app = read_release(app_path.parent, app_path.name)
@@ -61,12 +61,25 @@ def build(packages, app_path, output):
     version = app[48:80].split(b"\0", 1)[0].decode("ascii")
     sections = [("Bootloader", 0x2000, bootloader), ("Partition table", 0x8000, partitions),
                 ("SignalScout", 0x20000, app)]
+    image_paths = ("bootloader/bootloader.bin", "partition_table/partition-table.bin", "signal_scout.bin")
     manifest = {"version": version, "images": [
         {"name": name, "address": address, "size": len(data), "sha256": digest(data),
-         "base64": base64.b64encode(data).decode("ascii")}
-        for name, address, data in sections
+         **({"path": path} if online else {"base64": base64.b64encode(data).decode("ascii")})}
+        for (name, address, data), path in zip(sections, image_paths)
     ]}
+    if online:
+        manifest["mode"] = "online"
+        manifest["firmwarePath"] = "firmware/"
     replacements = {
+        "CSP": ("default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; "
+                "connect-src 'self'; base-uri 'none'; form-action 'none'"
+                if online else
+                "default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; "
+                "connect-src 'none'; base-uri 'none'; form-action 'none'"),
+        "INSTALLER_LABEL": "Online Installer" if online else "Offline Installer",
+        "INSTALLER_SUBTITLE": ("Online firmware installer for the RockBase NM-CYD-C5"
+                               if online else "Offline firmware installer for the RockBase NM-CYD-C5"),
+        "FIRMWARE_HEADING": "Latest firmware" if online else "Bundled firmware",
         "VERSION": html.escape(version),
         "SOURCE_TAG": html.escape(f"v{version}"),
         "IMAGES": "\n".join(f"<tr><td>{name}</td><td><code>0x{address:X}</code></td></tr>" for name, address, _ in sections),
@@ -86,6 +99,11 @@ def build(packages, app_path, output):
         page = page.replace(token, value)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(page, encoding="utf-8", newline="\n")
+    if online:
+        for (_, _, data), path in zip(sections, image_paths):
+            firmware_path = output.parent / "firmware" / path
+            firmware_path.parent.mkdir(parents=True, exist_ok=True)
+            firmware_path.write_bytes(data)
     print(f"{output}  {digest(output.read_bytes())}")
 
 
@@ -95,5 +113,6 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path, help="output HTML file")
     parser.add_argument("--app", type=Path, default=FIRMWARE / "signal_scout.bin",
                         help="path to a released app with a SHA256SUMS.txt in the same folder")
+    parser.add_argument("--online", action="store_true", help="build a hosted installer and its firmware files")
     args = parser.parse_args()
-    build(args.packages, args.app, args.output)
+    build(args.packages, args.app, args.output, args.online)
