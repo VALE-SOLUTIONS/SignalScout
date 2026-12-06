@@ -44,7 +44,7 @@ SignalScout needs an **ESP32-C5**, the only ESP32 that receives 5.8 GHz.
 | **RockBase NM-CYD-C5** | 2.8" 320×240 | ✅ | clicks only | ✅ | — | [Selectable installer](https://vale-solutions.github.io/SignalScout/) |
 | **Waveshare ESP32-C5-Touch-LCD-1.69** | 1.69" 240×280 | ✅ | ✅ speaker | — | ✅ LiPo % | [Selectable installer](https://vale-solutions.github.io/SignalScout/) · stable (user-reported) |
 | **Waveshare ESP32-C5-LCD-1.47** | 1.47" 172×320 | BOOT button | — | ✅ | — | [Selectable installer](https://vale-solutions.github.io/SignalScout/) · stable (user-reported) |
-| **NiceMCU ESP32-C5 Mini** (no screen) | — | None by default (optional encoder) | None by default (optional buzzer) | ✅ | ✅ ADC | [Selectable installer](https://vale-solutions.github.io/SignalScout/) · experimental |
+| **NiceMCU ESP32-C5 Mini** (no screen) | — | — | — | ✅ | ✅ ADC | [Selectable installer](https://vale-solutions.github.io/SignalScout/) · experimental |
 
 Not sure? Get the **NM-CYD-C5**: it has the largest screen. All four boards use the same selectable installer; choose your exact model before connecting.
 
