@@ -1,47 +1,40 @@
 # Firmware images
 
-The universal **installer release is 1.20.1**. Its [release notes](../docs/releases/v1.20.1.md)
-list the board packages and their actual firmware versions. The working firmware
-bytes have not been rebuilt or renumbered for this installer release.
+**SignalScout 1.21.0** rebuilds all four C5 packages from the current personal-build
+feature baseline, without embedded private wallpaper. The CYD no longer uses the
+older 1.19.0 prebuilt image. [Release notes](../docs/releases/v1.21.0.md).
 
-The standard release is **SignalScout 1.19.0**, built for the RockBase NM-CYD-C5
-with ESP32-C5, 16 MB flash and 8 MB PSRAM. The
-[online installer](https://vale-solutions.github.io/SignalScout/) loads the
-selected board's firmware. Its download link saves a self-contained
-[offline installer](https://vale-solutions.github.io/SignalScout/SignalScout-Offline-Flasher.html)
-with all four C5 packages.
+The three display boards report 1.21.0 and are labeled Stable (user-reported).
+Headless reports 1.21.0-headless and remains Experimental. Hardware verification
+of each exact rebuild is separate from the user's stable-build designation.
 
-Choose the exact board model before connecting. The NM-CYD-C5 package below is
-the unchanged 1.19.0 release; the other three board packages are in
-[`variants/`](variants), each with its own images, flash arguments, checksums,
-saved SDK configuration and source revision. [C5 board comparison](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Board-Variants).
+Use the [online installer](https://vale-solutions.github.io/SignalScout/) or its
+[offline download](https://vale-solutions.github.io/SignalScout/SignalScout-Offline-Flasher.html)
+and select the exact board. Both modes contain these same packages.
 
-| NM-CYD-C5 file | Flash address |
-|---|---|
-| `bootloader/bootloader.bin` | `0x2000` |
-| `partition_table/partition-table.bin` | `0x8000` |
-| `signal_scout.bin` | `0x20000` |
+| Board | Directory | Flash |
+| --- | --- | --- |
+| RockBase NM-CYD-C5 | This directory | 16 MB |
+| Waveshare C5 Touch LCD 1.69 | `variants/waveshare-c5-touch169` | 16 MB |
+| Waveshare C5 LCD 1.47 | `variants/waveshare-c5-lcd147` | 4 MB |
+| NiceMCU C5 Mini (headless) | `variants/headless-c5-mini` | 4 MB |
 
-For manual installation on a stock board, write all three images.
-On a board with the verified standalone Scout partition map, write only
-the app at `0x20000` for a firmware update. `flasher_args.json` lists the
-offsets and flash settings. `SHA256SUMS.txt` covers the three binaries.
+Every package includes `build-info.json`, `flasher_args.json`, `SHA256SUMS.txt`
+and the exact SDK configuration (`sdkconfig.scout` here, `sdkconfig.board` in the
+variant folders). All firmware source references point to
+`4e7736698b999d5f7c0f8f48bd6df47bd7cf8115`.
 
-See the [scanner guide](../docs/scanner.md#installation-and-recovery) for backup,
-download mode, and recovery.
+The display boards write bootloader at `0x2000`, partition table at `0x8000`, and
+application at `0x20000`. Headless also requires `ota_data_initial.bin` at `0xF000`.
+Use the complete package for first installation, or its own verified app/layout
+for an app-only update. A full-chip erase is not part of the normal installer.
 
-See the [build guide](../docs/build.md) for the source and exact release configuration.
+Private embedded images are absent. Optional SD wallpapers still work;
+`WALLPAPER OFF` disables them and saves the setting. The connected CYD and watch
+were write-verified and boot-checked with wallpaper Off.
 
-The two Waveshare packages use the same offsets with their board-specific
-applications and bootloaders. The headless Mini uses a two-slot OTA partition map
-and also needs `ota_data_initial.bin` at `0xF000`. Use its `flasher_args.json`,
-or let either universal browser installer write the complete package.
+`hardware-validation.json` retains exact historical confirmation hashes. The
+current Stable label follows the user's requested personal-build designation;
+changing an image no longer automatically relabels it Testing pending.
 
-The Waveshare C5 Touch LCD 1.69 and C5 LCD 1.47 builds are **tested** on hardware,
-as confirmed by the user on 5 December 2026. The headless Mini remains
-**experimental**, pending its hardware testing.
-
-`hardware-validation.json` records the exact image hashes covered by hardware
-confirmation. Changing any image in a display-board package makes the installer
-show **Testing pending** until that package is confirmed. Build and browser tests
-never promote a package to Tested.
+[Build instructions](../docs/build.md) · [Browser installer](../tools/offline-flasher)

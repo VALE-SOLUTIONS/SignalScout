@@ -1,0 +1,10 @@
+{
+  "board": "nm-cyd-c5",
+  "sourceRef": "4e7736698b999d5f7c0f8f48bd6df47bd7cf8115",
+  "idfVersion": "v6.0.2",
+  "version": "1.21.0",
+  "sdkconfigSha256": "d81ec64f1a28b2e32d180d92e6391be5c13a9e04f30c7b420cfe402298a70be1",
+  "baseline": "Latest local personal firmware feature code; custom wallpaper embedding excluded.",
+  "validation": "Stable personal-build line, user-reported; exact hardware verification is separate.",
+  "embeddedPersonalWallpaper": false
+}

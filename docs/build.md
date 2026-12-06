@@ -2,12 +2,11 @@
 
 To install without compiling, use the [online installer](https://vale-solutions.github.io/SignalScout/)
 and select your exact C5 board, or download its universal offline HTML. Both
-contain packages for all four C5 variants. The NM-CYD-C5 image is the released
-build. Both Waveshare display builds are tested on hardware (user confirmed);
-the headless Mini remains experimental, pending testing. Their source revisions, saved SDK
-configurations and checksums are in [`firmware/variants`](../firmware/variants).
+contain packages for all four C5 variants. All display-board packages are firmware 1.21.0 from the stable personal-build
+line (user-reported). Headless is 1.21.0-headless and remains experimental.
+Every package records source, configuration and checksums under [`firmware`](../firmware).
 
-Use [ESP-IDF 6.0.2](https://github.com/espressif/esp-idf/tree/7101770dc6db2667b3c477cc31365dd1acd6db4e) at commit `7101770dc6db2667b3c477cc31365dd1acd6db4e`, with its recursive submodules and ESP32-C5 tools installed. The 1.19.0 release uses Rust 1.100.0 and Espressif's RISC-V GCC 15.2 toolchain (`esp-15.2.0_20251204`). Put Cargo on PATH in the activated ESP-IDF shell. CMake builds the core offline from the committed lockfile.
+Use [ESP-IDF 6.0.2](https://github.com/espressif/esp-idf/tree/7101770dc6db2667b3c477cc31365dd1acd6db4e) at commit `7101770dc6db2667b3c477cc31365dd1acd6db4e`, with its recursive submodules and ESP32-C5 tools installed. The 1.21.0 release uses Rust 1.100.0 and Espressif's RISC-V GCC 15.2 toolchain (`esp-15.2.0_20251204`). Put Cargo on PATH in the activated ESP-IDF shell. CMake builds the core offline from the committed lockfile.
 
 Run from the repository root in PowerShell.
 
@@ -22,7 +21,7 @@ $defaults = 'sdkconfig.defaults;sdkconfig.defaults.esp32c5;sdkconfig.defaults.cy
 idf.py -C espsoup -B $build -DIDF_TARGET=esp32c5 "-DSDKCONFIG=$config" "-DSDKCONFIG_DEFAULTS=$defaults" -DSCOUT_VIDEO_PROBE=OFF build
 ```
 
-### Waveshare ESP32-C5-LCD-1.47 (tested)
+### Waveshare ESP32-C5-LCD-1.47 (stable personal-build baseline)
 
 The same source builds for the Waveshare 1.47" board (ESP32-C5HF4, 4 MB flash, no PSRAM, 172 x 320, no touch). Add its defaults file:
 
@@ -33,7 +32,7 @@ idf.py -C espsoup -B build-waveshare -DIDF_TARGET=esp32c5 "-DSDKCONFIG=build-wav
 
 Controls: BOOT short press = next page; hold ~1 s and release = the page's left button; hold 2 s = its right button (on the menu: rotate the screen). An optional rotary encoder (A IO15, B IO27, push TX/GPIO11) turns pages and scrolls the Signal Log. Without PSRAM there is no scan-page waterfall or fullscreen video. To flash, hold BOOT, tap RESET, release BOOT, then `esptool --before no-reset --after watchdog-reset write-flash @flash_args`.
 
-### Waveshare ESP32-C5-Touch-LCD-1.69 (tested)
+### Waveshare ESP32-C5-Touch-LCD-1.69 (stable personal-build baseline)
 
 The Waveshare 1.69" touch board (ESP32-C5HR8, 8 MB PSRAM, 16 MB flash, 240 x 280, CST816S touch) runs the full touch UI, with voice alerts, tones and Geiger clicks on its speaker (ES8311 codec), the PWR key (screen off / hold 3 s to power off) and a LiPo charge indicator from its BQ27220 fuel gauge. It has no RGB LED:
 

@@ -1,8 +1,10 @@
 {
   "board": "headless-c5-mini",
-  "sourceRef": "9a8ccb5b0624fe012a88ae05d8db94de4773b399",
+  "sourceRef": "4e7736698b999d5f7c0f8f48bd6df47bd7cf8115",
   "idfVersion": "v6.0.2",
-  "version": "1.19.0-headless",
+  "version": "1.21.0-headless",
   "sdkconfigSha256": "efe67d9db8d0df3c4762378dc58ac98cb3363bbbe406e378e4de62079c5fa542",
-  "validation": "Build completed; browser installer tested separately. These images have not been freshly flashed to hardware."
+  "baseline": "Latest local personal firmware feature code; custom wallpaper embedding excluded.",
+  "validation": "Experimental headless build; hardware testing remains on standby.",
+  "embeddedPersonalWallpaper": false
 }

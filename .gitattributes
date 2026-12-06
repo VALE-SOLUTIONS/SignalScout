@@ -2,3 +2,4 @@
 *.png binary
 *.ttf binary
 firmware/variants/**/sdkconfig.board text eol=lf
+firmware/sdkconfig.scout text eol=lf

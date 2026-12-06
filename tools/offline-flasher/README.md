@@ -1,13 +1,14 @@
 # SignalScout browser installers
 
-**Installer 1.20.1** is versioned separately from the bundled firmware. Each board
-retains its actual firmware version and source reference. [Release notes](../../docs/releases/v1.20.1.md).
+**Installer 1.21.0** includes freshly rebuilt firmware 1.21.0 for all display
+boards and 1.21.0-headless for the Mini. Every package records its source and
+configuration. [Release notes](../../docs/releases/v1.21.0.md).
 
 Both installers offer a **Board model** selector with a separate firmware package
 for each supported C5 variant: **RockBase NM-CYD-C5**, **Waveshare C5 Touch LCD 1.69**,
-**Waveshare C5 LCD 1.47** and **NiceMCU C5 Mini (headless)**. The NM-CYD-C5 retains
-its 1.19.0 release image. The two Waveshare display builds are tested on hardware (user confirmed).
-The headless Mini remains experimental, with hardware testing pending.
+**Waveshare C5 LCD 1.47** and **NiceMCU C5 Mini (headless)**. The three display builds use the stable personal-build baseline (user-reported),
+without embedded custom wallpaper. The headless Mini remains experimental, with
+hardware testing on standby.
 Source revisions and build configuration are recorded under `firmware/variants/`.
 [Compare C5 boards](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Board-Variants).
 
@@ -110,10 +111,12 @@ vX.Y.Z` verifies a deployed release without writing to GitHub.
 
 `firmware/hardware-validation.json` binds each confirmation to every image hash
 in that board package. The builder derives the displayed status from those
-records. Any changed image, or a missing confirmation, makes a display board
-**Testing pending**. The headless build remains **Experimental** until confirmed.
-Only add or replace a confirmation after the user or hardware tester confirms that
-exact package; passing CI never creates a hardware confirmation.
+records. Exact confirmations apply only to their recorded package hashes. At the user’s
+request, the personal-build line is labeled **Stable (user-reported)** rather
+than automatically changing to Testing pending after a rebuild. This does not
+claim a new hardware test of every image. Headless remains **Experimental**.
+Only add an exact confirmation after the user or tester confirms that package;
+passing CI never creates a hardware confirmation.
 
 Environment-policy reads follow the [GitHub deployment policy API](https://docs.github.com/en/rest/deployments/branch-policies).
 Browser setup follows the [Playwright CI workflow](https://playwright.dev/python/docs/ci-intro).

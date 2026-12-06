@@ -1,8 +1,8 @@
 # SignalScout
 
-[Installer release v1.20.1](https://github.com/VALE-SOLUTIONS/SignalScout/releases/tag/v1.20.1)
-provides the universal C5 flasher. The installer version is separate from each
-board's unchanged firmware version. [Release notes](docs/releases/v1.20.1.md).
+[SignalScout 1.21.0](https://github.com/VALE-SOLUTIONS/SignalScout/releases/tag/v1.21.0)
+updates all four C5 firmware packages to the latest personal-build feature baseline,
+without the embedded custom wallpaper. [Release notes](docs/releases/v1.21.0.md).
 
 **A pocket, receive-only drone signal scanner for the ESP32-C5.** SignalScout listens on 2.4 and 5.8 GHz and tells you, on screen and out loud, when analog FPV video, digital video (DJI / Walksnail), control links (ExpressLRS, DJI) or Remote ID broadcasts are nearby. It never transmits.
 
@@ -20,8 +20,8 @@ SignalScout needs an **ESP32-C5**, the only ESP32 that receives 5.8 GHz.
 | Board | Screen | Touch | Voice + tones | Signal LED | Battery gauge | How to install |
 |---|---|---|---|---|---|---|
 | **RockBase NM-CYD-C5** | 2.8" 320×240 | ✅ | clicks only | ✅ | — | [One-click installer](#install-in-3-steps) |
-| **Waveshare ESP32-C5-Touch-LCD-1.69** | 1.69" 240×280 | ✅ | ✅ speaker | — | ✅ LiPo % | [Select board in installer](#install-in-3-steps) · tested |
-| **Waveshare ESP32-C5-LCD-1.47** | 1.47" 172×320 | BOOT button | — | ✅ | — | [Select board in installer](#install-in-3-steps) · tested |
+| **Waveshare ESP32-C5-Touch-LCD-1.69** | 1.69" 240×280 | ✅ | ✅ speaker | — | ✅ LiPo % | [Select board in installer](#install-in-3-steps) · stable (user-reported) |
+| **Waveshare ESP32-C5-LCD-1.47** | 1.47" 172×320 | BOOT button | — | ✅ | — | [Select board in installer](#install-in-3-steps) · stable (user-reported) |
 | **NiceMCU ESP32-C5 Mini** (no screen) | — | encoder | buzzer | ✅ | ✅ ADC | [Select board in installer](#install-in-3-steps) · experimental |
 
 Not sure? Get the **NM-CYD-C5**: it has the largest screen and a ready-made installer.
@@ -36,7 +36,7 @@ Not sure? Get the **NM-CYD-C5**: it has the largest screen and a ready-made inst
 
 Want to try it first? The [offline simulator](https://github.com/VALE-SOLUTIONS/SignalScout/releases/download/v1.19.0/SignalScout-Offline-Simulator.html) runs in your browser with demo signals, no hardware needed ([guide](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Offline-Simulator)).
 
-> The NM-CYD-C5 retains its release firmware. Both Waveshare display builds are tested on hardware (user confirmed); the headless Mini remains experimental with testing pending; their exact revisions and configurations are recorded in [firmware/variants](firmware/variants). [Build SignalScout yourself](docs/build.md).
+> All three display boards use the stable personal-build line (user-reported), now firmware 1.21.0. Headless remains experimental and reports 1.21.0-headless. Every package records its source and configuration under [firmware](firmware). [Build SignalScout yourself](docs/build.md).
 
 ## How to use it
 
