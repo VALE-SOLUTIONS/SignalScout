@@ -6,6 +6,35 @@ without the embedded custom wallpaper. [Release notes](docs/releases/v1.21.0.md)
 
 **A pocket, receive-only drone signal scanner for the ESP32-C5.** SignalScout listens on 2.4 and 5.8 GHz and tells you, on screen and out loud, when analog FPV video, digital video (DJI / Walksnail), control links (ExpressLRS, DJI) or Remote ID broadcasts are nearby. It never transmits.
 
+## All Features
+- Analog FPV video detection (all 48 A/B/E/F/R/L channels on 2.4/5.8 GHz)
+- Digital video detection (wideband; likely DJI O4 / Avatar based on timing)
+- Control link detection (ExpressLRS and DJI-style 2.4 GHz)
+- Remote ID detection (Wi-Fi and Bluetooth broadcasts)
+- Color-coded signal cards (yellow analog, orange digital, green control, blue Remote ID)
+- Voice alerts with confidence levels (“Possible”, “Likely”, “In close proximity”, “Contact imminent”)
+- Customizable voice (on/off, single/continuous/limited repeat, detailed/simple callout style)
+- Geiger-style clicks with selectable sounds (Classic, Cricket, Scritch, Warble, Ticking)
+- Screen edge flash on signal hits
+- RGB LED indication (on supported boards)
+- Vibration feedback with intensity levels and patterns
+- Sensitivity settings (Low / Medium / High)
+- Per-signal auto-rescan and calibration
+- Display options (orientation, flip, wallpaper from microSD, button opacity, start page)
+- Touch calibration
+- Volume control
+- Spectrum analyzer (live FFT + waterfall for 2.4/5.8 GHz, freeze on hold)
+- Video scanner (auto-sweep, manual band/channel, frequency entry, RSSI/LQ readouts)
+- Signal log (up to 32 detections, scrollable, export to microSD as CSV)
+- Tap cards to open detailed scanners
+- BOOT button controls (mute, dismiss alert, ignore signal permanently)
+- Power button (blank screen / power off)
+- Support for multiple ESP32-C5 boards (NM-CYD-C5, Waveshare 1.69, Waveshare 1.47, NiceMCU Mini)
+- Battery monitoring and low/critical warnings (on 1.69" board)
+- One-click browser installer (online + offline)
+- Browser simulator (online + offline)
+Source build instructions
+
 ## Pick your board
 
 SignalScout needs an **ESP32-C5**, the only ESP32 that receives 5.8 GHz.
