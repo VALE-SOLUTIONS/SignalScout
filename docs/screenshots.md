@@ -114,4 +114,4 @@ Reproduce with `python tools/make_scout_images.py --board waveshare-c5-touch169 
 
 Use `tools/make_scout_images.py --board <board-id> --output <directory>` with Pillow and a host C compiler. The renderer compiles the released C drawing functions and uses demo data. Its assertions check drawing bounds and nonempty captures. On Windows, activate MSVC first. Board profiles and image hashes are saved in each `screenshots.json`.
 
-The offline browser simulator remains the historical 1.19 demo. Its screenshots and downloads are identified separately; it is not the source of these 1.21 firmware captures. Headless has no screen.
+The online and offline simulators now model the 1.21 controls with interactive demo data. Simulator screenshots are identified separately from these actual C-rendered firmware captures. Headless has no screen.

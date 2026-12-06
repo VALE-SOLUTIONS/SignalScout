@@ -4,8 +4,20 @@
 **Download for offline use** on that page. The saved HTML includes all code and
 demo signals and works without a network connection or connected board.
 
-The simulator models the older **1.19 UI**. Current firmware and screenshot
-galleries show **1.21**; the simulator does not establish hardware or RF behavior.
+The simulator models **1.21.0**: the Settings hub, per-signal calibration, Display,
+Alerts, BOOT mute/dismiss/ignore controls, and fullscreen video/plots. Choose the
+CYD, Waveshare 1.69 or Waveshare 1.47 profile; controls follow that board's display,
+buttons, speaker, LED and memory capabilities. Headless has no screen profile.
+
+The watch profile offers battery/charging controls and PWR sleep/power-off. Enable
+demo audio to hear the firmware's recorded voice clips, which the builder embeds
+for offline playback. Click sound packs are browser approximations. Vibration is
+shown as a status, not a physical motor action. Browser timing, signal levels and
+video are illustrative; this does not establish hardware or RF behavior.
+
+Saved 1.19 preferences migrate to a versioned 1.21 storage key. Settings and logs
+are kept locally when the browser allows it. Build the source HTML using the
+command below to include the bundled firmware voice pack in the downloadable file.
 
 Build alongside the checked installer site:
 

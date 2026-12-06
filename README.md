@@ -63,7 +63,7 @@ Both tools are available online and as self-contained offline downloads:
 | Installer | [Select your board and install](https://vale-solutions.github.io/SignalScout/) | [Offline installer — all four C5 boards](https://vale-solutions.github.io/SignalScout/SignalScout-1.21.0-Offline-Flasher.html) |
 | Simulator | [Try the simulator](https://vale-solutions.github.io/SignalScout/simulator/) | [Offline simulator](https://vale-solutions.github.io/SignalScout/SignalScout-1.21.0-Offline-Simulator.html) |
 
-Each online tool offers its own offline download. The simulator needs no hardware and uses demo signals; it models the older 1.19 interface rather than the current 1.21 layout ([guide](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Offline-Simulator)).
+Each online tool offers its own offline download. The simulator needs no hardware and uses demo signals; it now models the 1.21 Settings, Display and Alerts controls for all three display boards ([guide](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Offline-Simulator)).
 
 > All three display boards use the stable personal-build line (user-reported), now firmware 1.21.0. Headless remains experimental and reports 1.21.0-headless. Every package records its source and configuration under [firmware](firmware). [Build SignalScout yourself](docs/build.md).
 

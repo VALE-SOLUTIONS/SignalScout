@@ -34,6 +34,30 @@
     .led { position: absolute; z-index: 3; top: -5px; right: 13px; width: 8px; height: 3px; border-radius: 4px; background: #573235; }
     .led[data-on=true] { background: #e7646c; box-shadow: 0 0 6px #ee646a80; }
     .screen { aspect-ratio: 3 / 4; min-height: 0; overflow: hidden; color: #eaf1fc; font-size: clamp(12px, 4.4cqw, 16px); border-radius: 6px; display: flex; flex-direction: column; }
+    .frame[data-board=watch] .screen { aspect-ratio: 6 / 7; }
+    .frame[data-board=lcd147] .screen { aspect-ratio: 43 / 80; }
+    .frame[data-board=watch][data-orientation=Landscape] .screen { aspect-ratio: 7 / 6; }
+    .frame[data-board=lcd147][data-orientation=Landscape] .screen { aspect-ratio: 80 / 43; }
+    .screen[data-flipped=true] { transform: rotate(180deg); }
+    .screen .pair .tile { min-height: 3.2em; text-align: left; border-left: 4px solid var(--signal, #40dabe); }
+    .screen .pick[data-menu-card] { border-left: 4px solid var(--signal); }
+    .screen .result[data-detected=true] { color: #40dabe; }
+    .screen .bar .badge { max-width: 50%; font-size: .7em; }
+    .frame[data-board=lcd147] .screen { font-size: clamp(12px, 4cqw, 15px); }
+    .frame[data-board=lcd147] .pick .metrics { display: none; }
+    .frame[data-board=lcd147] .bar button { display: none; }
+    .frame[data-board=lcd147] .screen[data-page=menu] .pair { display: none; }
+    .screen .row { min-height: 2.1em; }
+    .frame[data-board=lcd147] .row { flex-wrap: wrap; }
+    .screen[data-wallpaper=true] button { opacity: var(--opacity, 1); }
+    .frame[data-flash=true] { box-shadow: inset 0 0 20px 8px var(--alert-color), 0 0 12px var(--alert-color); border-color: var(--alert-color); }
+    .toast { position: absolute; z-index: 5; left: 9%; right: 9%; top: 42%; padding: 12px 6px; background: #111823; border-radius: 10px; text-align: center; color: #ffc060; pointer-events: none; }
+    .toast:empty { display: none; }
+    .hardware { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .bench select { width: 100%; padding: 7px; }
+    .bench > label { display: block; margin-top: 12px; }
+    #callout { margin-top: 10px; min-height: 1.5em; }
+    .screen .screen-off { display: grid; place-items: center; height: 100%; color: #91a1b6; }
     [data-orientation=Landscape] .screen { aspect-ratio: 4 / 3; font-size: clamp(12px, 3.4cqw, 16px); }
     [data-wallpaper=true] { background: radial-gradient(ellipse at 15% 100%, #235366, transparent 62%), linear-gradient(132deg, #101925 35%, #213b4b 100%); }
     .screen button, .screen select, .screen input { font-size: inherit; line-height: 1.16; min-height: 0; border-radius: 6px; }
@@ -51,6 +75,10 @@
     .row span, .pick span { color: #a9bfd0; }
     .pick span { display: block; font-size: .78em; margin-top: .16em; }
     .menu-cards .pick { min-width: 0; }
+    .screen[data-page=menu] .menu-cards { flex: 1; grid-template-rows: repeat(4, minmax(0, 1fr)); }
+    .screen[data-page=menu] .menu-cards .pick { display: flex; flex-direction: column; justify-content: center; }
+    .screen[data-page=settings] .content { display: grid; grid-template-rows: 3fr 1fr; }
+    .screen[data-page=settings] .content > .pair { grid-template-rows: repeat(3, 1fr); }
     .menu-cards .result[data-detected=true] { color: #71edb9; font-weight: 750; }
     .menu-cards .metrics { color: #a9bfd0; }
     [data-orientation=Landscape] .menu-cards .pick { display: grid; grid-template-columns: 1fr auto; column-gap: .5em; align-items: baseline; padding-block: .24em; }
@@ -99,7 +127,7 @@
 <main>
   <header>
     <h1>SignalScout Offline Simulator</h1>
-    <p class="sub">Explore the 1.19.0 CYD interface with simulated signals. Runs entirely in this browser.</p>
+    <p class="sub">Try the SignalScout 1.21.0 interface and controls with demo signals. No hardware or RF connection.</p>
     <nav class="tool-links" aria-label="SignalScout tools"><a href="https://vale-solutions.github.io/SignalScout/">Online installer</a><a href="https://vale-solutions.github.io/SignalScout/simulator/">Online simulator</a><a href="https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Offline-Simulator">Simulator guide</a></nav>
     <!-- ONLINE_DOWNLOAD -->
   </header>
@@ -108,18 +136,27 @@
       <div class="frame" id="frame">
         <span class="led" id="led" aria-hidden="true"></span>
         <div class="screen" id="screen"></div>
+        <div class="toast" id="toast" role="status" aria-live="polite"></div>
       </div>
-      <p class="device-note">RockBase NM-CYD-C5 · <span id="orientation-note"></span></p>
+      <p class="device-note"><span id="board-note"></span> · <span id="orientation-note"></span></p>
+      <div class="hardware" aria-label="Simulated hardware buttons"><button id="boot-press">BOOT press</button><button id="boot-double">BOOT double press</button><button id="boot-hold">BOOT hold</button><button id="boot-long" hidden>BOOT hold 2 s</button><button id="power-press" hidden>PWR press</button><button id="power-hold" hidden>PWR hold</button></div>
     </section>
     <aside class="panel bench" aria-labelledby="sources-title">
       <h2 id="sources-title">Bench signals</h2>
       <p class="hint">Switch demo sources on or off. Set the analog band, channel and link quality to try different reception conditions.</p>
+      <label>Display board<select id="board"><option value="cyd">RockBase NM-CYD-C5</option><option value="watch">Waveshare C5 Touch LCD 1.69</option><option value="lcd147">Waveshare C5 LCD 1.47</option></select></label>
+      <p class="hint" id="board-help"></p>
+      <button id="audio-enable" type="button">Enable demo audio</button>
+      <p id="callout" class="hint" aria-live="polite"></p>
       <div class="sources" id="sources"></div>
+      <div id="battery-controls" hidden><label>Demo battery <output id="battery-value">76%</output><input id="battery" type="range" min="0" max="100" value="76"></label><label><input id="charging" type="checkbox"> Charging</label></div>
       <button id="restart" type="button">Restart simulated CYD</button>
       <p class="device-note">Signal levels and timing are illustrative.</p>
     </aside>
   </div>
+  <footer class="tool-links"><a href="https://github.com/VALE-SOLUTIONS/SignalScout/tree/main/tools/offline-simulator">Simulator source</a><a href="https://github.com/VALE-SOLUTIONS/SignalScout/blob/main/LICENSE">GPL-3.0 license</a><a href="https://github.com/VALE-SOLUTIONS/SignalScout/blob/main/docs/reused-sources.md">Credits</a></footer>
 </main>
+<!-- VOICE_PACK -->
 <script>
   "use strict";
   const $ = id => document.getElementById(id);
@@ -143,14 +180,16 @@
     control: { kind: "control", label: "Control Links", mhz: 2446, level: -53, unit: "dBFS", dbm: -56, quality: 88 },
     rid: { kind: "rid", label: "Remote ID", level: -61, unit: "dBm", dbm: -61, quality: 92 }
   };
-  const titles = { menu: "SignalScout", scan: "Video Link Scanner", spectrum: "Spectrum", settings: "Settings", control: "Control Link Scanner", rid: "RemoteID Check", log: "Signal Log", bench: "Composite Bench", calibration: "Signal Calibration", analog: "Analog Video", digital: "Digital Video" };
+  const titles = { menu: "SignalScout", scan: "Video", spectrum: "Spectrum", settings: "Settings", display: "Display", alerts: "Alerts", signal: "Signal settings", control: "Control Links", rid: "RemoteID Check", log: "Signal Log", calibration: "Signal Calibration", analog: "Analog Video", digital: "Digital Video" };
   const startPages = { menu: "Main Menu", scan: "Video Scan", control: "Control Links", rid: "Remote ID", spectrum: "Spectrum", log: "Signal Log", settings: "Settings" };
   const tools = { analog: "Analog Video", digital: "Digital Video", control: "Control Links", rid: "Remote ID" };
   const phases = ["analog", "digital", "control", "rid"];
   const patterns = ["Black", "Bars", "Ramp", "Checkerboard", "Moving bar"];
-  const key = "fpv-scout-simulator-1.19";
+  const profiles = { cyd: {name:"RockBase NM-CYD-C5",touch:true,led:true,click:true,vibe:true,sd:true,psram:true}, watch: {name:"Waveshare C5 Touch LCD 1.69",touch:true,voice:true,click:true,psram:true}, lcd147: {name:"Waveshare C5 LCD 1.47",led:true,sd:true} };
+  const colors = {analog:"#ffd200",digital:"#ff7800",control:"#00e65a",rid:"#286eff"};
+  const key = "signalscout-simulator-1.21";
   function load() {
-    try { return JSON.parse(localStorage.getItem(key)) || {}; }
+    try { return JSON.parse(localStorage.getItem(key) || localStorage.getItem("fpv-scout-simulator-1.19")) || {}; }
     catch { return {}; }
   }
   const saved = load();
@@ -158,8 +197,16 @@
     orientation: saved.orientation === "Landscape" ? "Landscape" : "Portrait",
     startup: Object.hasOwn(startPages, saved.startup) ? saved.startup : "menu",
     rescan: saved.rescan !== false,
-    wallpaper: ["Main", "All", "Off"].includes(saved.wallpaper) ? saved.wallpaper : "Off"
+    wallpaper: ["Main", "All", "Off"].includes(saved.wallpaper) ? saved.wallpaper : "Off",
+    board: Object.hasOwn(profiles, saved.board) ? saved.board : "cyd",
+    flipped: saved.flipped === true,
+    opacity: [100,85,70,55,40].includes(saved.opacity) ? saved.opacity : 100,
+    muted: saved.muted === true,
+    alerts: {}
   };
+  const alertOptions = { voice:["On","Off"], repeat:["Single","Continuous","Limited"], minutes:[1,2,5,10,15], style:["Detailed","Simple"], clicks:["Off","On"], pack:["Classic","Cricket","Scritch","Warble","Ticking"], flash:["On","Off"], led:["On","Off"], volume:["Medium","High","Low"], vibration:["Alerts","+ Geiger","Off"], vibeLevel:["High","Low","Medium"], sensitivity:["Medium","High","Low"] };
+  for (const [name,values] of Object.entries(alertOptions)) settings.alerts[name] = values.includes(saved.alerts?.[name]) ? saved.alerts[name] : values[0];
+  const profile = () => profiles[settings.board];
   const references = Object.fromEntries(phases
     .filter(kind => Object.hasOwn(examples, saved.references?.[kind]) && examples[saved.references[kind]].kind === kind)
     .map(kind => [kind, saved.references[kind]]));
@@ -174,7 +221,9 @@
     lock: null, skip: null, deadline: 0, lostAt: 0, lowAt: 0, recheckAt: 0, lastCheck: 0,
     waterfall: false, fullscreen: false, editor: "", graph24: false, hold: false,
     calibration: null, logItem: null, notice: "", pattern: 0, format: "NTSC", ledUntil: 0,
-    seen: {}, analogId: "r4", analogQuality: 96, on: { analog: true, digital: false, control: false, rid: false }
+    seen: {}, analogId: "r4", analogQuality: 96, on: { analog: true, digital: false, control: false, rid: false },
+    signalKind: "analog", alertPage: 0, toastUntil: 0, snoozeUntil: 0, snoozed: {}, ignored: [], lastAlert: null, said: {},
+    dark: false, off: false, battery: 76, charging: false, lastBattery: 0, lastClick: 0, audio: false, wallpaper: 0
   };
   const activeId = kind => state.on[kind] ? (kind === "analog" ? state.analogId : kind) : null;
   const isActive = id => Boolean(id && activeId(examples[id].kind) === id);
@@ -192,6 +241,78 @@
   };
   const axes = (lo, mid, hi) => `<div class="axis"><span>${lo}</span><span>${mid}</span><span>${hi}</span></div>`;
   const bandAxis = is24 => is24 ? axes("2.400", "2.445 GHz", "2.490") : axes("5.362", "5.8 GHz", "5.945");
+  let audioContext, audioEnd = 0, playing = [];
+  const voiceCache = new Map();
+  const voicePack = JSON.parse(document.getElementById("voice-pack")?.textContent || "null");
+  const adpcmSteps = [7,8,9,10,11,12,13,14,16,17,19,21,23,25,28,31,34,37,41,45,50,55,60,66,73,80,88,97,107,118,130,143,157,173,190,209,230,253,279,307,337,371,408,449,494,544,598,658,724,796,876,963,1060,1166,1282,1411,1552,1707,1878,2066,2272,2499,2749,3024,3327,3660,4026,4428,4871,5358,5894,6484,7132,7845,8630,9493,10442,11487,12635,13899,15289,16818,18500,20350,22385,24623,27086,29794,32767];
+  function stopAudio() { for (const node of playing) { try { node.stop(); } catch {} } playing = []; audioEnd = 0; }
+  function say(names) {
+    if (!state.audio || !audioContext || !profile().voice || !voicePack) return;
+    const bytes = Uint8Array.from(atob(voicePack.data), c => c.charCodeAt(0)), view = new DataView(bytes.buffer);
+    for (const name of names) {
+      const id = voicePack.names.indexOf(name);
+      if (id < 0) continue;
+      let buffer = voiceCache.get(name);
+      if (!buffer) {
+        const offset = view.getUint32(2+id*8,true), count = view.getUint32(6+id*8,true);
+        buffer = audioContext.createBuffer(1,count,16000);
+        const samples = buffer.getChannelData(0);
+        let pred = 0, index = 0;
+        for (let i=0;i<count;i++) {
+          const code = bytes[offset+(i>>1)] >> (4*(i&1)) & 15, step = adpcmSteps[index];
+          let diff = step >> 3;
+          if (code&1) diff += step >> 2;
+          if (code&2) diff += step >> 1;
+          if (code&4) diff += step;
+          pred = Math.max(-32768,Math.min(32767,pred+(code&8?-diff:diff)));
+          index = Math.max(0,Math.min(88,index+[-1,-1,-1,-1,2,4,6,8][code&7]));
+          samples[i] = pred/32768;
+        }
+        voiceCache.set(name,buffer);
+      }
+      const node = audioContext.createBufferSource(), gain = audioContext.createGain();
+      node.buffer = buffer; gain.gain.value = {Low:.25,Medium:.5,High:.8}[settings.alerts.volume];
+      node.connect(gain).connect(audioContext.destination);
+      const at = Math.max(audioContext.currentTime,audioEnd);
+      node.start(at); audioEnd = at+buffer.duration; playing.push(node);
+      node.onended = () => { playing = playing.filter(n => n!==node); };
+    }
+  }
+  function clickSound(kind) {
+    if (!state.audio || !audioContext || settings.muted || settings.alerts.clicks!=="On" || !profile().click || audioEnd>audioContext.currentTime) return;
+    const pack = settings.alerts.pack, base = {analog:1700,digital:2100,control:2500,rid:2900}[kind];
+    const count = pack==="Cricket"?3:1;
+    for (let n=0;n<count;n++) {
+      const osc=audioContext.createOscillator(),gain=audioContext.createGain(),at=audioContext.currentTime+n*.025;
+      osc.type=pack==="Scritch"?"sawtooth":"square";
+      osc.frequency.setValueAtTime(base+(pack==="Ticking"?200:0),at);
+      if(pack==="Warble") osc.frequency.linearRampToValueAtTime(base+500,at+.04);
+      gain.gain.setValueAtTime({Low:.025,Medium:.05,High:.08}[settings.alerts.volume],at);
+      gain.gain.exponentialRampToValueAtTime(.001,at+.02);
+      osc.connect(gain).connect(audioContext.destination);osc.start(at);osc.stop(at+.045);
+    }
+  }
+  function toast(text) { $("toast").textContent=text; state.toastUntil=performance.now()+1500; }
+  function mute() { stopAudio();settings.muted=!settings.muted;persist();say([settings.muted?"MUTED":"UNMUTED"]);toast(settings.muted?"Alerts Muted":"Alerts On");if(state.page==="alerts")render(); }
+  function dismiss() {
+    stopAudio();
+    if (performance.now()<state.snoozeUntil) { state.snoozeUntil=0;state.said={};say(["REACKNOWLEDGED"]);toast("Alert Reacknowledged"); }
+    else { state.snoozed=Object.fromEntries(phases.map(kind=>[kind,{id:activeId(kind),level:alertLevel(kind)}]));state.snoozeUntil=performance.now()+300000;say(["SNOOZED"]);toast("Dismissed Alert"); }
+  }
+  function ignore() { stopAudio();if(state.lastAlert){state.ignored.push(state.lastAlert.id);state.ignored=state.ignored.slice(-8);say(["IGNORED"]);toast("Alert Ignored");}else toast("No alert to ignore"); }
+  function alertLevel(kind) {
+    const id=activeId(kind);
+    if(!id || (state.page!=="menu" && state.page!=="scan" && !state.seen[kind]))return 0;
+    if(kind==="analog")return state.page!=="scan"?2:state.lock===id?(quality(id)>=80?4:quality(id)>=60?3:quality(id)<30?1:2):2;
+    if(kind==="digital")return 4;
+    if(kind==="control")return 2;
+    return 3;
+  }
+  function alertAllowed(kind,level) {
+    const id=activeId(kind),snoozed=state.snoozed[kind];
+    return level>=(settings.alerts.sensitivity==="Low"?3:settings.alerts.sensitivity==="High"?1:2)
+      && !state.ignored.includes(id) && !(performance.now()<state.snoozeUntil && snoozed?.id===id && level<=snoozed.level);
+  }
   function observe(id) {
     state.seen[examples[id].kind] = id;
     const now = Date.now();
@@ -208,7 +329,7 @@
     });
   }
   function open(page, kind = "") {
-    Object.assign(state, { page, fullscreen: false, editor: "", notice: "", logItem: null, hold: false });
+    Object.assign(state, { page, fullscreen: false, fullGraph: "", editor: "", notice: "", logItem: null, hold: false });
     if (page === "scan") {
       startScan();
       if (kind === "digital" && state.on.digital) {
@@ -230,12 +351,12 @@
   }
   function menuReadings(kind) {
     const id = state.seen[kind];
-    if (!isActive(id)) return { detected: false, result: "Listening…", metrics: "RSSI — dBm · LQ —" };
+    if (!isActive(id)) return { detected: false, result: "No recent detection", metrics: "" };
     const prompt = { digital: "Digital signal", control: "Likely ELRS" }[kind];
     return {
       detected: true,
       result: prompt ? prompt + " · " + caption(id) : caption(id),
-      metrics: `RSSI ${examples[id].dbm} dBm · LQ ${quality(id)}%`
+      metrics: ""
     };
   }
   function updateMenuReadings() {
@@ -250,11 +371,11 @@
   function menu() {
     const cards = phases.map(kind => {
       return button(`${tools[kind]}<span class="result"></span><span class="metrics"></span>`,
-        "view-" + kind, `class="pick" data-menu-card="${kind}"`);
+        "view-" + kind, `class="pick" style="--signal:${colors[kind]}" data-menu-card="${kind}"`);
     });
     return `<p class="reading" id="menu-phase">Checking ${tools[phases[state.phase]].toLowerCase()}…</p><div class="stack menu-cards">${cards.join("")}</div>
       <div class="pair">${button("Spectrum", "open-spectrum")}${button("Settings", "open-settings")}
-      ${button("Signal Log", "open-log")}${button("Composite", "open-bench")}</div>`;
+      ${button("Signal Log", "open-log")}${button("Alerts", "open-alerts")}</div>`;
   }
   function video() {
     const id = state.lock;
@@ -263,7 +384,7 @@
     const overlay = signal ? `<span class="overlay"><span>${signal.channel} · ${signal.mhz} MHz<br>${signal.standard}</span><span>RSSI ${signal.level} dB<br>LQ ${isActive(id) ? quality(id) : 0}%</span></span>` : "";
     const waiting = state.status === "Digital signal" ? "Wideband activity · video unavailable" : "Waiting for analog video";
     return button(picture + overlay + (id ? "" : `<span class="empty-video">${waiting}</span>`), "fullscreen",
-      `class="video" aria-label="${state.fullscreen ? "Exit" : "Open"} fullscreen video" ${id ? "" : "disabled"}`);
+      `class="video" aria-label="${state.fullscreen ? "Exit" : "Open"} fullscreen video" ${id && profile().psram ? "" : "disabled"}`);
   }
   function scanner() {
     if (state.editor) {
@@ -275,16 +396,37 @@
     }
     const action = state.mode === "manual" ? button("Channel", "edit-channel")
       : state.lock ? button("Continue", "continue") : button("Rescan", "rescan");
-    return graph(state.waterfall ? "waterfall" : "sweep", false, "switch-graph") + bandAxis(false)
+    return graph(state.waterfall && profile().psram ? "waterfall" : "sweep", false, "switch-graph") + bandAxis(false)
       + `<p class="reading channel-readout">${state.tune.channel} · ${state.tune.mhz} MHz</p>` + video()
       + `<div class="actions">${button(state.mode === "auto" ? "Manual" : "Autoscan", "mode", 'class="primary"')}${action}</div>`;
   }
   function config() {
-    return row("Auto rescan", settings.rescan ? "On" : "Off", "auto-rescan")
-      + row("Orientation", settings.orientation, "orientation") + button("Signal Calibration", "open-calibration")
-      + row("Wallpaper", settings.wallpaper, "wallpaper") + button("Test LED", "test-led")
-      + row("Start page", startPages[settings.startup], "startup")
-      + (state.notice ? `<p class="reading" role="status">${state.notice}</p>` : "");
+    const tiles=phases.map(kind=>button({analog:"Analog",digital:"Digital",control:"Control",rid:"Remote ID"}[kind],"signal-"+kind,`class="tile" style="--signal:${colors[kind]}"`));
+    return `<div class="pair">${tiles.join("")}${button("Display","open-display",'class="tile"')}${button("Calibration","open-calibration",'class="tile"')}</div>`+button("Alerts & Sound","open-alerts",'class="row"');
+  }
+  function displaySettings() {
+    return row("Orientation",settings.orientation,"orientation")+row("Flip 180",settings.flipped?"On":"Off","flip")
+      +row("Wallpaper",settings.wallpaper,"wallpaper")+(profile().sd?button("Next wallpaper image","next-image",'class="row"'):"")
+      +(profile().psram?row("Button opacity",settings.opacity+"%","opacity"):"")
+      +row("Start page",startPages[settings.startup],"startup")
+      +(settings.board==="cyd"?button("Calibrate touch","touch-cal",'class="row"'):"");
+  }
+  function alertRows() {
+    const p=profile(),names=[];
+    if(p.voice)names.push(["Voice","voice"],["Voice repeat","repeat"],...(settings.alerts.repeat==="Limited"?[["Repeat every","minutes"]]:[]),["Callout style","style"]);
+    if(p.click)names.push(["Geiger clicks","clicks"],["Click sound","pack"]);
+    if(p.psram)names.push(["Screen flash","flash"]);
+    if(p.led)names.push(["LED","led"]);
+    if(p.click)names.push(["Volume","volume"]);
+    if(p.vibe)names.push(["Vibration","vibration"],...(settings.alerts.vibration!=="Off"?[["Vibration level","vibeLevel"]]:[]));
+    names.push(["Sensitivity","sensitivity"],["Test alerts","test"]);
+    return names;
+  }
+  function alertsPage() {
+    const all=alertRows(),per=settings.orientation==="Landscape"?5:settings.board==="watch"?7:8;
+    const pages=Math.ceil(all.length/per);state.alertPage%=pages;
+    return all.slice(state.alertPage*per,(state.alertPage+1)*per).map(([label,name])=>name==="test"?button(label,"test-alerts",'class="row"'):row(label,settings.alerts[name]+(name==="minutes"?" min":""),"alert-"+name)).join("")
+      +(pages>1?button(`More  ${state.alertPage+1}/${pages}`,"alerts-more",'class="row"'):"");
   }
   function calibration() {
     const cal = state.calibration;
@@ -326,18 +468,31 @@
     const page = state.page;
     const current = document.activeElement;
     const focused = screen.contains(current) ? { action: current.dataset.action, id: current.id } : null;
-    $("frame").dataset.orientation = settings.orientation;
-    $("orientation-note").textContent = settings.orientation;
+    $("frame").dataset.orientation = state.fullscreen ? "Landscape" : settings.orientation;
+    $("frame").dataset.board = settings.board;
+    $("board").value = settings.board;
+    $("board-note").textContent = profile().name;
+    $("board-help").textContent = profile().touch ? "Tap to open; swipe left for Back; hold the screen 1.5 s to mute. BOOT: mute, double press dismiss, hold ignore." : "No touch: BOOT press changes page; BOOT hold runs the left action; hold 2 s runs the right action (rotate on the menu).";
+    $("boot-double").hidden=!profile().touch;$("boot-long").hidden=profile().touch;
+    $("orientation-note").textContent = (state.fullscreen ? "Landscape" : settings.orientation)+(settings.flipped?" · flipped":"");
+    $("power-press").hidden = $("power-hold").hidden = $("battery-controls").hidden = settings.board!=="watch";
+    screen.dataset.flipped = settings.flipped;
+    screen.style.setProperty("--opacity",settings.opacity/100);
     screen.dataset.page = page;
-    screen.dataset.wallpaper = settings.wallpaper === "All" || (settings.wallpaper === "Main" && page === "menu");
-    if (page === "scan" && state.fullscreen && state.lock) {
+    screen.dataset.wallpaper = profile().sd && (settings.wallpaper === "All" || (settings.wallpaper === "Main" && page === "menu"));
+    if (state.off || state.dark) {
+      screen.innerHTML='<button class="screen-off" data-action="wake">'+(state.off?"Powered off — Restart to turn on":"Screen off — tap or press PWR to wake")+'</button>';
+    } else if(state.fullGraph) {
+      screen.innerHTML=graph(state.fullGraph,true,"exit-graph");
+    } else if (page === "scan" && state.fullscreen && state.lock) {
       screen.innerHTML = `<div class="full">${video()}</div>`;
     } else {
-      const title = page === "calibration" && state.calibration ? tools[state.calibration.kind] : titles[page];
-      const badge = page === "scan" && !state.editor ? `<span class="badge">${state.status}</span>` : "";
+      const title = page === "calibration" && state.calibration ? tools[state.calibration.kind] : page==="signal"?tools[state.signalKind]:titles[page];
+      const badge = page === "scan" && !state.editor ? `<span class="badge">${state.status}</span>` : page==="menu"?`<span class="badge">${settings.board==="watch"?state.battery+"%"+(state.charging?" ⚡":""):"v1.21.0"}</span>`:page==="alerts"&&settings.muted?'<span class="badge">MUTED</span>':"";
       const header = `<div class="bar">${page === "menu" ? "" : button("Back", "back")}<h2>${title}</h2>${badge}</div>`;
       const pages = {
-        menu, scan: scanner, settings: config, calibration, log: signalLog,
+        menu, scan: scanner, settings: config, display: displaySettings, alerts: alertsPage, calibration, log: signalLog,
+        signal: () => (state.signalKind==="analog"?row("Auto rescan",settings.rescan?"On":"Off","auto-rescan"):"")+button("Calibrate "+tools[state.signalKind],"calibrate-kind",'class="row"'),
         spectrum: () => graph("sweep", true) + graph("waterfall", true) + bandAxis(state.graph24)
           + `<div class="actions">${button(state.hold ? "Resume" : "Hold", "hold")}${button(state.graph24 ? "5.8 GHz" : "2.4 GHz", "spectrum-band")}</div>`,
         control: () => `<p>${state.on.control ? "Likely ELRS" : "ExpressLRS 2.4 GHz · Listening"}</p>
@@ -345,9 +500,6 @@
           + graph("waterfall", true) + bandAxis(true) + "<p>DJI OcuSync · Listening</p>",
         rid: () => state.on.rid ? `<p class="accent">SIM-DEMO-01</p><p class="reading">Bluetooth · −61 dBm</p><p class="reading">Listening on Wi-Fi and Bluetooth</p>`
           : '<p class="reading">Listening for Remote ID over Wi-Fi and Bluetooth…</p>',
-        bench: () => `<p class="reading">${state.format} · ${patterns[state.pattern]}</p>
-          <div class="video"><canvas width="320" height="184" data-picture="bench" aria-label="Composite test pattern"></canvas></div>
-          <div class="actions">${button(state.format, "format")}${button("Next pattern", "pattern")}</div>`
       };
       screen.innerHTML = header + `<div class="content">${pages[page]()}</div>`;
     }
@@ -494,8 +646,12 @@
     } else Object.assign(cal, { stage: "setup", result: null });
   }
   screen.addEventListener("click", event => {
+    if(state.swallowedClick){state.swallowedClick=false;return;}
+    if(!profile().touch)return;
     const action = event.target.closest("button[data-action]")?.dataset.action;
     if (!action) return;
+    if(action.startsWith("signal-")){state.signalKind=action.slice(7);open("signal");return;}
+    if(action.startsWith("alert-")){const name=action.slice(6),values=alertOptions[name];settings.alerts[name]=values[(values.indexOf(settings.alerts[name])+1)%values.length];persist();render();return;}
     if (action.startsWith("open-")) {
       state.calibration = null;
       open(action.slice(5));
@@ -508,10 +664,11 @@
     }
     switch (action) {
       case "back":
-        if (state.editor) { state.editor = ""; tune(state.tune); }
+        if(state.fullscreen || state.fullGraph){state.fullscreen=false;state.fullGraph="";}
+        else if (state.editor) { state.editor = ""; tune(state.tune); }
         else if (state.logItem) state.logItem = null;
         else if (state.page === "calibration" && state.calibration) state.calibration = null;
-        else { open(state.page === "calibration" ? "settings" : "menu"); return; }
+        else { open(["calibration","display","alerts","signal"].includes(state.page)?"settings":"menu"); return; }
         state.notice = "";
         break;
       case "fullscreen": state.fullscreen = !state.fullscreen; break;
@@ -521,11 +678,22 @@
         break;
       case "rescan": startScan(); break;
       case "continue": startScan(state.lock); break;
-      case "switch-graph": state.waterfall = !state.waterfall; break;
+      case "switch-graph":
+        if(profile().psram){const now=performance.now();if(state.lastPlotTap&&now-state.lastPlotTap<400){state.fullGraph=state.waterfall?"waterfall":"sweep";state.lastPlotTap=0;}else{state.waterfall=!state.waterfall;state.lastPlotTap=now;}}
+        break;
       case "edit-channel": state.editor = "preset"; break;
       case "switch-editor": state.editor = state.editor === "preset" ? "frequency" : "preset"; break;
       case "auto-rescan": settings.rescan = !settings.rescan; persist(); break;
       case "orientation": settings.orientation = settings.orientation === "Portrait" ? "Landscape" : "Portrait"; persist(); break;
+      case "flip": settings.flipped=!settings.flipped;persist();break;
+      case "opacity": {const values=[100,85,70,55,40];settings.opacity=values[(values.indexOf(settings.opacity)+1)%values.length];persist();break;}
+      case "next-image": state.wallpaper=(state.wallpaper+1)%3;screen.style.backgroundColor=["#173846","#37264d","#19402b"][state.wallpaper];toast("Demo wallpaper "+(state.wallpaper+1));break;
+      case "touch-cal": toast("Demo touch calibration complete");break;
+      case "alerts-more": state.alertPage++;break;
+      case "test-alerts": state.ledUntil=performance.now()+3000;say(["VOICE_TEST"]);toast("Test alerts");$("callout").textContent="Demo alert test: four signal colours, sound and vibration indicators.";break;
+      case "calibrate-kind": state.calibration={kind:state.signalKind,stage:"setup",result:null};open("calibration");break;
+      case "exit-graph": state.fullGraph="";break;
+      case "wake": state.dark=false;break;
       case "wallpaper": settings.wallpaper = { Main: "All", All: "Off", Off: "Main" }[settings.wallpaper]; persist(); break;
       case "startup": {
         const pages = Object.keys(startPages);
@@ -610,11 +778,77 @@
     if (state.page === "menu") updateMenuReadings();
     else if (state.page === "scan" && state.lock && !state.editor) render();
   });
-  $("restart").addEventListener("click", () => open(settings.startup));
+  $("restart").addEventListener("click", () => {stopAudio();Object.assign(state,{dark:false,off:false,ignored:[],snoozeUntil:0,said:{},lastAlert:null});$("toast").textContent="";open(profile().touch?settings.startup:"menu");});
+  $("board").addEventListener("change",event=>{stopAudio();settings.board=event.target.value;persist();state.alertPage=0;state.dark=state.off=false;open("menu");});
+  $("audio-enable").addEventListener("click",async()=>{
+    try {
+      if(!audioContext)audioContext=new (window.AudioContext||window.webkitAudioContext)();
+      await audioContext.resume();state.audio=!state.audio;
+      $("audio-enable").textContent=state.audio?"Disable demo audio":"Enable demo audio";
+      if(!state.audio)stopAudio();else say(["ALERTS_ON"]);
+      $("callout").textContent=state.audio?"Demo audio enabled. Watch voice uses the firmware's recorded clips.":"Demo audio disabled.";
+    }catch{$("callout").textContent="Audio is unavailable in this browser. Visual controls still work.";}
+  });
+  $("boot-press").addEventListener("click",()=>{if(profile().touch)mute();else{const pages=["menu","scan","control","rid","spectrum","log"];open(pages[(pages.indexOf(state.page)+1)%pages.length]);}});
+  $("boot-double").addEventListener("click",dismiss);
+  $("boot-hold").addEventListener("click",()=>{if(profile().touch)ignore();else if(state.page==="menu")open("scan","analog");else if(state.page==="scan"){startScan();render();}else if(state.page==="spectrum"){state.graph24=!state.graph24;render();}else open("menu");});
+  $("boot-long").addEventListener("click",()=>{if(state.page==="menu"){settings.orientation=settings.orientation==="Portrait"?"Landscape":"Portrait";persist();render();}else if(state.page==="scan"){startScan(state.lock);render();}else if(state.page==="spectrum"){state.hold=!state.hold;render();}});
+  $("power-press").addEventListener("click",()=>{state.dark=!state.dark;render();});
+  $("power-hold").addEventListener("click",()=>{stopAudio();say(["POWER_OFF"]);state.off=true;state.dark=false;render();});
+  function batteryChanged(){state.battery=$("battery").valueAsNumber;state.charging=$("charging").checked;$("battery-value").textContent=state.battery+"%";render();}
+  $("battery").addEventListener("input",batteryChanged);$("charging").addEventListener("change",batteryChanged);
+  let touchStart=null,holdTimer;
+  screen.addEventListener("pointerdown",event=>{
+    if(!profile().touch)return;
+    touchStart={x:event.clientX,y:event.clientY};
+    holdTimer=setTimeout(()=>{state.swallowedClick=true;mute();},1500);
+  });
+  screen.addEventListener("pointermove",event=>{if(touchStart&&Math.hypot(event.clientX-touchStart.x,event.clientY-touchStart.y)>20)clearTimeout(holdTimer);});
+  screen.addEventListener("pointerup",event=>{
+    clearTimeout(holdTimer);if(!touchStart)return;
+    if(event.clientX-touchStart.x< -50){state.swallowedClick=true;if(state.fullscreen||state.fullGraph){state.fullscreen=false;state.fullGraph="";render();}else open(["alerts","display","signal","calibration"].includes(state.page)?"settings":"menu");}
+    touchStart=null;
+  });
+  screen.addEventListener("pointercancel",()=>{clearTimeout(holdTimer);touchStart=null;});
+  function updateAlerts(now) {
+    if(state.toastUntil&&now>=state.toastUntil){$("toast").textContent="";state.toastUntil=0;}
+    if(state.off)return;
+    let showing=null;
+    for(const kind of phases){
+      const id=activeId(kind),level=alertLevel(kind);
+      if(!id || !alertAllowed(kind,level))continue;
+      if(!showing)showing={id,kind,level};
+      const previous=state.said[kind],repeat=settings.alerts.repeat;
+      const due=!previous||previous.id!==id||level>previous.level||repeat==="Continuous"&&now-previous.at>=10000||repeat==="Limited"&&now-previous.at>=settings.alerts.minutes*60000;
+      if(due){
+        state.lastAlert={id,kind,level};state.said[kind]={id,level,at:now};
+        const confidence=["","POSSIBLE","LIKELY","CLOSE","IMMINENT"][level];
+        const type={analog:"ANALOG",digital:"DIGITAL",control:"ELRS",rid:"REMOTE_ID"}[kind];
+        const simple={analog:"SIMPLE_ANALOG",digital:"SIMPLE_DIGITAL",control:"SIMPLE_CONTROL",rid:"SIMPLE_REMOTE"}[kind];
+        const names=settings.alerts.style==="Simple"?[simple]:[type,confidence];
+        $("callout").textContent=(profile().vibe&&settings.alerts.vibration!=="Off"?"Vibration: "+settings.alerts.vibration+" · ":"")+names.map(name=>voicePack?.texts[name]||name).join(" ");
+        if(!settings.muted&&settings.alerts.voice==="On")say(names);
+      }
+    }
+    const test=now<state.ledUntil;
+    const kind=test?phases[Math.floor((state.ledUntil-now)/750)%4]:showing?.kind;
+    const pulse=test||showing&&(reducedMotion.matches||Math.floor(now/Math.max(100,1000/(showing.level*2)))%2===0);
+    const flash=profile().psram&&settings.alerts.flash==="On"&&!state.dark&&!state.fullscreen&&pulse;
+    $("frame").dataset.flash=Boolean(flash);$("frame").style.setProperty("--alert-color",colors[kind]||"transparent");
+    $("led").hidden=!profile().led;$("led").dataset.on=Boolean(settings.alerts.led==="On"&&pulse);
+    $("led").style.backgroundColor=settings.alerts.led==="On"&&pulse?colors[kind]:"#222c38";
+    if(showing&&pulse&&now-state.lastClick>200){clickSound(showing.kind);state.lastClick=now;}
+    const batteryLevel=state.charging||state.battery>15?0:state.battery<=5?2:1;
+    if(settings.board==="watch"&&batteryLevel&&(state.batteryLevel!==batteryLevel||now-state.lastBattery>(batteryLevel===2?60000:300000))){
+      state.lastBattery=now;toast(batteryLevel===2?"Battery critical":"Battery low");if(!settings.muted&&settings.alerts.voice==="On")say([batteryLevel===2?"BATTERY_CRITICAL":"BATTERY_LOW"]);
+    }
+    state.batteryLevel=batteryLevel;
+  }
   let scanCycle = performance.now();
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   setInterval(() => {
     const now = performance.now();
+    if(state.off)return;
     if (state.page === "scan" && !state.editor) updateScan(now);
     if (now - scanCycle >= 1250) {
       scanCycle = now;
@@ -625,17 +859,15 @@
       if (state.page === "scan" && state.status === "Digital signal" && state.on.digital) observe("digital");
       if (state.page === "menu") {
         state.phase = (state.phase + 1) % phases.length;
-        $("menu-phase").textContent = `Checking ${tools[phases[state.phase]].toLowerCase()}…`;
+        const phaseLabel=$("menu-phase");
+        if(phaseLabel)phaseLabel.textContent = `Checking ${tools[phases[state.phase]].toLowerCase()}…`;
         updateMenuReadings();
       }
     }
-    if (!state.hold) paint();
-    const led = $("led");
-    led.dataset.on = now < state.ledUntil ? reducedMotion.matches || Math.floor(now / 300) % 2 === 0
-      : state.page === "scan" && isActive(state.lock);
-    if (state.notice === "LED test running" && now >= state.ledUntil) { state.notice = "LED test complete"; render(); }
+    if (!state.hold && !reducedMotion.matches) paint();
+    updateAlerts(now);
   }, 125);
-  open(settings.startup);
+  open(profile().touch?settings.startup:"menu");
 </script>
 </body>
 </html>
