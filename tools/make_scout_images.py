@@ -8,8 +8,8 @@ from pathlib import Path
 import argparse, hashlib, json, os, re, shutil, subprocess, tempfile
 from PIL import Image
 ROOT=Path(__file__).resolve().parents[1]
-COMP=ROOT/'espsoup/components/cyd_c5'
-FAMILY=ROOT/'espsoup/main/families/c5_c6_c61'
+COMP=ROOT/'firmware-src/components/cyd_c5'
+FAMILY=ROOT/'firmware-src/main/families/c5_c6_c61'
 OUT=ROOT/'docs/img'
 
 

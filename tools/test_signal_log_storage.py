@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import tempfile
 
-root = Path(__file__).resolve().parents[1] / 'espsoup'
+root = Path(__file__).resolve().parents[1] / 'firmware-src'
 source = r'''
 #define _CRT_SECURE_NO_WARNINGS
 #include <assert.h>

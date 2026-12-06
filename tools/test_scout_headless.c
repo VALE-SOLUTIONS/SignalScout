@@ -1,7 +1,7 @@
 /* Headless C5 Mini logic: encoder decoding, contrast, LED bar, click rate, battery LEDs. */
 #include <assert.h>
 #include <stdio.h>
-#include "../espsoup/main/scout_dual/headless.h"
+#include "../firmware-src/main/scout_dual/headless.h"
 
 static int turn(hl_encoder_t *e, const unsigned (*seq)[2], unsigned n) {
     int steps = 0;

@@ -4,7 +4,7 @@ usage: python make_voice.py [voice]     (default en-US-AriaNeural)
 needs: pip install edge-tts miniaudio
 
 Only the phrases in phrases.txt are sent to the speech service. The clips are decoded to
-16 kHz mono and packed by voice_pack.py into espsoup/components/cyd_c5 (voice.bin, cyd_voice.h).
+16 kHz mono and packed by voice_pack.py into firmware-src/components/cyd_c5 (voice.bin, cyd_voice.h).
 """
 import asyncio
 import subprocess
@@ -42,7 +42,7 @@ def main():
             w.writeframes(pcm.samples.tobytes())
         print(f'{name}: {text}')
     subprocess.run([sys.executable, '-I', str(HERE / 'voice_pack.py'), str(HERE / 'phrases.txt'), str(out),
-                    str(HERE.parent.parent / 'espsoup' / 'components' / 'cyd_c5')], check=True)
+                    str(HERE.parent.parent / 'firmware-src' / 'components' / 'cyd_c5')], check=True)
 
 
 if __name__ == '__main__':

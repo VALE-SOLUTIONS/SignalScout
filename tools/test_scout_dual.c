@@ -1,5 +1,5 @@
 /* Host test: cc -std=c11 -Wall -Wextra -Werror tools/test_scout_dual.c -o test-dual */
-#include "../espsoup/main/scout_dual/wire.h"
+#include "../firmware-src/main/scout_dual/wire.h"
 #include <assert.h>
 #include <stdio.h>
 

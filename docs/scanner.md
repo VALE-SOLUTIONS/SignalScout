@@ -281,7 +281,7 @@ There is no OTA selection partition or C5VRX app slot in the new table. The boot
 
 ## Building and testing
 
-Use **ESP-IDF 6.0.2**. From `espsoup/` after activating the SDK:
+Use **ESP-IDF 6.0.2**. From `firmware-src/` after activating the SDK:
 
 ```powershell
 idf.py -B build-scout -DIDF_TARGET=esp32c5 -DSDKCONFIG=build-scout/sdkconfig "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.esp32c5;sdkconfig.defaults.cyd-c5" build
@@ -289,7 +289,7 @@ idf.py -B build-scout -DIDF_TARGET=esp32c5 -DSDKCONFIG=build-scout/sdkconfig "-D
 
 The output files are `build-scout/bootloader/bootloader.bin`, `build-scout/partition_table/partition-table.bin` and `build-scout/signal_scout.bin`. Generated `flasher_args.json` records their offsets. The repository's prebuilt configuration is [firmware/sdkconfig.scout](../firmware/sdkconfig.scout).
 
-With a host C compiler, from `espsoup/`:
+With a host C compiler, from `firmware-src/`:
 
 ```sh
 cc -std=c11 -O2 tests/scout/test_scout.c -lm -o test_scout
@@ -309,7 +309,7 @@ The test compiles the same detector and state code used in firmware. See [valida
 
 The existing ST7789/XPT2046 driver uses SCK 6, MOSI 7 and MISO 2; LCD CS 23, DC 24 and backlight 25; touch CS 1; SD CS 10 (held inactive); and BOOT 28. The scanner uses the SRAM IQ dump engine rather than starting C5VRX's PARLIO video path.
 
-The display and touch driver source is in `espsoup/components/cyd_c5/`.
+The display and touch driver source is in `firmware-src/components/cyd_c5/`.
 
 The read-only serial command `SCOUT?` reports version, readiness, detection state, channel, frequency, completed passes, pass time, capture counts, errors, internal heap, Auto/Manual control, the number of distinct measured video rows, RSSI, LQ, and the last comparison and lock timings. Other inherited ESPsoup host commands take a temporary lease and pause scanning. The UI resumes after five seconds of host inactivity or `RELEASE`.
 
@@ -358,7 +358,7 @@ The first portrait boot requests three calibration taps. This calibration is sto
 
 With an activated host C compiler, run `python tools/test_spectrum_sweep.py` from the repository root to check the actual sweep helper's receive-setting restoration on success and failure.
 
-From `espsoup/`, test the band mapping and complete coverage:
+From `firmware-src/`, test the band mapping and complete coverage:
 
 ```sh
 cc -std=c11 -O2 tests/scout/test_spectrum.c -I tests/scout/stubs -I components/cyd_c5/include -o test_spectrum

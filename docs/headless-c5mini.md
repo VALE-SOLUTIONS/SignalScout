@@ -83,7 +83,7 @@ mute flashes purple or white, the battery shows in green.
 ## Build and flash
 
 ```powershell
-.\idf.ps1 <repo>\espsoup -B build-headless -DIDF_TARGET=esp32c5 -DSCOUT_DUAL=ON -DSDKCONFIG=build-headless/sdkconfig "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.esp32c5;sdkconfig.defaults.scout-c5;sdkconfig.defaults.scout-headless" build
+.\idf.ps1 <repo>\firmware-src -B build-headless -DIDF_TARGET=esp32c5 -DSCOUT_DUAL=ON -DSDKCONFIG=build-headless/sdkconfig "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.esp32c5;sdkconfig.defaults.scout-c5;sdkconfig.defaults.scout-headless" build
 ```
 
 Flash it over the C5 Mini's USB-C like the C5 receiver. The USB console is off, so the board

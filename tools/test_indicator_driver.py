@@ -3,7 +3,7 @@
 from pathlib import Path
 import os, shutil, subprocess, tempfile
 root=Path(__file__).resolve().parents[1]
-source=(root/'espsoup/components/cyd_c5/cyd_indicator.c').read_text()
+source=(root/'firmware-src/components/cyd_c5/cyd_indicator.c').read_text()
 source='\n'.join(s for s in source.splitlines() if not s.startswith('#include'))
 code=r'''
 #include <assert.h>

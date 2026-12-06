@@ -3,7 +3,7 @@
 from pathlib import Path
 import os,shutil,subprocess,tempfile
 R=Path(__file__).resolve().parents[1]
-F=R/'espsoup/main/families/c5_c6_c61'
+F=R/'firmware-src/main/families/c5_c6_c61'
 s=(F/'cyd_ui.h').read_text()
 state=s[s.index('typedef struct { const char *name;'):s.index('} scout;')+len('} scout;')]
 sweep=s[s.index('static void scout_spectrum_step('):s.index('static bool scout_update_spectrum(')]
@@ -82,7 +82,7 @@ int main(void) {
 '''
 with tempfile.TemporaryDirectory(prefix='scout-sweep-') as d:
     t=Path(d);(t/'esp_err.h').write_text('typedef int esp_err_t;\n');(t/'sdkconfig.h').write_text('#define CONFIG_CYD_C5_BAND_LINES 4\n');(t/'test.c').write_text(code)
-    inc=[t,F,R/'espsoup/components/cyd_c5/include'];cl=shutil.which('cl')
+    inc=[t,F,R/'firmware-src/components/cyd_c5/include'];cl=shutil.which('cl')
     if cl:
         exe=t/'test.exe';cmd=[cl,'/nologo','/std:c11','/O2']+['/I'+str(p) for p in inc]+[str(t/'test.c'),'/Fe:'+str(exe),'/Fo:'+str(t)+os.sep]
     else:

@@ -9,7 +9,7 @@ import tempfile
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-COMP = ROOT / "espsoup/components/cyd_c5"
+COMP = ROOT / "firmware-src/components/cyd_c5"
 
 HARNESS = r'''
 #include <assert.h>

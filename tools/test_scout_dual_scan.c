@@ -7,7 +7,7 @@
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
 #endif
-#include "../espsoup/main/scout_dual/scan.c"
+#include "../firmware-src/main/scout_dual/scan.c"
 static int64_t clock_us;
 static unsigned calls, tone_khz;
 static bool fail;

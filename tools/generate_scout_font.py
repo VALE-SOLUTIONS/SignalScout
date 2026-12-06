@@ -7,7 +7,7 @@ needed on the device. Re-run after changing sizes or the source font.
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 ROOT = Path(__file__).resolve().parents[1]
-DEST = ROOT / 'espsoup/components/cyd_c5/cyd_font_smooth_data.h'
+DEST = ROOT / 'firmware-src/components/cyd_c5/cyd_font_smooth_data.h'
 SPECS = [(12,400),(14,500),(18,600),(36,600)]
 
 

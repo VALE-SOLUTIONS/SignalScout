@@ -1,6 +1,8 @@
 # SignalScout source
 
-This directory contains the current SignalScout scanner for the RockBase NM-CYD-C5. The `espsoup` directory name is retained because the scanner reuses ESPsoup's receive-only RF backend.
+This directory contains SignalScout's ESP-IDF firmware source: the C/Rust scanner, UI, alerts, display drivers and C5 board configurations. The receive-only RF backend derives from ESPsoup; its original credits, license and notices are retained.
+
+The folder was renamed from `espsoup/` to `firmware-src/` on `main` for clarity. Release v1.21.0 and earlier tags keep their original `espsoup/` layout. Ready-to-flash binaries are in [`../firmware/`](../firmware/).
 
 See the [project README](../README.md), [scanner guide](../docs/scanner.md), and [validation record](../docs/validation.md). The original upstream description is preserved in [README-ESPsoup.md](README-ESPsoup.md).
 

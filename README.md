@@ -211,13 +211,20 @@ Up to 32 detections kept across restarts. Drag to scroll, tap for details, save 
 - [Validation and remaining hardware checks](docs/validation.md) · [Composite Bench](docs/composite-bench.md)
 - [Recovered code and video provenance](docs/reused-sources.md) · [Branding and compatibility](docs/branding.md)
 
-The firmware source is in `espsoup/`. Tagged source and pinned build instructions match the firmware in the offline installer.
+| Folder | Contents |
+|---|---|
+| [`firmware-src/`](firmware-src/) | Editable firmware source: C/Rust scanner, UI, alerts, drivers and board configurations |
+| [`firmware/`](firmware/) | Ready-to-flash images, board packages, installer and checksums |
+| [`tools/`](tools/) | Build, test, screenshot and voice-generation utilities |
+| [`docs/`](docs/) | Guides, release notes and screenshots |
+
+Current `main` uses `firmware-src/`. Release **v1.21.0 and earlier tags** retain the original `espsoup/` source folder; use each tag's own build instructions when reproducing a published image.
 
 > SignalScout is a receive-only awareness tool. Detections are estimates, not proof of a drone, and digital/control-link identification is experimental.
 
 ## Credits and license
 
-The radio backend, FFT and capture engine derive from [ESPsoup](https://github.com/pit711/espsoup-firmware) by Peter Holzhauser and contributors, based on [ESPARGOS ESP-SDR](https://github.com/ESPARGOS/esp-sdr). Their GPL-3.0-or-later source notices, [LICENSE](espsoup/LICENSE) and [NOTICE](espsoup/NOTICE) are retained.
+The radio backend, FFT and capture engine derive from [ESPsoup](https://github.com/pit711/espsoup-firmware) by Peter Holzhauser and contributors, based on [ESPARGOS ESP-SDR](https://github.com/ESPARGOS/esp-sdr). Their GPL-3.0-or-later source notices, [LICENSE](firmware-src/LICENSE) and [NOTICE](firmware-src/NOTICE) are retained.
 
 The LCD video renderer adapts the earlier NM-CYD-C5 port of **C5VRX by Twotoz and the C5VRX contributors**, based on upstream commit `8b60fef0f43f43a5305d941568c5975386867fc0`: [canonical source](https://github.com/Twotoz/C5VRX), [official website and Discord invite](https://twotoz.github.io/C5VRX/). It reuses snapshot FM discrimination, sync timing and grayscale line placement, with provenance and changes recorded in [recovered sources](docs/reused-sources.md). SignalScout is an independent project. The combined firmware uses [GPL-3.0-only](LICENSE). See the original [C5VRX branding terms](licenses/C5VRX-branding.md) and [component notices](docs/reused-sources.md).
 
