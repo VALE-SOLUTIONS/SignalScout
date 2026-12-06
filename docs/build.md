@@ -10,6 +10,8 @@ Use [ESP-IDF 6.0.2](https://github.com/espressif/esp-idf/tree/7101770dc6db2667b3
 
 Current `main` stores source in `firmware-src/`; the commands below use that path. For v1.21.0 and earlier tags, use the original `espsoup/` path and that tag's build guide. Ready-to-flash release packages remain under `firmware/`.
 
+After updating an older checkout, use a fresh build directory: existing CMake build directories can cache the former source path. Keep any SDK configuration you want to reuse and copy it into the new build directory.
+
 Run from the repository root in PowerShell.
 
 ```powershell
