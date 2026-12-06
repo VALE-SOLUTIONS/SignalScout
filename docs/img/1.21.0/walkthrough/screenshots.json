@@ -1,0 +1,32 @@
+{
+  "version": "1.21.0",
+  "board": "waveshare-c5-touch169",
+  "capture": "Actual firmware C drawing functions and font renderer on host; demo signal/video fixtures; not a physical display photograph or RF test.",
+  "sourceHashFormat": "SHA-256 of UTF-8 source text with LF line endings",
+  "sources": {
+    "espsoup/main/families/c5_c6_c61/cyd_ui.h": "e28cb6dc93b13d548087eea38c031b9ca58f60f9b2c0fb03bd5e44b5a988a164",
+    "espsoup/main/families/c5_c6_c61/scout_alerts.h": "cbcffeb4d3835d199b0edb5f682442e01e7580a085e2e5c2c1a0c081ae7b98b9",
+    "espsoup/main/families/c5_c6_c61/scout_video.h": "a356cef301436c97d18f2e6c73e70bf5f4239ac6f543b22675b071684296f2a5",
+    "espsoup/main/families/c5_c6_c61/scout_version.h": "272b15f2a66756c697fb97f2469251b722ab55996ca3356467a978860aca8686",
+    "espsoup/main/families/c5_c6_c61/scout_layout.h": "d8809587fdb32e5cb2f8011e9f0f99d3b834177f7b1ef60f45130b853b3188c6",
+    "espsoup/components/cyd_c5/cyd_c5.c": "3db4752dabeb33a1a1754ae061eba0725b2a714187321cdd58ba8405c8d00e78",
+    "espsoup/components/cyd_c5/cyd_font_smooth.c": "7ff892639f3084aaaca1cd35230f19d918b85339278df06944030922fdd0e8bf",
+    "espsoup/components/cyd_c5/include/cyd_c5.h": "ffcb20585a1d02ee8081a9e2ef3d9857ca8ac2cc90926a089dae4519ba78423e",
+    "firmware/variants/waveshare-c5-touch169/sdkconfig.board": "fea38e4190c8dc26df6a04a8455241e117824fea471734e68b4075977a83bc45"
+  },
+  "images": {
+    "scout-example-detected-landscape.png": "a14c62c9f195c54de5a51cf7d77ed3eaa251b75e0e61797d4a653833bb1362a3",
+    "scout-example-detected.png": "8d6e54226db5bdf1470f1c41c8ca676103e0edf980c76c8376c68dc5c18475e6",
+    "scout-example-dismissed-landscape.png": "222e3352cc9d37e3e87a5135c3dca19c5849e155d5fa30303fa98421f8647cb4",
+    "scout-example-dismissed.png": "6585c26b6400163c83036452d475b5e818f8d14f23968680acbfe3749ff39910",
+    "scout-example-fullscreen-landscape.png": "6e279f9286c43f671bb0cbac1fbb7b3c84f7a78f346d7d6fadc0bd10bfcdea2e",
+    "scout-example-ignored-landscape.png": "a70a18beee2664cfb2aa04f5e7893ed2f20843a185827084fce541ca376a0a93",
+    "scout-example-ignored.png": "9bbebe456a691f5891cae7764cf56e622003f193a7ed68add96980a2bbcb0fb0",
+    "scout-example-muted-landscape.png": "51bc51ed32c93c4cc063c62c71d157fce62503efc09ce48b56b74eec21ed483b",
+    "scout-example-muted.png": "30b9b8bb471f78de59427e3b062237dda2a197d3c5472bad2b8002ce4844a3b9",
+    "scout-example-reacknowledged-landscape.png": "bbf5d585e97591130ca3cf550726922833ac2ed1a8053cd82ee829a861ddf11a",
+    "scout-example-reacknowledged.png": "3d936f81a0e5609175ffc045f708f06c12f4e56a2ee1a4395fb3513189ba65dc",
+    "scout-example-video-landscape.png": "22b44ba0e2c29687651659ff19a61f60adcdfae125aa7960f3022a72dca5fa8c",
+    "scout-example-video.png": "a1c4bdf2a0fd814e7bd7c559fec2527cfe9b0840496a5c2f8d0bcca8d428a2df"
+  }
+}

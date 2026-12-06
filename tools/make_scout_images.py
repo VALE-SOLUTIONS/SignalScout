@@ -13,7 +13,7 @@ FAMILY=ROOT/'espsoup/main/families/c5_c6_c61'
 OUT=ROOT/'docs/img'
 
 
-def render(board='nm-cyd-c5', output=None):
+def render(board='nm-cyd-c5', output=None, walkthrough=False):
     output=Path(output) if output else OUT
     src=(FAMILY/'cyd_ui.h').read_text(encoding='utf-8')
     state=src[src.index('typedef struct { const char *name;'):src.index('static void scout_tune(')]
@@ -29,9 +29,16 @@ def render(board='nm-cyd-c5', output=None):
     alert_draw=alerts[alerts.index('static bool scout_voice_on'):alerts.index('static void scout_alert_save(')]
     alert_draw+=alerts[alerts.index('enum { SCOUT_ALERT_VOICE'):alerts.index('static void scout_set_indicator(')]
     alert_draw+=alerts[alerts.index('#ifndef CONFIG_CYD_C5_TOUCH'):alerts.index('static void scout_settings_input(')]
+    alert_draw+=alerts[alerts.index('static int64_t scout_toast_until;'):alerts.index('static void scout_redraw_page(')]
+    alert_draw+='\nstatic bool scout_dark;\n'
+    alert_draw+=alerts[alerts.index('static void scout_alert_flash('):alerts.index('/* Battery warnings')]
     draw=draw.replace('#include "scout_alerts.h"',alert_draw)
     driver=(COMP/'cyd_c5.c').read_text(encoding='utf-8')
     frame=driver[driver.index('bool cyd_frame_ready('):driver.index('int cyd_text_width(')]
+    video_source=(FAMILY/'scout_video.h').read_text(encoding='utf-8')
+    video=video_source[video_source.index('static inline uint16_t sv_grey565('):video_source.index('static inline int32_t sv_phase_at(')]
+    video+='#define sv_MAX_INTERPOLATED_GAP 6\n'
+    video+=video_source[video_source.index('static int sv_next_row('):video_source.index('static void scout_video_invalidate(')]
     harness=r'''
 #include <assert.h>
 #include <stdio.h>
@@ -50,7 +57,12 @@ def render(board='nm-cyd-c5', output=None):
 #include "scout_remote_id.h"
 #include "composite/bench.h"
 #define sv_FRAME_HOLD_US 3000000
-static struct { int64_t last_row_us; } sv_v;
+static struct {
+    int64_t last_row_us;
+    unsigned rows,last_render_rows;
+    uint8_t row_seen[SCOUT_MAX_VIDEO_H/8+1],row_dirty[SCOUT_MAX_VIDEO_H/8+1];
+} sv_v;
+static uint8_t sv_picture[CYD_W*CYD_H];
 static bool scout_log_fault;
 static void scout_video_invalidate(void){}
 scout_bench_view_t scout_bench;
@@ -75,6 +87,7 @@ static cyd_wallpaper_mode_t wallpaper_mode;
 bool cyd_landscape(void) { return landscape; }
 bool cyd_flipped(void) { return false; }
 bool cyd_battery(int64_t now,int *percent,bool *charging) { (void)now;(void)percent;(void)charging;return false; }
+cyd_signal_t cyd_indicator_last_flash(int64_t *at) { *at=1000000;return CYD_SIGNAL_ANALOG; }
 bool cyd_wallpaper_active(void) { return wallpaper; }
 bool cyd_wallpaper_update(int64_t now) { (void)now; return wallpaper; }
 cyd_wallpaper_mode_t cyd_wallpaper_mode(void) { return wallpaper_mode; }
@@ -102,9 +115,10 @@ static void lcd_data(const void *data,size_t bytes) {
         canvas[y*cyd_width()+x]=pixels[i];
     }
 }
-'''+frame+state+draw+r'''
+'''+frame+state+draw+video+r'''
 int main(int argc,char **argv) {
-    assert(argc==2);
+    assert(argc==2 || (argc==3 && !strcmp(argv[2],"walkthrough")));
+    const bool walkthrough=argc==3;
     /* These fixed-width font fixtures describe the original 240 px CYD layout. */
     if(CYD_W>=240) {
     assert(cyd_label_width("",CYD_FONT_UI)==0);
@@ -136,14 +150,18 @@ int main(int argc,char **argv) {
                          "scout-all-results","scout-all-start","scout-start-page","scout-all-analog-result","scout-all-remote-result","scout-rechecking",
                          "scout-calibration","scout-analog-calibration","scout-rid-calibration",
                          "scout-display","scout-alerts","scout-alerts-more","scout-analog-settings",
-                         "scout-full-waterfall","scout-full-sweep"};
+                         "scout-full-waterfall","scout-full-sweep",
+                         "scout-example-detected","scout-example-video","scout-example-fullscreen",
+                         "scout-example-dismissed","scout-example-reacknowledged","scout-example-muted","scout-example-ignored"};
     enum { SCREENS = sizeof(names) / sizeof(names[0]) };
     static uint8_t composite[49920];
     static uint8_t history[SCOUT_SPEC_W*SCOUT_WATERFALL_ROWS];
     static scout_rid_state_t sample_rid;
     for(int i=0;i<2*SCREENS;i++) {
         int k=i%SCREENS;
+        if(walkthrough ? k<32 : k>=32) continue;
         landscape=i>=SCREENS;
+        if(k==34 && !landscape) continue;   /* full video forces landscape in the released UI */
         memset(&scout,0,sizeof(scout));
         scout.dirty=true;
         memset(canvas,0,sizeof(canvas));
@@ -159,6 +177,15 @@ int main(int argc,char **argv) {
         if(k==27 || k==28) scout.page=SCOUT_ALERTS;
         if(k==29) scout.page=SCOUT_SIGNAL_SETTINGS;
         if(k>=30) {scout.page=SCOUT_SCAN_PAGE;scout_full_view=k==30?SCOUT_FULL_WATERFALL:SCOUT_FULL_SWEEP;}
+        if(k>=32) {
+            scout_full_view=SCOUT_FULL_NONE;
+            scout.page=k==33 || k==34?SCOUT_SCAN_PAGE:SCOUT_MENU;
+            scout.channel=4;   /* actual preset R5 / 5806 MHz */
+            scout.all.analog_channel=4;
+            scout.all.analog_at=1000000;
+            scout.scan_waterfall=true;
+        }
+        if(k==34) {scout_full_view=SCOUT_FULL_VIDEO;scout.video_full=true;}
         if(k==20) scout.channel=3;
         if(k==22){scout.rechecking=true;scout.recheck_channel=3;}
         scout.scan.mode=k==0?FPV_SCAN:k==1?FPV_VERIFY:k==2?FPV_HIT:FPV_LOCK;
@@ -167,6 +194,7 @@ int main(int argc,char **argv) {
         scout.spectrum_updated=1000000;
         scout.lq_history=0xffbf;scout.lq_samples=16;
         scout.video_live=k==2 || k==3 || k==4 || k==10 || k==20 || k==22;scout.video_pal=true;
+        if(k==33 || k==34) scout.video_live=true;
         for(int j=0;j<256;j++) {
             int d=j-128;if(d<0)d=-d;
             spec_bins[j]=-3000+(j*37%200)+(d<40?(40-d)*100:0);
@@ -180,7 +208,7 @@ int main(int argc,char **argv) {
             scout.scan.mode=FPV_SCAN;
             scout.digital.shown=(scout_rf_hit_t){5795,20000,1700,landscape?SCOUT_RF_O4:SCOUT_RF_UNKNOWN};
         }
-        if(k==9 || k==10 || k==14 || k==30) {
+        if(k==9 || k==10 || k==14 || k==30 || k==33) {
             scout.waterfall=history;
             scout.waterfall_count=SCOUT_WATERFALL_ROWS;
             for(unsigned i=0;i<sizeof(history);i++) {
@@ -279,6 +307,24 @@ int main(int argc,char **argv) {
                 cyd_blit(SCOUT_VIDEO_X,SCOUT_VIDEO_Y+y,SCOUT_VIDEO_W,1,pixels);
             }
         }
+        if(k==34) {
+            /* Same viewport and text overlay as the firmware; pixels are demo grayscale bars. */
+            const int w=SCOUT_VIDEO_W,h=SCOUT_VIDEO_H;
+            for(int y=0;y<h;y++) for(int x=0;x<w;x++) sv_picture[y*w+x]=(uint8_t)(235-(x*6/w)*38);
+            memset(sv_v.row_seen,255,sizeof(sv_v.row_seen));
+            memset(sv_v.row_dirty,255,sizeof(sv_v.row_dirty));
+            sv_v.rows=(unsigned)h;sv_v.last_render_rows=0;
+            const scout_channel_t channel=scout_current_channel();
+            char strength[12],quality[8],overlay[64];
+            scout_signal_labels(1000000,strength,quality);
+            snprintf(overlay,sizeof(overlay),"%u MHz   RSSI %s   LQ %s",channel.mhz,strength,quality);
+            assert(sv_render_viewport(false,overlay,true));
+        }
+        if(k==32 || k==37) scout_alert_flash(1000000);
+        if(k==35) scout_toast("Dismissed Alert",CYD_RGB(64,218,190),1000000);
+        if(k==36) scout_toast("Alert Reacknowledged",CYD_RGB(255,192,96),1000000);
+        if(k==37) scout_toast("Alerts Muted",CYD_RGB(255,192,96),1000000);
+        if(k==38) scout_toast("Alert Ignored",CYD_RGB(255,192,96),1000000);
         if(landscape && k!=0 && k!=2 && k!=3 && k!=6 && k!=7 && k!=8 && k<9) continue;
         char path[1024];snprintf(path,sizeof(path),"%s/%s%s.ppm",argv[1],names[k],landscape?"-landscape":"");
         FILE *f=fopen(path,"wb");assert(f);
@@ -421,12 +467,12 @@ int main(int argc,char **argv) {
             exe=temp/'preview'
             command=[cc,'-std=c11','-O2']+['-I'+str(p) for p in includes]+[str(temp/'preview.c'),str(COMP/'cyd_font_smooth.c'),*composite,'-o',str(exe)]
         subprocess.run(command,check=True)
-        subprocess.run([str(exe),str(temp)],check=True)
+        subprocess.run([str(exe),str(temp)]+(['walkthrough'] if walkthrough else []),check=True)
         for path in temp.glob('*.ppm'):
             im=Image.open(path).convert('RGB')
             im.save(output/(path.stem+'.png'))
         version=re.search(r'#define SCOUT_BUILD_VERSION "([^"]+)"',(FAMILY/'scout_version.h').read_text(encoding='utf-8')).group(1)
-        sources=[FAMILY/'cyd_ui.h',FAMILY/'scout_alerts.h',FAMILY/'scout_version.h',FAMILY/'scout_layout.h',COMP/'cyd_c5.c',COMP/'cyd_font_smooth.c',COMP/'include/cyd_c5.h',saved_config]
+        sources=[FAMILY/'cyd_ui.h',FAMILY/'scout_alerts.h',FAMILY/'scout_video.h',FAMILY/'scout_version.h',FAMILY/'scout_layout.h',COMP/'cyd_c5.c',COMP/'cyd_font_smooth.c',COMP/'include/cyd_c5.h',saved_config]
         provenance={'version':version,'board':board,'capture':'Actual firmware C drawing functions and font renderer on host; demo signal/video fixtures; not a physical display photograph or RF test.',
                     'sourceHashFormat':'SHA-256 of UTF-8 source text with LF line endings',
                     'sources':{str(p.relative_to(ROOT)).replace('\\','/'):hashlib.sha256(p.read_text(encoding='utf-8').encode('utf-8')).hexdigest() for p in sources},
@@ -438,5 +484,6 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--board',choices=['nm-cyd-c5','waveshare-c5-touch169','waveshare-c5-lcd147'],default='nm-cyd-c5')
     parser.add_argument('--output',type=Path)
+    parser.add_argument('--walkthrough',action='store_true',help='Capture the R5 detection/video and alert-confirmation walkthrough')
     args=parser.parse_args()
-    render(args.board,args.output)
+    render(args.board,args.output,args.walkthrough)

@@ -98,6 +98,18 @@ Actual screenshots of the published 1.21 online page and matching offline HTML. 
 
 [All flasher capture hashes](img/1.21.0/installers/screenshots.json).
 
+## A quad flies in — walkthrough
+
+The [README walkthrough](../README.md#example-a-quad-flies-in) shows R5 / 5806 MHz on the Waveshare 1.69, a yellow screen-edge flash, the video scanner, full-screen landscape video, and the Dismissed, Reacknowledged, Muted and Ignored confirmations. Signal and video values are demo fixtures rendered with the actual 1.21 C UI, video viewport and overlay functions. Spoken callouts are audio rather than on-screen text.
+
+![R5 detection and yellow flash](img/1.21.0/walkthrough/scout-example-detected.png)
+
+![Full-screen landscape video](img/1.21.0/walkthrough/scout-example-fullscreen-landscape.png)
+
+[Walkthrough image hashes and provenance](img/1.21.0/walkthrough/screenshots.json).
+
+Reproduce with `python tools/make_scout_images.py --board waveshare-c5-touch169 --walkthrough --output <directory>`.
+
 ## Reproduce the images
 
 Use `tools/make_scout_images.py --board <board-id> --output <directory>` with Pillow and a host C compiler. The renderer compiles the released C drawing functions and uses demo data. Its assertions check drawing bounds and nonempty captures. On Windows, activate MSVC first. Board profiles and image hashes are saved in each `screenshots.json`.

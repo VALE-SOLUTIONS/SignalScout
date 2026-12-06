@@ -54,13 +54,29 @@ Tap a card to open its scanner for detail; leaving it puts the menu back to scan
 
 ### Example: a quad flies in
 
-1. The Analog Video card turns yellow and shows **R5 / 5843 MHz**. The screen edge flashes yellow and the Geiger clicks speed up as the signal gets stronger.
+These 1.21 screenshots use the Waveshare 1.69 layout with a demo R5 signal and grayscale test bars. The spoken callouts are audio; the screenshots show the visible detection and confirmation states.
+
+1. The Analog Video card turns yellow and shows **R5 / 5806 MHz**. The screen edge flashes yellow and the Geiger clicks speed up as the signal gets stronger.
+
+   <p><img src="docs/img/1.21.0/walkthrough/scout-example-detected.png" width="240" alt="1.21 main menu showing R5 at 5806 MHz with a yellow analog alert and screen-edge flash"></p>
+
 2. After a moment's check, the voice calls out **"Analog F P V. Likely."**
 3. As it gets closer: **"Analog F P V. In close proximity."**, then **"Contact imminent."**
 4. **Swipe left** (or tap the card) to see the video. **Tap the video** for full-screen landscape.
+
+   <p><img src="docs/img/1.21.0/walkthrough/scout-example-video.png" width="240" alt="1.21 R5 video scanner with a locked signal and demo grayscale video"> <img src="docs/img/1.21.0/walkthrough/scout-example-fullscreen-landscape.png" width="280" alt="1.21 full-screen landscape video with the 5806 MHz, RSSI and LQ overlay"></p>
+
 5. Seen enough? **Double-press BOOT** → *"Alert dismissed."* (quiet for 5 minutes). Double-press again → *"Alert reacknowledged."*
+
+   <p><img src="docs/img/1.21.0/walkthrough/scout-example-dismissed.png" width="240" alt="1.21 Dismissed Alert confirmation"> <img src="docs/img/1.21.0/walkthrough/scout-example-reacknowledged.png" width="240" alt="1.21 Alert Reacknowledged confirmation"></p>
+
 6. Just want silence but keep watching? **Single-press BOOT** (or hold the screen 1.5 s) → *"Alerts muted."* The flash and LED keep going.
+
+   <p><img src="docs/img/1.21.0/walkthrough/scout-example-muted.png" width="240" alt="1.21 Alerts Muted confirmation while the yellow visual alert remains active"></p>
+
 7. It's your own quad? **Hold BOOT** → *"Alert ignored."* That signal won't alert again.
+
+   <p><img src="docs/img/1.21.0/walkthrough/scout-example-ignored.png" width="240" alt="1.21 Alert Ignored confirmation"></p>
 
 ### What the voice says
 
