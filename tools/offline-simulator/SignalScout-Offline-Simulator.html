@@ -14,6 +14,9 @@
     h1 { font-size: clamp(32px, 5.4vw, 56px); letter-spacing: -.055em; line-height: 1.08; margin: 0 0 8px; }
     p { margin: 0; }
     .sub, .hint, small { color: var(--muted); }
+    .tool-links { display: flex; flex-wrap: wrap; gap: 10px 20px; margin-top: 14px; }
+    .tool-links a { color: var(--mint); }
+    .download { display: inline-block; margin-top: 14px; padding: 10px 16px; border-radius: 8px; background: var(--mint); color: #082521; font-weight: 650; text-decoration: none; }
     .layout { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 17px; align-items: start; }
     .panel { background: #111923; border: 1px solid #293748; border-radius: 14px; padding: clamp(13px, 2.5vw, 22px); }
     .bench h2 { font-size: 20px; margin: 0 0 6px; }
@@ -97,6 +100,8 @@
   <header>
     <h1>SignalScout Offline Simulator</h1>
     <p class="sub">Explore the 1.19.0 CYD interface with simulated signals. Runs entirely in this browser.</p>
+    <nav class="tool-links" aria-label="SignalScout tools"><a href="https://vale-solutions.github.io/SignalScout/">Online installer</a><a href="https://vale-solutions.github.io/SignalScout/simulator/">Online simulator</a><a href="https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Offline-Simulator">Simulator guide</a></nav>
+    <!-- ONLINE_DOWNLOAD -->
   </header>
   <div class="layout">
     <section class="panel device-panel" aria-label="Simulated CYD">

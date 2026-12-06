@@ -56,7 +56,14 @@ Not sure? Get the **NM-CYD-C5**: it has the largest screen. All four boards use 
 2. **Open** the online page or downloaded file in desktop **Chrome** or **Edge**. The online installer needs internet; the downloaded installer works offline.
 3. **Select your exact board model**, connect USB, then click **Connect board** and **Install**. Follow the selected board's download-mode instructions. Both installers check the chip, matching flash size, firmware integrity and write verification.
 
-Want to try it first? The [offline simulator](https://github.com/VALE-SOLUTIONS/SignalScout/releases/download/v1.19.0/SignalScout-Offline-Simulator.html) runs in your browser with demo signals, no hardware needed ([guide](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Offline-Simulator)).
+Both tools are available online and as self-contained offline downloads:
+
+| Tool | Open online | Download for offline use |
+|---|---|---|
+| Installer | [Select your board and install](https://vale-solutions.github.io/SignalScout/) | [Offline installer — all four C5 boards](https://vale-solutions.github.io/SignalScout/SignalScout-Offline-Flasher.html) |
+| Simulator | [Try the simulator](https://vale-solutions.github.io/SignalScout/simulator/) | [Offline simulator](https://vale-solutions.github.io/SignalScout/SignalScout-Offline-Simulator.html) |
+
+Each online tool offers its own offline download. The simulator needs no hardware and uses demo signals; it models the older 1.19 interface rather than the current 1.21 layout ([guide](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Offline-Simulator)).
 
 > All three display boards use the stable personal-build line (user-reported), now firmware 1.21.0. Headless remains experimental and reports 1.21.0-headless. Every package records its source and configuration under [firmware](firmware). [Build SignalScout yourself](docs/build.md).
 

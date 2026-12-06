@@ -1,6 +1,11 @@
 name: Deploy online installer
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - tools/offline-simulator/**
+      - .github/workflows/deploy-online-installer.yml
   release:
     types: [published]
   workflow_dispatch:
@@ -22,6 +27,7 @@ jobs:
     outputs:
       tag: ${{ steps.release.outputs.tag }}
       commit: ${{ steps.version.outputs.commit }}
+      web_commit: ${{ steps.web-version.outputs.commit }}
     steps:
       - name: Select published release
         id: release
@@ -50,6 +56,18 @@ jobs:
         run: |
           python tools/offline-flasher/release_checks.py preflight site --tag "$RELEASE_TAG"
           python tools/offline-flasher/release_checks.py assets site --tag "$RELEASE_TAG"
+      - name: Check out simulator source from main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: web-tools
+      - name: Build and check online and offline simulator
+        run: |
+          python web-tools/tools/offline-simulator/build.py site
+          python web-tools/tools/offline-simulator/test_simulator.py site test-results
+      - name: Record checked simulator source
+        id: web-version
+        run: echo "commit=$(git -C web-tools rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: checked-site
@@ -70,6 +88,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+      - name: Check out checked simulator tools
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate.outputs.web_commit }}
+          path: web-tools
       - uses: actions/download-artifact@v4
         with:
           name: checked-site
@@ -94,3 +117,7 @@ jobs:
           RELEASE_TAG: ${{ needs.validate.outputs.tag }}
           PAGE_URL: ${{ steps.deployment.outputs.page_url }}
         run: python tools/offline-flasher/release_checks.py verify site --tag "$RELEASE_TAG" --base-url "$PAGE_URL" --attempts 6
+      - name: Verify live simulator and offline download
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: python web-tools/tools/offline-simulator/build.py site --verify --base-url "$PAGE_URL" --attempts 6
