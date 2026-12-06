@@ -6,19 +6,6 @@ without the embedded custom wallpaper. [Release notes](docs/releases/v1.21.0.md)
 
 **A pocket, receive-only drone signal scanner for the ESP32-C5.** SignalScout listens on 2.4 and 5.8 GHz and tells you, on screen and out loud, when analog FPV video, digital video (DJI / Walksnail), control links (ExpressLRS, DJI) or Remote ID broadcasts are nearby. It never transmits.
 
-<p align="center">
-  <img src="docs/img/1.21.0/nm-cyd-c5/scout-menu.png" width="30%" alt="Scanning main menu with four signal cards">
-  <img src="docs/img/1.21.0/nm-cyd-c5/scout-waterfall.png" width="30%" alt="Video scanner with a waterfall above full-width analog video">
-  <img src="docs/img/1.21.0/nm-cyd-c5/scout-spectrum.png" width="30%" alt="Spectrum page with the live sweep and waterfall">
-</p>
-<p align="center"><sub>Actual 1.21.0 firmware UI, rendered with demo signals and video. <a href="docs/screenshots.md">Screenshots for all three display boards</a>.</sub></p>
-
-<p align="center">
-  <img src="docs/img/1.21.0/nm-cyd-c5/scout-settings.png" width="30%" alt="1.21 Settings hub on the CYD">
-  <img src="docs/img/1.21.0/nm-cyd-c5/scout-display.png" width="30%" alt="1.21 Display settings on the CYD">
-  <img src="docs/img/1.21.0/waveshare-c5-touch169/scout-alerts.png" width="30%" alt="1.21 voice and sound settings on the Waveshare 1.69">
-</p>
-
 ## Pick your board
 
 SignalScout needs an **ESP32-C5**, the only ESP32 that receives 5.8 GHz.
@@ -57,6 +44,12 @@ Turn it on. The **main menu** scans everything in a loop, and each card lights i
 
 Tap a card to open its scanner for detail; leaving it puts the menu back to scanning everything.
 
+<p align="center">
+  <img src="docs/img/1.21.0/nm-cyd-c5/scout-menu.png" width="240" alt="Scanning main menu with four signal cards">
+</p>
+
+<p align="center"><sub>Actual 1.21.0 firmware UI rendered with demo signals and video. <a href="docs/screenshots.md">Screenshots for all three display boards</a>.</sub></p>
+
 <p align="center"><img src="docs/img/controls.svg" width="90%" alt="Controls: tap to open, double-tap the plot for full screen, swipe left for back, swipe up or down for pages, hold 1.5 seconds to mute; BOOT press mutes, double press dismisses, hold ignores; PWR press turns the screen off, hold 3 seconds powers off"></p>
 
 ### Example: a quad flies in
@@ -81,9 +74,15 @@ Each type also has its own tone (digital video plays a rising chime). **Test ale
 
 ## Settings
 
-Open **Alerts** from the menu or **Settings → Alerts & Sound**; **Settings** holds everything else. On small screens the list continues on a second page: tap **More**. Changing a setting never sets off an alert; use **Test alerts** to hear and see them.
+**Settings** has a page per signal (Analog, with **Auto rescan**; Digital; Control; Remote ID), **Calibration** (record a known-clean reference per signal type, see the [calibration guide](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Signal-Calibration)) and **Display**.
 
-**Alerts**
+<p align="center">
+  <img src="docs/img/1.21.0/nm-cyd-c5/scout-settings.png" width="240" alt="1.21 Settings hub on the CYD">
+</p>
+
+### Alerts
+
+Open **Alerts** from the menu or **Settings → Alerts & Sound**. On small screens the list continues on a second page: tap **More**. Changing a setting never sets off an alert; use **Test alerts** to hear and see them.
 
 | Option | Choices | Tip |
 |---|---|---|
@@ -100,7 +99,13 @@ Open **Alerts** from the menu or **Settings → Alerts & Sound**; **Settings** h
 | Vibration level | Low / Medium / High | Motor strength (41 / 68 / 100 % PWM); each buzz starts with a short full-power kick so the motor always spins up |
 | Sensitivity | Low / Medium / High | **Low** = only *close* and *imminent* · **Medium** = from *likely* · **High** = everything, including *possible* |
 
-**Settings** has a page per signal (Analog, with **Auto rescan**; Digital; Control; Remote ID), **Calibration** (record a known-clean reference per signal type, see the [calibration guide](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Signal-Calibration)) and **Display**:
+<p align="center">
+  <img src="docs/img/1.21.0/waveshare-c5-touch169/scout-alerts.png" width="240" alt="1.21 voice and sound settings on the Waveshare 1.69">
+</p>
+
+### Display
+
+Open **Settings → Display** for orientation, wallpaper, button opacity, startup page and touch calibration.
 
 | Display option | Choices |
 |---|---|
@@ -111,7 +116,11 @@ Open **Alerts** from the menu or **Settings → Alerts & Sound**; **Settings** h
 | Start page | Menu, a scanner, Spectrum, Signal Log or Settings |
 | Calibrate touch | Re-run touch calibration |
 
-**Quick recipes**
+<p align="center">
+  <img src="docs/img/1.21.0/nm-cyd-c5/scout-display.png" width="240" alt="1.21 Display settings on the CYD">
+</p>
+
+### Quick recipes
 
 - *Quiet but alert, e.g. at a field with friends:* Sensitivity **Low**, Voice repeat **Single**.
 - *Watching for anything new:* Sensitivity **High**, Voice repeat **Limited**, every **2 min**.
@@ -129,9 +138,25 @@ In landscape only the icon is shown. Without a battery the firmware version is s
 
 ## Other pages
 
-- **Spectrum**: live trace, peak frequency and waterfall for 2.4 or 5.8 GHz. **Hold** freezes it.
-- **Video scanner**: auto-sweep, manual band/channel or a frequency from 5362 to 5945 MHz, **Continue** to skip to the next signal, and RSSI / LQ readouts.
-- **Signal Log**: up to 32 detections kept across restarts. Drag to scroll, tap for details, save to microSD as CSV.
+### Spectrum
+
+Live trace, peak frequency and waterfall for 2.4 or 5.8 GHz. **Hold** freezes it.
+
+<p align="center">
+  <img src="docs/img/1.21.0/nm-cyd-c5/scout-spectrum.png" width="240" alt="Spectrum page with the live sweep and waterfall">
+</p>
+
+### Video scanner
+
+Auto-sweep, manual band/channel or a frequency from 5362 to 5945 MHz, **Continue** to skip to the next signal, and RSSI / LQ readouts.
+
+<p align="center">
+  <img src="docs/img/1.21.0/nm-cyd-c5/scout-waterfall.png" width="240" alt="Video scanner with a waterfall above full-width analog video">
+</p>
+
+### Signal Log
+
+Up to 32 detections kept across restarts. Drag to scroll, tap for details, save to microSD as CSV.
 
 ## Docs
 
