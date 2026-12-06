@@ -1,0 +1,60 @@
+"""Check board packages and reject unsafe cross-board flash layouts."""
+import copy
+import tempfile
+import unittest
+from pathlib import Path
+import build
+
+
+class BoardPackages(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.boards = [build.load_board(board) for board in build.BOARDS]
+
+    def test_all_four_board_packages(self):
+        self.assertEqual(len(self.boards), 4)
+        for board in self.boards:
+            with self.subTest(board=board['id']):
+                build.check_layout(board, board['images'])
+                self.assertEqual(len(board['images']), 4 if board['layout'] == 'ota' else 3)
+
+    def test_wrong_flash_size_is_rejected(self):
+        for board in self.boards:
+            wrong = {**board, 'flashMB': 4 if board['flashMB'] == 16 else 16}
+            with self.assertRaisesRegex(ValueError, 'image for'):
+                build.check_layout(wrong, board['images'])
+
+    def test_ota_initialization_is_required(self):
+        board = self.boards[-1]
+        with self.assertRaisesRegex(ValueError, 'addresses'):
+            build.check_layout(board, [image for image in board['images'] if image['address'] != 0xf000])
+
+    def test_wrong_partition_layout_is_rejected(self):
+        headless = self.boards[-1]
+        images = copy.deepcopy(headless['images'])
+        images[1]['data'] = self.boards[0]['images'][1]['data']
+        with self.assertRaisesRegex(ValueError, 'partition map'):
+            build.check_layout(headless, images)
+
+    def test_oversize_and_wrong_offset_are_rejected(self):
+        board = self.boards[0]
+        images = copy.deepcopy(board['images'])
+        images[0]['address'] = 0
+        with self.assertRaisesRegex(ValueError, 'addresses'):
+            build.check_layout(board, images)
+        images = copy.deepcopy(board['images'])
+        images[-1]['data'] += bytes(0x200001)
+        with self.assertRaisesRegex(ValueError, 'exceeds'):
+            build.check_layout(board, images)
+
+    def test_corrupt_binary_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            (folder/'app.bin').write_bytes(b'changed')
+            (folder/'SHA256SUMS.txt').write_text('0'*64+'  app.bin\n')
+            with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+                build.read_release(folder, 'app.bin')
+
+
+if __name__ == '__main__':
+    unittest.main()

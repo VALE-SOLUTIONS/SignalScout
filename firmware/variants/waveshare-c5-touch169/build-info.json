@@ -1,0 +1,8 @@
+{
+  "board": "waveshare-c5-touch169",
+  "sourceRef": "9a8ccb5b0624fe012a88ae05d8db94de4773b399",
+  "idfVersion": "v6.0.2",
+  "version": "1.19.0",
+  "sdkconfigSha256": "fc4297e5176af86f9c65ba24592ac42525a4e0b94c1683ae27d3e4fd498e08f5",
+  "validation": "Build completed; browser installer tested separately. These images have not been freshly flashed to hardware."
+}

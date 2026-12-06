@@ -1,0 +1,8 @@
+{
+  "board": "headless-c5-mini",
+  "sourceRef": "9a8ccb5b0624fe012a88ae05d8db94de4773b399",
+  "idfVersion": "v6.0.2",
+  "version": "1.19.0-headless",
+  "sdkconfigSha256": "84cd6ed9aec3d4b6d7a5e3ecc7e43d8827cdeca1b58b81d2a2715bc95f36e3d6",
+  "validation": "Build completed; browser installer tested separately. These images have not been freshly flashed to hardware."
+}

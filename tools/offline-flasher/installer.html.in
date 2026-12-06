@@ -17,6 +17,7 @@
     a { color: #76edd8; }
     .subtitle, .muted, footer, th { color: #a7b6c8; }
     .subtitle { margin: 0; font-size: 17px; }
+    .download { display: inline-block; margin-top: 18px; font-weight: 650; }
     .layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px; align-items: start; }
     .panel { background: #111923; border: 1px solid #293748; border-radius: 14px; padding: clamp(16px, 3vw, 24px); }
     ol { margin: 0 0 22px; padding-left: 22px; }
@@ -27,6 +28,7 @@
     button.secondary { color: #eef3fa; background: #192738; border: 1px solid #36495d; }
     button:hover:enabled { filter: brightness(1.12); }
     button:disabled { cursor: default; opacity: .43; }
+    select { display: block; width: 100%; max-width: 100%; min-height: 46px; margin: 8px 0 12px; padding: 8px; color: #eef3fa; background: #192738; border: 1px solid #36495d; border-radius: 8px; font: inherit; }
     :focus-visible { outline: 2px solid #76edd8; outline-offset: 3px; }
     [hidden] { display: none !important; }
     .actions { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -56,29 +58,32 @@
     <header>
       <h1>SignalScout</h1>
       <p class="subtitle">@@INSTALLER_SUBTITLE@@</p>
+      @@OFFLINE_DOWNLOAD@@
     </header>
     <div class="layout">
       <section class="panel" aria-labelledby="install-heading">
-        <h2 id="install-heading">Connect your CYD</h2>
-        <p class="note">This installer contains the <strong>RockBase NM-CYD-C5</strong> image only. Match the board model before connecting; other C5 displays need their own build.</p>
+        <h2 id="install-heading">Select and connect your board</h2>
+        <label for="board">Board model</label>
+        <select id="board"><option value="">Choose your C5 board…</option></select>
+        <p class="note" id="board-note">Match the model printed on your board. Each selection uses its own firmware and flash layout.</p>
         <ol>
-          <li>Connect the CYD’s native ESP32 USB-C port with a data cable. Close any open serial monitor.</li>
-          <li>Choose <strong>Connect board</strong> and select the Espressif USB serial device. The installer will reboot the board into download mode.</li>
+          <li>Connect your board’s USB port with a data cable. Close any open serial monitor.</li>
+          <li id="connection-help">Choose a board above to see its connection instructions.</li>
         </ol>
         <div class="actions">
           <button id="connect" class="primary" disabled>Connect board</button>
           <button id="disconnect" class="secondary" hidden>Disconnect</button>
         </div>
-        <p class="status" id="status" role="status" aria-live="polite">Loading the offline flasher…</p>
+        <p class="status" id="status" role="status" aria-live="polite">Loading the flasher…</p>
         <details id="recovery">
           <summary>Manual connection</summary>
           <p class="note">Hold <strong>BOOT</strong>, tap <strong>RESET</strong>, then release <strong>BOOT</strong>. The screen may go blank.</p>
           <button id="connect-manual" class="secondary" disabled>Connect in download mode</button>
         </details>
         <div class="separator" id="operations" hidden>
-          <p class="note">Install only on the RockBase NM-CYD-C5. Check the model printed on the board. The USB check verifies the chip and flash size. Save a full backup to restore the factory firmware later.</p>
+          <p class="note">The USB check verifies the chip and flash size. It cannot identify the display or pinout; the selected board model must match. Save a backup before replacing existing firmware.</p>
           <div class="actions">
-            <button id="backup" class="secondary" disabled>Save 16 MB backup</button>
+            <button id="backup" class="secondary" disabled>Save board backup</button>
             <button id="install" class="primary" disabled>Install SignalScout</button>
           </div>
         </div>
@@ -90,18 +95,19 @@
       <section class="panel" aria-labelledby="firmware-heading">
         <h2 id="firmware-heading">@@FIRMWARE_HEADING@@</h2>
         <dl>
-          <div><dt>Release</dt><dd id="release-version">@@VERSION@@</dd></div>
-          <div><dt>Board</dt><dd>RockBase NM-CYD-C5</dd></div>
-          <div><dt>Target</dt><dd>ESP32-C5 · 16 MB flash · 8 MB PSRAM</dd></div>
+          <div><dt>Version</dt><dd id="release-version">Choose a board</dd></div>
+          <div><dt>Board</dt><dd id="target-board">—</dd></div>
+          <div><dt>Target</dt><dd id="target-memory">—</dd></div>
+          <div><dt>Build</dt><dd id="build-status">—</dd></div>
+          <div><dt>Source</dt><dd id="source-ref">—</dd></div>
         </dl>
         <table aria-label="Flash layout">
           <thead><tr><th scope="col">Image</th><th scope="col">Flash address</th></tr></thead>
-          <tbody>@@IMAGES@@</tbody>
+          <tbody id="image-list"></tbody>
         </table>
         <div class="separator" aria-labelledby="boards-heading">
-          <h2 id="boards-heading">C5 variants</h2>
-          <p class="note"><strong>NM-CYD-C5:</strong> install with this page.</p>
-          <p class="note"><a href="https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Waveshare-C5-Touch-LCD-1.69">Waveshare C5 Touch LCD 1.69</a>, <a href="https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Waveshare-C5-LCD-1.47">Waveshare C5 LCD 1.47</a> and <a href="https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Headless-C5-Mini">Headless C5 Mini</a>: experimental, build from source.</p>
+          <h2 id="boards-heading">Board guide</h2>
+          <p class="note"><a id="board-guide" href="https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Board-Variants">Select a board for its setup guide</a></p>
           <p class="note"><a href="https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Board-Variants">Compare C5 boards and installation methods</a></p>
         </div>
         <details id="log-panel">
@@ -113,7 +119,7 @@
     <footer>
       <details>
         <summary>Licenses and source</summary>
-        <p>See the <a id="source-link" href="https://github.com/VALE-SOLUTIONS/SignalScout/tree/@@SOURCE_TAG@@">SignalScout source and notices</a>. The firmware is GPL-3.0-only. Bundled installer dependencies retain their license notices below.</p>
+        <p>See the <a id="source-link" href="https://github.com/VALE-SOLUTIONS/SignalScout">SignalScout source and notices</a>. The firmware is GPL-3.0-only. Bundled installer dependencies retain their license notices below.</p>
         <pre>@@LICENSES@@</pre>
       </details>
     </footer>
@@ -132,6 +138,8 @@
     let session;
     let busy = false;
     let workingWithFlash = false;
+    let loading = false;
+    let selectionRevision = 0;
 
     function status(message, error = false) {
       get("status").textContent = message;
@@ -145,7 +153,8 @@
     }
 
     function controls() {
-      get("connect").disabled = !tools || !firmwareImages.length || busy || Boolean(session);
+      get("board").disabled = busy || Boolean(session);
+      get("connect").disabled = !tools || !firmwareImages.length || loading || busy || Boolean(session);
       get("connect-manual").disabled = get("connect").disabled;
       get("disconnect").hidden = !session;
       get("disconnect").disabled = busy;
@@ -177,56 +186,103 @@
       return response;
     }
 
-    function checkLayout(images) {
-      const [bootloader, partitions, app] = images.map(image => image.data);
+    function checkLayout(board, images) {
+      const addresses = board.layout === "ota" ? [0x2000, 0x8000, 0xf000, 0x20000] : [0x2000, 0x8000, 0x20000];
+      if (JSON.stringify(images.map(image => image.address)) !== JSON.stringify(addresses)) {
+        throw new Error("The firmware image addresses do not match the selected board.");
+      }
+      const bootloader = images[0].data, partitions = images[1].data, app = images.at(-1).data;
       for (const image of [bootloader, app]) {
-        if (image[0] !== 0xe9 || new DataView(image.buffer, image.byteOffset).getUint16(12, true) !== 23 ||
-            image[2] !== 0x02 || image[3] !== 0x4f) {
-          throw new Error("The release does not contain an ESP32-C5 image for 16 MB flash.");
+        if (image.length < 80 || image[0] !== 0xe9 || new DataView(image.buffer, image.byteOffset).getUint16(12, true) !== 23 ||
+            image[2] !== 0x02 || image[3] !== (board.flashMB === 4 ? 0x2f : 0x4f)) {
+          throw new Error(`The firmware does not contain ESP32-C5 images for ${board.flashMB} MB flash.`);
         }
       }
-      if (bootloader.length > 0x6000 || partitions.length > 0x1000 || app.length > 0x200000) {
-        throw new Error("A release image exceeds its flash region.");
+      if (bootloader.length > 0x6000 || partitions.length < 0xc00 || partitions.length > 0x1000 ||
+          app.length > (board.layout === "ota" ? 0x180000 : 0x200000)) {
+        throw new Error("A firmware image exceeds its flash region.");
+      }
+      images.forEach((image, index) => {
+        const limit = images[index + 1]?.address ?? board.flashMB * sizeMiB;
+        if (!image.data.length || image.address + image.data.length > limit) throw new Error("Firmware images overlap or exceed flash.");
+      });
+      if (board.layout === "ota" && images[2].data.length !== 0x2000) {
+        throw new Error("Missing or invalid OTA initialization image.");
       }
       const view = new DataView(partitions.buffer, partitions.byteOffset);
-      const records = [0, 32, 64].map(offset => [
-        view.getUint16(offset, true), view.getUint8(offset + 2), view.getUint8(offset + 3),
-        view.getUint32(offset + 4, true), view.getUint32(offset + 8, true),
-      ]);
-      const expected = [[0x50aa, 1, 2, 0x9000, 0x6000], [0x50aa, 1, 1, 0x11000, 0x1000],
-        [0x50aa, 0, 0, 0x20000, 0x200000]];
+      const records = [];
+      for (let offset = 0; offset < 0xc00; offset += 32) {
+        const magic = view.getUint16(offset, true);
+        if (magic === 0xffff || magic === 0xebeb) break;
+        records.push([magic, view.getUint8(offset + 2), view.getUint8(offset + 3),
+          view.getUint32(offset + 4, true), view.getUint32(offset + 8, true)]);
+      }
+      const expected = board.layout === "ota"
+        ? [[0x50aa, 1, 2, 0x9000, 0x6000], [0x50aa, 1, 0, 0xf000, 0x2000],
+          [0x50aa, 1, 1, 0x11000, 0x1000], [0x50aa, 0, 0x10, 0x20000, 0x180000], [0x50aa, 0, 0x11, 0x1a0000, 0x180000]]
+        : [[0x50aa, 1, 2, 0x9000, 0x6000], [0x50aa, 1, 1, 0x11000, 0x1000], [0x50aa, 0, 0, 0x20000, 0x200000]];
       if (JSON.stringify(records) !== JSON.stringify(expected)) {
-        throw new Error("The release does not use the standalone SignalScout partition map.");
+        throw new Error("The partition map does not match the selected board.");
       }
     }
 
-    async function loadFirmware() {
-      if (config.mode !== "online") {
-        manifest = config;
-        firmwareImages = manifest.images.map(image => ({
-          ...image,
-          data: Uint8Array.from(atob(image.base64), byte => byte.charCodeAt(0)),
-        }));
-      } else {
-        status(`Downloading and verifying SignalScout ${config.version}…`);
-        const base = new URL(config.firmwarePath, document.baseURI);
-        const fetched = await Promise.all(config.images.map(async image => {
-          const response = await fetchChecked(new URL(image.path, base));
-          const data = new Uint8Array(await response.arrayBuffer());
+    async function selectBoard() {
+      if (busy || session) return;
+      const revision = ++selectionRevision;
+      const board = config.boards.find(board => board.id === get("board").value);
+      firmwareImages = [];
+      manifest = undefined;
+      loading = Boolean(board);
+      get("progress-wrap").hidden = true;
+      get("image-list").replaceChildren();
+      get("target-board").textContent = board?.name ?? "—";
+      get("target-memory").textContent = board ? `ESP32-C5 · ${board.flashMB} MB flash · ${board.psramMB} MB PSRAM` : "—";
+      get("release-version").textContent = board?.version ?? "Choose a board";
+      get("build-status").textContent = board ? (board.experimental ? "Experimental" : "Released") : "—";
+      get("source-ref").textContent = board?.sourceRef.slice(0, 12) ?? "—";
+      get("board-note").textContent = board?.note ?? "Match the model printed on your board. Each selection uses its own firmware and flash layout.";
+      get("board-guide").href = `https://github.com/VALE-SOLUTIONS/SignalScout/wiki/${board?.guide ?? "Board-Variants"}`;
+      get("board-guide").textContent = board ? `${board.name} setup guide` : "Select a board for its setup guide";
+      get("source-link").href = board ? `https://github.com/VALE-SOLUTIONS/SignalScout/tree/${board.sourceRef}` : "https://github.com/VALE-SOLUTIONS/SignalScout";
+      get("backup").textContent = board ? `Save ${board.flashMB} MB backup` : "Save board backup";
+      get("connection-help").textContent = !board ? "Choose a board above to see its connection instructions."
+        : board.connection === "no_reset" ? "Hold BOOT, tap RESET, then release BOOT. Choose Connect board and select its USB serial port."
+        : "Choose Connect board and select its USB serial port. The installer will attempt download mode automatically.";
+      get("recovery").open = board?.connection === "no_reset";
+      controls();
+      if (!board) { status("Choose your C5 board to continue."); return; }
+      status(`${config.mode === "online" ? "Downloading" : "Loading"} and verifying firmware for ${board.name}…`);
+      try {
+        const fetched = await Promise.all(board.images.map(async image => {
+          const data = config.mode === "online"
+            ? new Uint8Array(await (await fetchChecked(new URL(`firmware/${image.path}`, document.baseURI))).arrayBuffer())
+            : Uint8Array.from(atob(image.base64), byte => byte.charCodeAt(0));
           const actual = hex(new Uint8Array(await crypto.subtle.digest("SHA-256", data)));
-          if (!image.sha256 || actual !== image.sha256) {
-            throw new Error(`The ${image.name} image failed its SHA-256 check.`);
-          }
-          return { ...image, data, size: data.length, sha256: actual };
+          if (data.length !== image.size || !image.sha256 || actual !== image.sha256) throw new Error(`The ${image.name} image failed its SHA-256 check.`);
+          return { ...image, data };
         }));
-        const app = fetched[2].data;
+        const app = fetched.at(-1).data;
         const appVersion = new TextDecoder().decode(app.subarray(48, 80)).split("\0", 1)[0];
-        if (appVersion !== config.version) throw new Error("The firmware version does not match the hosted installer.");
+        if (appVersion !== board.version) throw new Error("The firmware version does not match the selected board.");
+        checkLayout(board, fetched);
+        if (revision !== selectionRevision) return;
         firmwareImages = fetched;
-        manifest = { version: config.version, images: fetched };
+        manifest = board;
+        for (const image of fetched) {
+          const row = document.createElement("tr");
+          for (const value of [image.name, `0x${image.address.toString(16).toUpperCase()}`]) {
+            const cell = document.createElement("td"); cell.textContent = value; row.append(cell);
+          }
+          get("image-list").append(row);
+        }
+        status(serial && window.isSecureContext ? `Ready to connect ${board.name}. Firmware ${board.version} is verified.` : "Use desktop Chrome or Edge over HTTPS, or open the downloaded offline HTML, for USB serial access.", !serial || !window.isSecureContext);
+      } catch (error) {
+        if (revision !== selectionRevision) return;
+        log(`Firmware loading failed: ${error.message}\n`);
+        status(`Could not load firmware for ${board.name}: ${error.message} Select the board again to retry.`, true);
+      } finally {
+        if (revision === selectionRevision) { loading = false; controls(); }
       }
-      get("release-version").textContent = manifest.version;
-      checkLayout(firmwareImages);
     }
 
     async function close(transport = session?.transport) {
@@ -239,22 +295,23 @@
     }
 
     async function connect(mode) {
+      if (!manifest || loading || busy || session) return;
       let transport;
       let reachedBootloader = false;
       busy = true;
       controls();
       get("progress-wrap").hidden = true;
       get("log").textContent = "";
-      status("Select the Espressif USB serial device.");
+      status(`Select the USB serial device for ${manifest.name}.`);
       try {
-        const port = await serial.requestPort({ filters: [{ usbVendorId: 0x303a, usbProductId: 0x1001 }] });
+        const port = await serial.requestPort();
         transport = new tools.Transport(port);
         const loader = new tools.ESPLoader({ transport, baudrate: 115200, terminal: {
           clean: () => { get("log").textContent = ""; },
           writeLine: line => log(`${line}\n`),
           write: log,
         } });
-        status(mode === "usb_reset" ? "Rebooting the CYD into download mode…" : "Connecting to the CYD bootloader…");
+        status(mode === "usb_reset" ? "Rebooting the board into download mode…" : "Connecting to the board bootloader…");
         const description = await loader.main(mode);
         reachedBootloader = true;
         if (loader.chip.CHIP_NAME !== "ESP32-C5") throw new Error("This installer requires an ESP32-C5.");
@@ -262,11 +319,11 @@
         if (security.parsedFlags.SECURE_BOOT_EN || security.parsedFlags.SECURE_DOWNLOAD_ENABLE || security.flashCryptCnt) {
           throw new Error("The board has flash security enabled. The stock installer requires standard download mode and unencrypted flash.");
         }
-        if (!loader.IS_STUB || await loader.detectFlashSize() !== "16MB") {
-          throw new Error("The installer requires the ESP32-C5 flash stub and a detected 16 MB flash chip.");
+        if (!loader.IS_STUB || await loader.detectFlashSize() !== `${manifest.flashMB}MB`) {
+          throw new Error(`The selected ${manifest.name} requires the ESP32-C5 flash stub and ${manifest.flashMB} MB flash. Check the selected board model.`);
         }
-        session = { loader, transport, port };
-        status(`${description} connected · 16 MB flash detected.`);
+        session = { loader, transport, port, boardId: manifest.id };
+        status(`${description} connected · ${manifest.flashMB} MB flash detected · ${manifest.name}.`);
       } catch (error) {
         await close(transport);
         if (!transport && error.name === "NotFoundError") status("No serial port selected.");
@@ -285,7 +342,8 @@
       }
     }
 
-    async function writeFirmware({ loader }) {
+    async function writeFirmware({ loader, boardId }) {
+      if (boardId !== manifest.id) throw new Error("Board selection changed. Reconnect before installing.");
       progress("Checking firmware integrity", 0);
       const images = [];
       for (const image of firmwareImages) {
@@ -306,19 +364,19 @@
             (index + written / total) / images.length);
         },
       });
-      progress("All three images verified", 1);
+      progress(`All ${images.length} images verified`, 1);
       await close();
-      status("SignalScout installed. Press RESET on the CYD to start it.");
+      status(`SignalScout installed for ${manifest.name}. Press RESET on the board to start it.`);
     }
 
     async function saveBackup({ loader, transport }) {
-      const total = 16 * sizeMiB;
+      const total = manifest.flashMB * sizeMiB;
       const parts = [];
       status("Reading and verifying the stock flash. Keep the USB cable connected.");
       progress("Backing up flash", 0);
       for (let offset = 0; offset < total; offset += sizeMiB) {
         const part = await loader.readFlash(offset, sizeMiB, (_packet, bytes) => {
-          progress(`Backing up flash · ${Math.floor((offset + bytes) / sizeMiB)} of 16 MB`, (offset + bytes) / total);
+          progress(`Backing up flash · ${Math.floor((offset + bytes) / sizeMiB)} of ${manifest.flashMB} MB`, (offset + bytes) / total);
         });
         // The ROM stub sends an MD5 packet after each read. ESPLoader.readFlash leaves it queued.
         const digest = await transport.read(5000);
@@ -330,10 +388,10 @@
       const url = URL.createObjectURL(new Blob(parts, { type: "application/octet-stream" }));
       const link = document.createElement("a");
       link.href = url;
-      link.download = `nm-cyd-c5-backup-${new Date().toISOString().slice(0, 10)}.bin`;
+      link.download = `${manifest.id}-backup-${new Date().toISOString().slice(0, 10)}.bin`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
-      progress("16 MB backed up and verified", 1);
+      progress(`${manifest.flashMB} MB backed up and verified`, 1);
       status("Verified backup sent to your browser’s downloads. Keep the file private.");
     }
 
@@ -355,7 +413,14 @@
       }
     }
 
-    get("connect").addEventListener("click", () => connect("usb_reset"));
+    for (const board of config.boards) {
+      const option = document.createElement("option");
+      option.value = board.id;
+      option.textContent = board.name + (board.experimental ? " · experimental" : "");
+      get("board").append(option);
+    }
+    get("board").addEventListener("change", selectBoard);
+    get("connect").addEventListener("click", () => connect(manifest?.connection));
     get("connect-manual").addEventListener("click", () => connect("no_reset"));
     get("disconnect").addEventListener("click", async () => {
       busy = true;
@@ -364,7 +429,7 @@
       busy = false;
       controls();
       get("progress-wrap").hidden = true;
-      status("Disconnected. Press RESET on the CYD to boot its firmware.");
+      status("Disconnected. Press RESET on the board to boot its firmware.");
     });
     get("backup").addEventListener("click", () => flashOperation(saveBackup, "Backup"));
     get("install").addEventListener("click", () => flashOperation(writeFirmware, "Installation"));
@@ -385,14 +450,13 @@
         await close();
         controls();
         get("progress-wrap").hidden = true;
-        status("The CYD was disconnected. Reconnect it to continue.", true);
+        status("The board was disconnected. Reconnect it to continue.", true);
       });
       try {
         const url = URL.createObjectURL(new Blob([get("esptool-bundle").textContent], { type: "text/javascript" }));
         tools = await import(url);
         URL.revokeObjectURL(url);
-        await loadFirmware();
-        status(`Ready to connect. Release ${manifest.version} will be installed.`);
+        if (!get("board").value) status("Choose your C5 board to continue.");
       } catch (error) {
         log(`Installer initialization failed: ${error.message}\n`);
         status(config.mode === "online"

@@ -1,29 +1,33 @@
 # SignalScout browser installers
 
-Both installers list only the C5 variants. Their bundled/hosted image is for the
-**RockBase NM-CYD-C5**; the Waveshare C5 Touch LCD 1.69, Waveshare C5 LCD 1.47
-and Headless C5 Mini need board-specific source builds. The installer links
-to their guides, rather than offering the NM-CYD-C5 image for those boards.
+Both installers offer a **Board model** selector with a separate firmware package
+for each supported C5 variant: **RockBase NM-CYD-C5**, **Waveshare C5 Touch LCD 1.69**,
+**Waveshare C5 LCD 1.47** and **NiceMCU C5 Mini (headless)**. The NM-CYD-C5 retains
+its 1.19.0 release image. The other three are experimental builds with source
+revisions and build configuration recorded under `firmware/variants/`.
 [Compare C5 boards](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Board-Variants).
 
-For an internet-connected install, open the [online installer](https://vale-solutions.github.io/SignalScout/) in desktop Chrome or Edge. It downloads the currently hosted firmware from the same site and checks each image against the builder-verified SHA-256 values before enabling installation.
+For an internet-connected install, open the [online installer](https://vale-solutions.github.io/SignalScout/) in desktop Chrome or Edge. Select your exact board model. The page downloads and verifies that board's images before enabling connection. Its **Download offline installer** link saves a self-contained HTML containing all four board packages.
 
 Download the [latest offline installer](https://github.com/VALE-SOLUTIONS/SignalScout/releases/latest/download/SignalScout-Offline-Flasher.html)
-and open it directly in desktop Chrome or Edge. It installs SignalScout
-on the RockBase NM-CYD-C5 with 16 MB of flash and contains all three release
-images and their checksums. The page runs from disk without an internet
+and open it directly in desktop Chrome or Edge. It has the same board selector,
+firmware packages and checksum checks. The page runs from disk without an internet
 connection or server.
 
-Use the native ESP32 USB-C port, then choose **Connect board**. The installer
-enters download mode over USB Serial/JTAG and checks the chip, flash size and
-security state before enabling backup and installation. The board label
-identifies the target display hardware. If the USB reset fails, use **Manual
-connection** with the board's **BOOT** and **RESET** buttons.
+Connect the board's USB port, then choose **Connect board**. The NM-CYD-C5 and
+Touch LCD 1.69 attempt automatic download mode. For the LCD 1.47 and headless
+Mini, enter download mode first: hold **BOOT**, tap **RESET**, release **BOOT**.
+The page checks ESP32-C5, the selected board's 4 or 16 MB flash size, and flash
+security before enabling backup and installation. Board selection is locked
+while connected. Matching chip/flash size cannot identify the display or pinout,
+so the selected model must match the hardware.
 
-**Save 16 MB backup** reads and verifies the current flash and saves a local
-file. Keep it private. **Install SignalScout** writes and verifies the bootloader
-at `0x2000`, the partition table at `0x8000`, and the app at `0x20000`. It writes
-only the sectors covering those images. Press **RESET** after the app reports
+**Save 4 MB backup** or **Save 16 MB backup** reads and verifies that board's full
+flash and saves a file named for its model. Keep it private. **Install SignalScout**
+writes the selected package's verified offsets. The three display boards use
+bootloader `0x2000`, partitions `0x8000`, app `0x20000`. The headless build also
+writes OTA initialization at `0xF000` for its two-slot partition layout. The page
+writes only the sectors covering the images. Press **RESET** after it reports
 that installation finished. See the [scanner recovery guide](../../docs/scanner.md#installation-and-recovery)
 to restore a backup.
 
@@ -39,14 +43,24 @@ npm pack esptool-js@0.7.1 pako@2.1.0 atob-lite@2.0.0 spark-md5@3.0.2 --pack-dest
 python tools/offline-flasher/build.py offline-packages SignalScout-Offline-Flasher.html
 ```
 
-For the hosted online installer, pass `--online` and write the generated page to the site root. The command writes the verified firmware images alongside `index.html`:
+For the hosted online installer, pass `--online`. This writes `index.html`, the
+four packages under `firmware/<board-id>/`, and the universal
+`SignalScout-Offline-Flasher.html` download next to the online page:
 
 ```powershell
 python tools/offline-flasher/build.py offline-packages site/index.html --online
 ```
 
-With the tarballs present, the build also runs offline. It bundles the standard
-release app at `firmware/signal_scout.bin`. Pass `--app` with a path to a
-checksummed standalone app to select a different build. The page includes the dependency licenses. The flasher
+With the tarballs present, the build also runs offline. All board packages must
+be present, with `flasher_args.json` and `SHA256SUMS.txt`. The builder rejects
+incorrect chip headers, flash sizes, partition layouts, missing OTA initialization,
+overlapping images and checksum mismatches. `--app` overrides only the NM-CYD-C5
+application and still requires a matching checksum file. The page includes the dependency licenses. The flasher
 uses Espressif's [esptool-js](https://github.com/espressif/esptool-js/tree/v0.7.1)
 and [Web Serial](https://developer.chrome.com/docs/capabilities/serial/).
+
+Run `python tools/offline-flasher/test_build.py` for package validation.
+After building a site, `python tools/offline-flasher/test_installer.py site`
+uses Playwright/Chrome to check all four selections, real offline loading,
+mock USB writes and backup verification, wrong-flash rejection, corrupt downloads
+and stale selections. It never flashes hardware.

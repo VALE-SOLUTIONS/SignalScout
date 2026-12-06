@@ -1,0 +1,8 @@
+{
+  "board": "waveshare-c5-lcd147",
+  "sourceRef": "9a8ccb5b0624fe012a88ae05d8db94de4773b399",
+  "idfVersion": "v6.0.2",
+  "version": "1.19.0",
+  "sdkconfigSha256": "a19b952a622e07ef0fb826ff5d0286598fd44a347ad1e0f0f66f0274fc9dfcb3",
+  "validation": "Build completed; browser installer tested separately. These images have not been freshly flashed to hardware."
+}

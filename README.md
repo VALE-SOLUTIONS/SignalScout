@@ -16,23 +16,23 @@ SignalScout needs an **ESP32-C5**, the only ESP32 that receives 5.8 GHz.
 | Board | Screen | Touch | Voice + tones | Signal LED | Battery gauge | How to install |
 |---|---|---|---|---|---|---|
 | **RockBase NM-CYD-C5** | 2.8" 320×240 | ✅ | clicks only | ✅ | — | [One-click installer](#install-in-3-steps) |
-| **Waveshare ESP32-C5-Touch-LCD-1.69** | 1.69" 240×280 | ✅ | ✅ speaker | — | ✅ LiPo % | [Build from source](docs/build.md#waveshare-esp32-c5-touch-lcd-169-experimental) |
-| **Waveshare ESP32-C5-LCD-1.47** | 1.47" 172×320 | BOOT button | — | ✅ | — | [Build from source](docs/build.md#waveshare-esp32-c5-lcd-147-experimental) |
-| **NiceMCU ESP32-C5 Mini** (no screen) | — | encoder | buzzer | ✅ | ✅ ADC | [Headless guide](docs/headless-c5mini.md) |
+| **Waveshare ESP32-C5-Touch-LCD-1.69** | 1.69" 240×280 | ✅ | ✅ speaker | — | ✅ LiPo % | [Select board in installer](#install-in-3-steps) · experimental |
+| **Waveshare ESP32-C5-LCD-1.47** | 1.47" 172×320 | BOOT button | — | ✅ | — | [Select board in installer](#install-in-3-steps) · experimental |
+| **NiceMCU ESP32-C5 Mini** (no screen) | — | encoder | buzzer | ✅ | ✅ ADC | [Select board in installer](#install-in-3-steps) · experimental |
 
 Not sure? Get the **NM-CYD-C5**: it has the largest screen and a ready-made installer.
 
-[Compare the C5 variants in the wiki](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Board-Variants). The online and offline installers contain the NM-CYD-C5 image; the other C5 variants need their own source build.
+[Compare the C5 variants in the wiki](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Board-Variants). Both installers include a board selector and matching firmware for all four C5 variants.
 
 ## Install in 3 steps
 
-1. **Choose** the [online installer](https://vale-solutions.github.io/SignalScout/) to load the currently hosted firmware, or [download the offline installer](https://github.com/VALE-SOLUTIONS/SignalScout/releases/latest/download/SignalScout-Offline-Flasher.html).
+1. **Choose** the [online installer](https://vale-solutions.github.io/SignalScout/), or use its [Download offline installer](https://vale-solutions.github.io/SignalScout/SignalScout-Offline-Flasher.html) link for a self-contained copy with all four board packages.
 2. **Open** the online page or downloaded file in desktop **Chrome** or **Edge**. The online installer needs internet; the downloaded installer works offline.
-3. **Connect** the board's native USB-C port, click **Connect board**, then **Install**. Both installers check the chip and verify the write.
+3. **Select your exact board model**, connect USB, then click **Connect board** and **Install**. Follow the selected board's download-mode instructions. Both installers check the chip, matching flash size, firmware integrity and write verification.
 
 Want to try it first? The [offline simulator](https://github.com/VALE-SOLUTIONS/SignalScout/releases/download/v1.19.0/SignalScout-Offline-Simulator.html) runs in your browser with demo signals, no hardware needed ([guide](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Offline-Simulator)).
 
-> The release installer covers the NM-CYD-C5. The Waveshare boards are built from source for now: see [Build SignalScout](docs/build.md).
+> The NM-CYD-C5 retains its release firmware. The other three packages are experimental source builds; their exact revisions and configurations are recorded in [firmware/variants](firmware/variants). [Build SignalScout yourself](docs/build.md).
 
 ## How to use it
 

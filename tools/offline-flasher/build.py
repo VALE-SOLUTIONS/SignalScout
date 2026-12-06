@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Embed the pinned browser tools and released CYD images into one HTML file."""
+"""Build the online or self-contained offline installer for all SignalScout C5 boards."""
 
 import argparse
 import base64
@@ -19,6 +19,28 @@ PACKAGES = {
     "atob-lite-2.0.0": ("c4b3fb3c6d9bf906c7dce92c6306951a01ebe09ded5a871bf2e0b326443abc5a", "LICENSE.md"),
     "spark-md5-3.0.2": ("a9934737094fc9479f73e9fbe651b1f93da7d1af8f0f126dee028d62b92ae360", "LICENSE"),
 }
+BOARDS = (
+    {"id": "nm-cyd-c5", "name": "RockBase NM-CYD-C5", "folder": ".", "flashMB": 16, "psramMB": 8,
+     "layout": "factory", "connection": "usb_reset", "experimental": False,
+     "guide": "NM-CYD-C5", "note": "2.8-inch resistive touch display. Released firmware."},
+    {"id": "waveshare-c5-touch169", "name": "Waveshare ESP32-C5-Touch-LCD-1.69",
+     "folder": "variants/waveshare-c5-touch169", "flashMB": 16, "psramMB": 8,
+     "layout": "factory", "connection": "usb_reset", "experimental": True,
+     "guide": "Waveshare-C5-Touch-LCD-1.69", "note": "1.69-inch capacitive touch display, speaker and battery gauge. Experimental build."},
+    {"id": "waveshare-c5-lcd147", "name": "Waveshare ESP32-C5-LCD-1.47",
+     "folder": "variants/waveshare-c5-lcd147", "flashMB": 4, "psramMB": 0,
+     "layout": "factory", "connection": "no_reset", "experimental": True,
+     "guide": "Waveshare-C5-LCD-1.47", "note": "1.47-inch display, BOOT button; no touch or PSRAM. Experimental build. Enter download mode before connecting."},
+    {"id": "headless-c5-mini", "name": "NiceMCU ESP32-C5 Mini (headless)",
+     "folder": "variants/headless-c5-mini", "flashMB": 4, "psramMB": 0,
+     "layout": "ota", "connection": "no_reset", "experimental": True,
+     "guide": "Headless-C5-Mini", "note": "Screenless LED/buzzer scanner with encoder controls. Experimental build. Enter download mode before connecting."},
+)
+FACTORY_PARTITIONS = [(0x50AA, 1, 2, 0x9000, 0x6000), (0x50AA, 1, 1, 0x11000, 0x1000),
+                      (0x50AA, 0, 0, 0x20000, 0x200000)]
+OTA_PARTITIONS = [(0x50AA, 1, 2, 0x9000, 0x6000), (0x50AA, 1, 0, 0xF000, 0x2000),
+                  (0x50AA, 1, 1, 0x11000, 0x1000), (0x50AA, 0, 0x10, 0x20000, 0x180000),
+                  (0x50AA, 0, 0x11, 0x1A0000, 0x180000)]
 
 
 def digest(data):
@@ -41,35 +63,66 @@ def read_release(folder, name):
     return data
 
 
-def check_layout(bootloader, partitions, app):
-    for image in (bootloader, app):
-        if image[0] != 0xE9 or struct.unpack_from("<H", image, 12)[0] != 23 or image[2:4] != b"\x02\x4f":
-            raise ValueError("Expected an ESP32-C5 image with DIO, 80 MHz and 16 MB flash in its header")
-    if len(bootloader) > 0x6000 or len(partitions) > 0x1000 or len(app) > 0x200000:
-        raise ValueError("A release image exceeds its flash region")
-    records = [struct.unpack_from("<HBBII", partitions, offset) for offset in (0, 32, 64)]
-    if records != [(0x50AA, 1, 2, 0x9000, 0x6000), (0x50AA, 1, 1, 0x11000, 0x1000),
-                   (0x50AA, 0, 0, 0x20000, 0x200000)]:
-        raise ValueError("Expected the standalone Scout partition map")
+def check_layout(board, images):
+    expected_addresses = [0x2000, 0x8000, 0xF000, 0x20000] if board["layout"] == "ota" else [0x2000, 0x8000, 0x20000]
+    if [image["address"] for image in images] != expected_addresses:
+        raise ValueError(f"Unexpected image addresses for {board['id']}")
+    by_address = {image["address"]: image["data"] for image in images}
+    app = by_address[0x20000]
+    header_flash = {4: 0x2F, 16: 0x4F}[board["flashMB"]]
+    for data in (by_address[0x2000], app):
+        if len(data) < 80 or data[0] != 0xE9 or struct.unpack_from("<H", data, 12)[0] != 23 or data[2:4] != bytes((2, header_flash)):
+            raise ValueError(f"Expected ESP32-C5 DIO/80 MHz image for {board['flashMB']} MB flash")
+    app_limit = 0x180000 if board["layout"] == "ota" else 0x200000
+    if len(app) > app_limit:
+        raise ValueError("Application exceeds its partition")
+    for index, image in enumerate(images):
+        end = image["address"] + len(image["data"])
+        limit = images[index + 1]["address"] if index + 1 < len(images) else board["flashMB"] * 1024 * 1024
+        if end > limit or not image["data"]:
+            raise ValueError("Empty, overlapping or out-of-flash image")
+    partitions = by_address[0x8000]
+    if len(partitions) < 0xC00 or len(partitions) > 0x1000:
+        raise ValueError("Unexpected partition table size")
+    records = []
+    for offset in range(0, 0xC00, 32):
+        magic = struct.unpack_from("<H", partitions, offset)[0]
+        if magic in (0xFFFF, 0xEBEB):
+            break
+        records.append(struct.unpack_from("<HBBII", partitions, offset))
+    expected = OTA_PARTITIONS if board["layout"] == "ota" else FACTORY_PARTITIONS
+    if records != expected:
+        raise ValueError(f"Unexpected {board['layout']} partition map for {board['id']}")
+    if board["layout"] == "ota" and len(by_address[0xF000]) != 0x2000:
+        raise ValueError("Missing or invalid OTA initialization image")
+
+
+def load_board(board, app_override=None):
+    folder = FIRMWARE / board["folder"]
+    args = json.loads((folder / "flasher_args.json").read_text())
+    if args["flash_settings"] != {"flash_mode": "dio", "flash_size": f"{board['flashMB']}MB", "flash_freq": "80m"}:
+        raise ValueError(f"Flash settings disagree with {board['id']}")
+    images = []
+    names = {0x2000: "Bootloader", 0x8000: "Partition table", 0xF000: "OTA initialization", 0x20000: "SignalScout"}
+    for address, name in sorted(args["flash_files"].items(), key=lambda item: int(item[0], 16)):
+        offset = int(address, 16)
+        data = read_release(app_override.parent, app_override.name) if offset == 0x20000 and app_override else read_release(folder, name)
+        images.append({"name": names.get(offset, name), "address": offset, "file": name, "data": data})
+    check_layout(board, images)
+    app = images[-1]["data"]
+    version = app[48:80].split(b"\0", 1)[0].decode("ascii")
+    source = json.loads((folder / "build-info.json").read_text())["sourceRef"] if board["experimental"] else f"v{version}"
+    return {**{key: value for key, value in board.items() if key != "folder"}, "version": version, "sourceRef": source, "images": images}
 
 
 def build(packages, app_path, output, online=False):
-    bootloader = read_release(FIRMWARE, "bootloader/bootloader.bin")
-    partitions = read_release(FIRMWARE, "partition_table/partition-table.bin")
-    app = read_release(app_path.parent, app_path.name)
-    check_layout(bootloader, partitions, app)
-    version = app[48:80].split(b"\0", 1)[0].decode("ascii")
-    sections = [("Bootloader", 0x2000, bootloader), ("Partition table", 0x8000, partitions),
-                ("SignalScout", 0x20000, app)]
-    image_paths = ("bootloader/bootloader.bin", "partition_table/partition-table.bin", "signal_scout.bin")
-    manifest = {"version": version, "images": [
-        {"name": name, "address": address, "size": len(data), "sha256": digest(data),
-         **({"path": path} if online else {"base64": base64.b64encode(data).decode("ascii")})}
-        for (name, address, data), path in zip(sections, image_paths)
-    ]}
-    if online:
-        manifest["mode"] = "online"
-        manifest["firmwarePath"] = "firmware/"
+    boards = [load_board(board, app_path if index == 0 else None) for index, board in enumerate(BOARDS)]
+    manifest = {"mode": "online" if online else "offline", "boards": []}
+    for board in boards:
+        images = [{"name": image["name"], "address": image["address"], "size": len(image["data"]), "sha256": digest(image["data"]),
+                   **({"path": f"{board['id']}/{image['file']}"} if online else {"base64": base64.b64encode(image["data"]).decode("ascii")})}
+                  for image in board["images"]]
+        manifest["boards"].append({**board, "images": images})
     replacements = {
         "CSP": ("default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; "
                 "connect-src 'self'; base-uri 'none'; form-action 'none'"
@@ -77,12 +130,10 @@ def build(packages, app_path, output, online=False):
                 "default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; "
                 "connect-src 'none'; base-uri 'none'; form-action 'none'"),
         "INSTALLER_LABEL": "Online Installer" if online else "Offline Installer",
-        "INSTALLER_SUBTITLE": ("Online firmware installer for the RockBase NM-CYD-C5"
-                               if online else "Offline firmware installer for the RockBase NM-CYD-C5"),
-        "FIRMWARE_HEADING": "Latest firmware" if online else "Bundled firmware",
-        "VERSION": html.escape(version),
-        "SOURCE_TAG": html.escape(f"v{version}"),
-        "IMAGES": "\n".join(f"<tr><td>{name}</td><td><code>0x{address:X}</code></td></tr>" for name, address, _ in sections),
+        "INSTALLER_SUBTITLE": "Choose your ESP32-C5 board and install its matching firmware",
+        "OFFLINE_DOWNLOAD": ('<a class="download" href="SignalScout-Offline-Flasher.html" download>Download offline installer · all four C5 boards</a>'
+                             if online else '<p class="note">All four C5 firmware packages are bundled in this file. No internet connection is needed.</p>'),
+        "FIRMWARE_HEADING": "Selected firmware",
         "MANIFEST": json.dumps(manifest, separators=(",", ":")),
         "ESPTOOL": read_package(packages, "esptool-js-0.7.1", "bundle.js"),
         "MD5": read_package(packages, "spark-md5-3.0.2", "spark-md5.min.js"),
@@ -100,10 +151,12 @@ def build(packages, app_path, output, online=False):
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(page, encoding="utf-8", newline="\n")
     if online:
-        for (_, _, data), path in zip(sections, image_paths):
-            firmware_path = output.parent / "firmware" / path
-            firmware_path.parent.mkdir(parents=True, exist_ok=True)
-            firmware_path.write_bytes(data)
+        for board in boards:
+            for image in board["images"]:
+                path = output.parent / "firmware" / board["id"] / image["file"]
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(image["data"])
+        build(packages, app_path, output.parent / "SignalScout-Offline-Flasher.html")
     print(f"{output}  {digest(output.read_bytes())}")
 
 
@@ -111,8 +164,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packages", type=Path, help="directory containing the pinned npm tarballs")
     parser.add_argument("output", type=Path, help="output HTML file")
-    parser.add_argument("--app", type=Path, default=FIRMWARE / "signal_scout.bin",
-                        help="path to a released app with a SHA256SUMS.txt in the same folder")
+    parser.add_argument("--app", type=Path, help="optional checksummed NM-CYD-C5 app override")
     parser.add_argument("--online", action="store_true", help="build a hosted installer and its firmware files")
     args = parser.parse_args()
     build(args.packages, args.app, args.output, args.online)

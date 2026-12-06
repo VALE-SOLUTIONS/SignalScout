@@ -41,7 +41,10 @@ jobs:
           mkdir offline-packages
           npm pack esptool-js@0.7.1 pako@2.1.0 atob-lite@2.0.0 spark-md5@3.0.2 --pack-destination offline-packages
 
-      - name: Build online installer
+      - name: Validate all C5 firmware packages
+        run: python tools/offline-flasher/test_build.py
+
+      - name: Build online installer and universal offline download
         run: python tools/offline-flasher/build.py offline-packages site/index.html --online
 
       - name: Configure GitHub Pages
