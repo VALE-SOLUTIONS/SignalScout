@@ -1,5 +1,9 @@
 # Firmware images
 
+The universal **installer release is 1.20.0**. Its [release notes](../docs/releases/v1.20.0.md)
+list the board packages and their actual firmware versions. The working firmware
+bytes have not been rebuilt or renumbered for this installer release.
+
 The standard release is **SignalScout 1.19.0**, built for the RockBase NM-CYD-C5
 with ESP32-C5, 16 MB flash and 8 MB PSRAM. The
 [online installer](https://vale-solutions.github.io/SignalScout/) loads the

@@ -13,6 +13,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 FIRMWARE = HERE.parents[1] / "firmware"
+INSTALLER_VERSION = "1.20.0"
 PACKAGES = {
     "esptool-js-0.7.1": ("2fec38259eaeb65aacfac87806625c2da6d2296da59c6dfaee7debba9f63f6b9", "LICENSE"),
     "pako-2.1.0": ("49fedc8866b4abfc8e71dc7fe75ad4ef1ff1ac9601b0642cff88ee5bf2338709", "LICENSE"),
@@ -122,7 +123,8 @@ def load_board(board, app_override=None):
 
 def build(packages, app_path, output, online=False):
     boards = [load_board(board, app_path if index == 0 else None) for index, board in enumerate(BOARDS)]
-    manifest = {"mode": "online" if online else "offline", "boards": []}
+    manifest = {"installerVersion": INSTALLER_VERSION, "releaseTag": f"v{INSTALLER_VERSION}",
+                "mode": "online" if online else "offline", "boards": []}
     for board in boards:
         images = [{"name": image["name"], "address": image["address"], "size": len(image["data"]), "sha256": digest(image["data"]),
                    **({"path": f"{board['id']}/{image['file']}"} if online else {"base64": base64.b64encode(image["data"]).decode("ascii")})}
@@ -134,8 +136,11 @@ def build(packages, app_path, output, online=False):
                 if online else
                 "default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; "
                 "connect-src 'none'; base-uri 'none'; form-action 'none'"),
-        "INSTALLER_LABEL": "Online Installer" if online else "Offline Installer",
+        "INSTALLER_LABEL": ("Online Installer" if online else "Offline Installer") + f" v{INSTALLER_VERSION}",
         "INSTALLER_SUBTITLE": "Choose your ESP32-C5 board and install its matching firmware",
+        "INSTALLER_RELEASE": (f'<p class="note" id="installer-version">Installer '
+                              f'<a href="https://github.com/VALE-SOLUTIONS/SignalScout/releases/tag/v{INSTALLER_VERSION}">v{INSTALLER_VERSION}</a>'
+                              ' · firmware versions shown per board</p>'),
         "OFFLINE_DOWNLOAD": ('<a class="download" href="SignalScout-Offline-Flasher.html" download>Download offline installer · all four C5 boards</a>'
                              if online else '<p class="note">All four C5 firmware packages are bundled in this file. No internet connection is needed.</p>'),
         "FIRMWARE_HEADING": "Selected firmware",
@@ -162,6 +167,11 @@ def build(packages, app_path, output, online=False):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(image["data"])
         build(packages, app_path, output.parent / "SignalScout-Offline-Flasher.html")
+        snapshot = output.parent / "installer-manifest.json"
+        snapshot.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
+        assets = [output.parent / "SignalScout-Offline-Flasher.html", snapshot]
+        (output.parent / "installer-SHA256SUMS.txt").write_text(
+            "".join(f"{digest(path.read_bytes())}  {path.name}\n" for path in assets), encoding="utf-8", newline="\n")
     print(f"{output}  {digest(output.read_bytes())}")
 
 

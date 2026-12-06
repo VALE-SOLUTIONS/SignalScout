@@ -58,6 +58,7 @@
     <header>
       <h1>SignalScout</h1>
       <p class="subtitle">@@INSTALLER_SUBTITLE@@</p>
+      @@INSTALLER_RELEASE@@
       @@OFFLINE_DOWNLOAD@@
     </header>
     <div class="layout">
@@ -95,7 +96,7 @@
       <section class="panel" aria-labelledby="firmware-heading">
         <h2 id="firmware-heading">@@FIRMWARE_HEADING@@</h2>
         <dl>
-          <div><dt>Version</dt><dd id="release-version">Choose a board</dd></div>
+          <div><dt>Firmware version</dt><dd id="release-version">Choose a board</dd></div>
           <div><dt>Board</dt><dd id="target-board">—</dd></div>
           <div><dt>Target</dt><dd id="target-memory">—</dd></div>
           <div><dt>Build</dt><dd id="build-status">—</dd></div>

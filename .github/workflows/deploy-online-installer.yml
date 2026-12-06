@@ -1,8 +1,6 @@
 name: Deploy online installer
 
 on:
-  push:
-    branches: [main]
   release:
     types: [published]
   workflow_dispatch:
@@ -23,8 +21,21 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
+      - name: Select published release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [ -z "$RELEASE_TAG" ]; then
+            RELEASE_TAG="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          fi
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+
       - name: Check out source
         uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.release.outputs.tag }}
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -46,6 +57,17 @@ jobs:
 
       - name: Build online installer and universal offline download
         run: python tools/offline-flasher/build.py offline-packages site/index.html --online
+
+      - name: Verify installer version matches the release tag
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          manifest = json.loads(Path("site/installer-manifest.json").read_text())
+          assert manifest["releaseTag"] == os.environ["RELEASE_TAG"], "Installer version differs from the published tag"
+          PY
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5

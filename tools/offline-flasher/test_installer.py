@@ -58,6 +58,7 @@ def run(site, screenshots=None):
     manifest = json.loads(re.search(r'<script id="manifest" type="application/json">(.*?)</script>', source, re.S)[1])
     boards = manifest['boards']
     assert len(boards) == 4
+    assert manifest['releaseTag'] == 'v' + manifest['installerVersion']
     server = ThreadingHTTPServer(('127.0.0.1', 0), partial(QuietHandler, directory=str(site)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f'http://127.0.0.1:{server.server_port}'
@@ -74,6 +75,7 @@ def run(site, screenshots=None):
                 page = context.new_page()
                 page.on('pageerror', lambda error:errors.append(str(error)))
                 page.goto(url)
+                expect(page.locator('#installer-version')).to_contain_text('v'+manifest['installerVersion'])
                 expect(page.locator('#connect')).to_be_disabled()
                 for board in boards:
                     page.locator('#board').select_option(board['id'])

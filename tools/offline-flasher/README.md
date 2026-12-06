@@ -1,5 +1,8 @@
 # SignalScout browser installers
 
+**Installer 1.20.0** is versioned separately from the bundled firmware. Each board
+retains its actual firmware version and source reference. [Release notes](../../docs/releases/v1.20.0.md).
+
 Both installers offer a **Board model** selector with a separate firmware package
 for each supported C5 variant: **RockBase NM-CYD-C5**, **Waveshare C5 Touch LCD 1.69**,
 **Waveshare C5 LCD 1.47** and **NiceMCU C5 Mini (headless)**. The NM-CYD-C5 retains
@@ -46,7 +49,9 @@ python tools/offline-flasher/build.py offline-packages SignalScout-Offline-Flash
 
 For the hosted online installer, pass `--online`. This writes `index.html`, the
 four packages under `firmware/<board-id>/`, and the universal
-`SignalScout-Offline-Flasher.html` download next to the online page:
+`SignalScout-Offline-Flasher.html` download next to the online page. It also writes
+`installer-manifest.json` with the board/image metadata and
+`installer-SHA256SUMS.txt` for the offline HTML and manifest:
 
 ```powershell
 python tools/offline-flasher/build.py offline-packages site/index.html --online
@@ -65,3 +70,16 @@ After building a site, `python tools/offline-flasher/test_installer.py site`
 uses Playwright/Chrome to check all four selections, real offline loading,
 mock USB writes and backup verification, wrong-flash rejection, corrupt downloads
 and stale selections. It never flashes hardware.
+
+## Publishing a release
+
+Increment `INSTALLER_VERSION` in `build.py`, generate and check both modes, then
+commit the source and generated offline HTML. Tag that exact commit and publish
+a release with the offline HTML, installer manifest and installer checksums.
+Keep firmware versions and binary hashes unchanged when only the installer changes.
+
+The online deployment runs when a release is published, or when manually
+dispatched. It checks out the published release tag (the latest release for a
+manual run), then checks that its installer version matches the tag. Main-branch
+pushes do not deploy unpublished installer changes. Never overwrite an existing
+release's downloads when publishing a later installer version.
