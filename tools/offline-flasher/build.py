@@ -111,7 +111,12 @@ def load_board(board, app_override=None):
     check_layout(board, images)
     app = images[-1]["data"]
     version = app[48:80].split(b"\0", 1)[0].decode("ascii")
-    source = json.loads((folder / "build-info.json").read_text())["sourceRef"] if board["experimental"] else f"v{version}"
+    source = f"v{version}"
+    if board["experimental"]:
+        info = json.loads((folder / "build-info.json").read_text())
+        if info["board"] != board["id"] or digest((folder / "sdkconfig.board").read_bytes()) != info["sdkconfigSha256"]:
+            raise ValueError(f"Build provenance mismatch for {board['id']}")
+        source = info["sourceRef"]
     return {**{key: value for key, value in board.items() if key != "folder"}, "version": version, "sourceRef": source, "images": images}
 
 

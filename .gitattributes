@@ -1,3 +1,4 @@
 *.bin binary
 *.png binary
 *.ttf binary
+firmware/variants/**/sdkconfig.board text eol=lf
