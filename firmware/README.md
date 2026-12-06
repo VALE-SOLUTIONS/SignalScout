@@ -6,6 +6,10 @@ with ESP32-C5, 16 MB flash and 8 MB PSRAM. The
 currently hosted firmware, while the [offline installer](https://github.com/VALE-SOLUTIONS/SignalScout/releases/latest/download/SignalScout-Offline-Flasher.html)
 bundles all three images.
 
+These installers list the C5 family, but install the **NM-CYD-C5 image only**.
+Waveshare C5 Touch LCD 1.69, Waveshare C5 LCD 1.47 and Headless C5 Mini need
+board-specific source builds. [C5 board comparison](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Board-Variants).
+
 | File | Flash address |
 |---|---|
 | `bootloader/bootloader.bin` | `0x2000` |

@@ -22,6 +22,8 @@ SignalScout needs an **ESP32-C5**, the only ESP32 that receives 5.8 GHz.
 
 Not sure? Get the **NM-CYD-C5**: it has the largest screen and a ready-made installer.
 
+[Compare the C5 variants in the wiki](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Board-Variants). The online and offline installers contain the NM-CYD-C5 image; the other C5 variants need their own source build.
+
 ## Install in 3 steps
 
 1. **Choose** the [online installer](https://vale-solutions.github.io/SignalScout/) to load the currently hosted firmware, or [download the offline installer](https://github.com/VALE-SOLUTIONS/SignalScout/releases/latest/download/SignalScout-Offline-Flasher.html).

@@ -14,6 +14,7 @@
     h1 { font-size: clamp(38px, 6vw, 62px); letter-spacing: -.055em; line-height: 1.05; margin: 0 0 8px; }
     h2 { font-size: 20px; line-height: 1.25; margin: 0 0 14px; letter-spacing: -.02em; }
     p { margin: 0 0 14px; }
+    a { color: #76edd8; }
     .subtitle, .muted, footer, th { color: #a7b6c8; }
     .subtitle { margin: 0; font-size: 17px; }
     .layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px; align-items: start; }
@@ -59,6 +60,7 @@
     <div class="layout">
       <section class="panel" aria-labelledby="install-heading">
         <h2 id="install-heading">Connect your CYD</h2>
+        <p class="note">This installer contains the <strong>RockBase NM-CYD-C5</strong> image only. Match the board model before connecting; other C5 displays need their own build.</p>
         <ol>
           <li>Connect the CYD’s native ESP32 USB-C port with a data cable. Close any open serial monitor.</li>
           <li>Choose <strong>Connect board</strong> and select the Espressif USB serial device. The installer will reboot the board into download mode.</li>
@@ -88,8 +90,9 @@
       <section class="panel" aria-labelledby="firmware-heading">
         <h2 id="firmware-heading">Bundled firmware</h2>
         <dl>
-          <div><dt>Release</dt><dd>1.19.0</dd></div>
-          <div><dt>Target</dt><dd>ESP32-C5 · 16 MB flash</dd></div>
+          <div><dt>Release</dt><dd id="release-version">1.19.0</dd></div>
+          <div><dt>Board</dt><dd>RockBase NM-CYD-C5</dd></div>
+          <div><dt>Target</dt><dd>ESP32-C5 · 16 MB flash · 8 MB PSRAM</dd></div>
         </dl>
         <table aria-label="Flash layout">
           <thead><tr><th scope="col">Image</th><th scope="col">Flash address</th></tr></thead>
@@ -97,6 +100,12 @@
 <tr><td>Partition table</td><td><code>0x8000</code></td></tr>
 <tr><td>SignalScout</td><td><code>0x20000</code></td></tr></tbody>
         </table>
+        <div class="separator" aria-labelledby="boards-heading">
+          <h2 id="boards-heading">C5 variants</h2>
+          <p class="note"><strong>NM-CYD-C5:</strong> install with this page.</p>
+          <p class="note"><a href="https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Waveshare-C5-Touch-LCD-1.69">Waveshare C5 Touch LCD 1.69</a>, <a href="https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Waveshare-C5-LCD-1.47">Waveshare C5 LCD 1.47</a> and <a href="https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Headless-C5-Mini">Headless C5 Mini</a>: experimental, build from source.</p>
+          <p class="note"><a href="https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Board-Variants">Compare C5 boards and installation methods</a></p>
+        </div>
         <details id="log-panel">
           <summary>Serial log</summary>
           <pre id="log" tabindex="0"></pre>
@@ -106,7 +115,7 @@
     <footer>
       <details>
         <summary>Licenses and source</summary>
-        <p>See the <a href="https://github.com/VALE-SOLUTIONS/SignalScout/tree/v1.19.0">SignalScout source and notices</a>. The firmware is GPL-3.0-only. Bundled installer dependencies retain their license notices below.</p>
+        <p>See the <a id="source-link" href="https://github.com/VALE-SOLUTIONS/SignalScout/tree/v1.19.0">SignalScout source and notices</a>. The firmware is GPL-3.0-only. Bundled installer dependencies retain their license notices below.</p>
         <pre>esptool-js-0.7.1
 
 
@@ -386,9 +395,11 @@ spark-md5-3.0.2
 </script>
   <script type="module">
     const get = id => document.getElementById(id);
-    const manifest = JSON.parse(get("manifest").textContent);
+    const config = JSON.parse(get("manifest").textContent);
     const serial = navigator.serial;
     const sizeMiB = 1024 * 1024;
+    let manifest;
+    let firmwareImages = [];
     let tools;
     let session;
     let busy = false;
@@ -406,7 +417,7 @@ spark-md5-3.0.2
     }
 
     function controls() {
-      get("connect").disabled = !tools || busy || Boolean(session);
+      get("connect").disabled = !tools || !firmwareImages.length || busy || Boolean(session);
       get("connect-manual").disabled = get("connect").disabled;
       get("disconnect").hidden = !session;
       get("disconnect").disabled = busy;
@@ -428,6 +439,66 @@ spark-md5-3.0.2
 
     function md5(bytes) {
       return SparkMD5.ArrayBuffer.hash(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+    }
+
+    async function fetchChecked(url, expectedStatus = 200) {
+      const response = await fetch(url, { cache: "no-store" });
+      if (response.status !== expectedStatus) {
+        throw new Error(`Download failed (${response.status}): ${url}`);
+      }
+      return response;
+    }
+
+    function checkLayout(images) {
+      const [bootloader, partitions, app] = images.map(image => image.data);
+      for (const image of [bootloader, app]) {
+        if (image[0] !== 0xe9 || new DataView(image.buffer, image.byteOffset).getUint16(12, true) !== 23 ||
+            image[2] !== 0x02 || image[3] !== 0x4f) {
+          throw new Error("The release does not contain an ESP32-C5 image for 16 MB flash.");
+        }
+      }
+      if (bootloader.length > 0x6000 || partitions.length > 0x1000 || app.length > 0x200000) {
+        throw new Error("A release image exceeds its flash region.");
+      }
+      const view = new DataView(partitions.buffer, partitions.byteOffset);
+      const records = [0, 32, 64].map(offset => [
+        view.getUint16(offset, true), view.getUint8(offset + 2), view.getUint8(offset + 3),
+        view.getUint32(offset + 4, true), view.getUint32(offset + 8, true),
+      ]);
+      const expected = [[0x50aa, 1, 2, 0x9000, 0x6000], [0x50aa, 1, 1, 0x11000, 0x1000],
+        [0x50aa, 0, 0, 0x20000, 0x200000]];
+      if (JSON.stringify(records) !== JSON.stringify(expected)) {
+        throw new Error("The release does not use the standalone SignalScout partition map.");
+      }
+    }
+
+    async function loadFirmware() {
+      if (config.mode !== "online") {
+        manifest = config;
+        firmwareImages = manifest.images.map(image => ({
+          ...image,
+          data: Uint8Array.from(atob(image.base64), byte => byte.charCodeAt(0)),
+        }));
+      } else {
+        status(`Downloading and verifying SignalScout ${config.version}…`);
+        const base = new URL(config.firmwarePath, document.baseURI);
+        const fetched = await Promise.all(config.images.map(async image => {
+          const response = await fetchChecked(new URL(image.path, base));
+          const data = new Uint8Array(await response.arrayBuffer());
+          const actual = hex(new Uint8Array(await crypto.subtle.digest("SHA-256", data)));
+          if (!image.sha256 || actual !== image.sha256) {
+            throw new Error(`The ${image.name} image failed its SHA-256 check.`);
+          }
+          return { ...image, data, size: data.length, sha256: actual };
+        }));
+        const app = fetched[2].data;
+        const appVersion = new TextDecoder().decode(app.subarray(48, 80)).split("\0", 1)[0];
+        if (appVersion !== config.version) throw new Error("The firmware version does not match the hosted installer.");
+        firmwareImages = fetched;
+        manifest = { version: config.version, images: fetched };
+      }
+      get("release-version").textContent = manifest.version;
+      checkLayout(firmwareImages);
     }
 
     async function close(transport = session?.transport) {
@@ -487,13 +558,13 @@ spark-md5-3.0.2
     }
 
     async function writeFirmware({ loader }) {
-      progress("Checking the bundled firmware", 0);
+      progress("Checking firmware integrity", 0);
       const images = [];
-      for (const image of manifest.images) {
-        const data = Uint8Array.from(atob(image.base64), byte => byte.charCodeAt(0));
+      for (const image of firmwareImages) {
+        const data = image.data;
         const checksum = hex(new Uint8Array(await crypto.subtle.digest("SHA-256", data)));
         if (data.length !== image.size || checksum !== image.sha256) {
-          throw new Error(`The bundled ${image.name} failed its integrity check.`);
+          throw new Error(`The ${image.name} firmware image failed its integrity check.`);
         }
         images.push({ data, address: image.address });
       }
@@ -577,7 +648,9 @@ spark-md5-3.0.2
     });
 
     if (!serial || !window.isSecureContext) {
-      status("Open this downloaded HTML file in desktop Chrome or Microsoft Edge to enable USB serial access.", true);
+      status(config.mode === "online"
+        ? "Open this page over HTTPS in desktop Chrome or Microsoft Edge to enable USB serial access."
+        : "Open this downloaded HTML file in desktop Chrome or Microsoft Edge to enable USB serial access.", true);
     } else {
       serial.addEventListener("disconnect", async event => {
         if (busy || event.target !== session?.port) return;
@@ -586,17 +659,19 @@ spark-md5-3.0.2
         get("progress-wrap").hidden = true;
         status("The CYD was disconnected. Reconnect it to continue.", true);
       });
-      const url = URL.createObjectURL(new Blob([get("esptool-bundle").textContent], { type: "text/javascript" }));
       try {
+        const url = URL.createObjectURL(new Blob([get("esptool-bundle").textContent], { type: "text/javascript" }));
         tools = await import(url);
-        status("Ready to connect. The installer will enter download mode over USB.");
-      } catch (error) {
-        log(`Flasher load failed: ${error.message}\n`);
-        status("The embedded flasher could not load. Open a fresh copy of the installer in Chrome or Edge.", true);
-      } finally {
         URL.revokeObjectURL(url);
-        controls();
+        await loadFirmware();
+        status(`Ready to connect. Release ${manifest.version} will be installed.`);
+      } catch (error) {
+        log(`Installer initialization failed: ${error.message}\n`);
+        status(config.mode === "online"
+          ? "Could not download and verify the hosted firmware. Check your internet connection, then reload."
+          : "The embedded flasher could not load. Open a fresh copy of the installer in Chrome or Edge.", true);
       }
+      controls();
     }
   </script>
 </body>

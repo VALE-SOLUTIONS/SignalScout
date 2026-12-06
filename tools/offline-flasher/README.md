@@ -1,5 +1,11 @@
 # SignalScout browser installers
 
+Both installers list only the C5 variants. Their bundled/hosted image is for the
+**RockBase NM-CYD-C5**; the Waveshare C5 Touch LCD 1.69, Waveshare C5 LCD 1.47
+and Headless C5 Mini need board-specific source builds. The installer links
+to their guides, rather than offering the NM-CYD-C5 image for those boards.
+[Compare C5 boards](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Board-Variants).
+
 For an internet-connected install, open the [online installer](https://vale-solutions.github.io/SignalScout/) in desktop Chrome or Edge. It downloads the currently hosted firmware from the same site and checks each image against the builder-verified SHA-256 values before enabling installation.
 
 Download the [latest offline installer](https://github.com/VALE-SOLUTIONS/SignalScout/releases/latest/download/SignalScout-Offline-Flasher.html)

@@ -14,6 +14,7 @@
     h1 { font-size: clamp(38px, 6vw, 62px); letter-spacing: -.055em; line-height: 1.05; margin: 0 0 8px; }
     h2 { font-size: 20px; line-height: 1.25; margin: 0 0 14px; letter-spacing: -.02em; }
     p { margin: 0 0 14px; }
+    a { color: #76edd8; }
     .subtitle, .muted, footer, th { color: #a7b6c8; }
     .subtitle { margin: 0; font-size: 17px; }
     .layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px; align-items: start; }
@@ -59,6 +60,7 @@
     <div class="layout">
       <section class="panel" aria-labelledby="install-heading">
         <h2 id="install-heading">Connect your CYD</h2>
+        <p class="note">This installer contains the <strong>RockBase NM-CYD-C5</strong> image only. Match the board model before connecting; other C5 displays need their own build.</p>
         <ol>
           <li>Connect the CYD’s native ESP32 USB-C port with a data cable. Close any open serial monitor.</li>
           <li>Choose <strong>Connect board</strong> and select the Espressif USB serial device. The installer will reboot the board into download mode.</li>
@@ -89,12 +91,19 @@
         <h2 id="firmware-heading">@@FIRMWARE_HEADING@@</h2>
         <dl>
           <div><dt>Release</dt><dd id="release-version">@@VERSION@@</dd></div>
-          <div><dt>Target</dt><dd>ESP32-C5 · 16 MB flash</dd></div>
+          <div><dt>Board</dt><dd>RockBase NM-CYD-C5</dd></div>
+          <div><dt>Target</dt><dd>ESP32-C5 · 16 MB flash · 8 MB PSRAM</dd></div>
         </dl>
         <table aria-label="Flash layout">
           <thead><tr><th scope="col">Image</th><th scope="col">Flash address</th></tr></thead>
           <tbody>@@IMAGES@@</tbody>
         </table>
+        <div class="separator" aria-labelledby="boards-heading">
+          <h2 id="boards-heading">C5 variants</h2>
+          <p class="note"><strong>NM-CYD-C5:</strong> install with this page.</p>
+          <p class="note"><a href="https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Waveshare-C5-Touch-LCD-1.69">Waveshare C5 Touch LCD 1.69</a>, <a href="https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Waveshare-C5-LCD-1.47">Waveshare C5 LCD 1.47</a> and <a href="https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Headless-C5-Mini">Headless C5 Mini</a>: experimental, build from source.</p>
+          <p class="note"><a href="https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Board-Variants">Compare C5 boards and installation methods</a></p>
+        </div>
         <details id="log-panel">
           <summary>Serial log</summary>
           <pre id="log" tabindex="0"></pre>
