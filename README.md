@@ -6,7 +6,7 @@ without the embedded custom wallpaper. [Release notes](docs/releases/v1.21.0.md)
 
 **A pocket, receive-only drone signal scanner for the ESP32-C5.** SignalScout listens on 2.4 and 5.8 GHz and tells you, on screen and out loud, when analog FPV video, digital video (DJI / Walksnail), control links (ExpressLRS, DJI) or Remote ID broadcasts are nearby. It never transmits.
 
-## All Features
+## Features
 - Analog FPV video detection (all 48 A/B/E/F/R/L channels on 2.4/5.8 GHz)
 - Digital video detection (wideband; likely DJI O4 / Avatar based on timing)
 - Control link detection (ExpressLRS and DJI-style 2.4 GHz)
