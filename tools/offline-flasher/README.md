@@ -1,7 +1,7 @@
 # SignalScout browser installers
 
-**Installer 1.20.0** is versioned separately from the bundled firmware. Each board
-retains its actual firmware version and source reference. [Release notes](../../docs/releases/v1.20.0.md).
+**Installer 1.20.1** is versioned separately from the bundled firmware. Each board
+retains its actual firmware version and source reference. [Release notes](../../docs/releases/v1.20.1.md).
 
 Both installers offer a **Board model** selector with a separate firmware package
 for each supported C5 variant: **RockBase NM-CYD-C5**, **Waveshare C5 Touch LCD 1.69**,
@@ -73,13 +73,47 @@ and stale selections. It never flashes hardware.
 
 ## Publishing a release
 
-Increment `INSTALLER_VERSION` in `build.py`, generate and check both modes, then
-commit the source and generated offline HTML. Tag that exact commit and publish
-a release with the offline HTML, installer manifest and installer checksums.
-Keep firmware versions and binary hashes unchanged when only the installer changes.
+Increment `INSTALLER_VERSION` in `build.py`, add `docs/releases/vX.Y.Z.md`, regenerate
+the committed offline HTML and commit the source. Keep firmware versions and
+binary hashes unchanged when only the installer changes. Pushes and pull requests
+run package and browser checks through **Check and publish installer**.
+
+To publish, manually run that workflow on `main` with **publish** enabled. It
+builds both modes, checks the committed HTML, runs the four-board browser suite,
+and reads the GitHub Pages environment allowlist before publishing. If the approved
+release tag is not allowed, it fails without creating a release or changing
+protection rules. An authorized maintainer must allow that specific release tag.
+
+Only after those checks pass does the publish job tag the checked commit, upload
+the offline HTML, manifest and checksums, and publish. It refuses to overwrite a
+published release. Its write permissions are limited to that manually requested
+publish job on `main`; pull-request checks have read-only permissions.
 
 The online deployment runs when a release is published, or when manually
 dispatched. It checks out the published release tag (the latest release for a
 manual run), then checks that its installer version matches the tag. Main-branch
 pushes do not deploy unpublished installer changes. Never overwrite an existing
 release's downloads when publishing a later installer version.
+
+Deployment repeats the checks outside the protected deployment job, so a blocked
+tag is reported before the environment gate. It verifies the published assets,
+then deploys the checked site artifact. Post-deployment verification compares the
+live page, offline download, manifest, checksums and all firmware images to the
+checked build and release downloads. A mismatch fails the workflow; it does not
+silently alter an old release or roll back the site.
+
+Run `python tools/offline-flasher/test_release_checks.py site` for the corruption,
+blocked-tag and overwrite-rejection cases. `release_checks.py verify site --tag
+vX.Y.Z` verifies a deployed release without writing to GitHub.
+
+## Recording hardware confirmation
+
+`firmware/hardware-validation.json` binds each confirmation to every image hash
+in that board package. The builder derives the displayed status from those
+records. Any changed image, or a missing confirmation, makes a display board
+**Testing pending**. The headless build remains **Experimental** until confirmed.
+Only add or replace a confirmation after the user or hardware tester confirms that
+exact package; passing CI never creates a hardware confirmation.
+
+Environment-policy reads follow the [GitHub deployment policy API](https://docs.github.com/en/rest/deployments/branch-policies).
+Browser setup follows the [Playwright CI workflow](https://playwright.dev/python/docs/ci-intro).

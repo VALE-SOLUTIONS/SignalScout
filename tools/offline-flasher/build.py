@@ -13,7 +13,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 FIRMWARE = HERE.parents[1] / "firmware"
-INSTALLER_VERSION = "1.20.0"
+INSTALLER_VERSION = "1.20.1"
 PACKAGES = {
     "esptool-js-0.7.1": ("2fec38259eaeb65aacfac87806625c2da6d2296da59c6dfaee7debba9f63f6b9", "LICENSE"),
     "pako-2.1.0": ("49fedc8866b4abfc8e71dc7fe75ad4ef1ff1ac9601b0642cff88ee5bf2338709", "LICENSE"),
@@ -22,16 +22,16 @@ PACKAGES = {
 }
 BOARDS = (
     {"id": "nm-cyd-c5", "name": "RockBase NM-CYD-C5", "folder": ".", "flashMB": 16, "psramMB": 8,
-     "layout": "factory", "connection": "usb_reset", "status": "Released",
-     "guide": "NM-CYD-C5", "note": "2.8-inch resistive touch display. Released firmware."},
+     "layout": "factory", "connection": "usb_reset", "status": "Testing pending",
+     "guide": "NM-CYD-C5", "note": "2.8-inch resistive touch display."},
     {"id": "waveshare-c5-touch169", "name": "Waveshare ESP32-C5-Touch-LCD-1.69",
      "folder": "variants/waveshare-c5-touch169", "flashMB": 16, "psramMB": 8,
-     "layout": "factory", "connection": "usb_reset", "status": "Tested",
-     "guide": "Waveshare-C5-Touch-LCD-1.69", "note": "1.69-inch capacitive touch display, speaker and battery gauge. Tested on hardware; user confirmed working."},
+     "layout": "factory", "connection": "usb_reset", "status": "Testing pending",
+     "guide": "Waveshare-C5-Touch-LCD-1.69", "note": "1.69-inch capacitive touch display, speaker and battery gauge."},
     {"id": "waveshare-c5-lcd147", "name": "Waveshare ESP32-C5-LCD-1.47",
      "folder": "variants/waveshare-c5-lcd147", "flashMB": 4, "psramMB": 0,
-     "layout": "factory", "connection": "no_reset", "status": "Tested",
-     "guide": "Waveshare-C5-LCD-1.47", "note": "1.47-inch display, BOOT button; no touch or PSRAM. Tested on hardware; user confirmed working. Enter download mode before connecting."},
+     "layout": "factory", "connection": "no_reset", "status": "Testing pending",
+     "guide": "Waveshare-C5-LCD-1.47", "note": "1.47-inch display, BOOT button; no touch or PSRAM. Enter download mode before connecting."},
     {"id": "headless-c5-mini", "name": "NiceMCU ESP32-C5 Mini (headless)",
      "folder": "variants/headless-c5-mini", "flashMB": 4, "psramMB": 0,
      "layout": "ota", "connection": "no_reset", "status": "Experimental",
@@ -62,6 +62,17 @@ def read_release(folder, name):
     if digest(data) != checksums.get(name):
         raise ValueError(f"Release checksum mismatch for {name}")
     return data
+
+
+def hardware_validation(board, images, records):
+    """A confirmation applies to the complete package, never to a board name alone."""
+    record = records.get(board["id"])
+    actual = {f"0x{image['address']:X}": digest(image["data"]) for image in images}
+    if record and record.get("images") == actual:
+        if record.get("status") not in ("Released", "Tested") or not record.get("evidence"):
+            raise ValueError(f"Invalid hardware confirmation for {board['id']}")
+        return record["status"], record
+    return ("Experimental" if board["status"] == "Experimental" else "Testing pending"), None
 
 
 def check_layout(board, images):
@@ -118,7 +129,17 @@ def load_board(board, app_override=None):
         if info["board"] != board["id"] or digest((folder / "sdkconfig.board").read_bytes()) != info["sdkconfigSha256"]:
             raise ValueError(f"Build provenance mismatch for {board['id']}")
         source = info["sourceRef"]
-    return {**{key: value for key, value in board.items() if key != "folder"}, "version": version, "sourceRef": source, "images": images}
+    records = json.loads((FIRMWARE / "hardware-validation.json").read_text(encoding="utf-8"))
+    status, confirmation = hardware_validation(board, images, records)
+    note = board["note"]
+    if status == "Tested":
+        note += " Tested on hardware; user confirmed this exact firmware package works."
+    elif status == "Released":
+        note += " Released firmware; package matches the recorded release."
+    elif status == "Testing pending":
+        note += " Testing pending for this firmware package."
+    return {**{key: value for key, value in board.items() if key != "folder"}, "status": status, "note": note,
+            "hardwareConfirmation": confirmation, "version": version, "sourceRef": source, "images": images}
 
 
 def build(packages, app_path, output, online=False):

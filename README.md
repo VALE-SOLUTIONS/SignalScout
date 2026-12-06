@@ -1,8 +1,8 @@
 # SignalScout
 
-[Installer release v1.20.0](https://github.com/VALE-SOLUTIONS/SignalScout/releases/tag/v1.20.0)
+[Installer release v1.20.1](https://github.com/VALE-SOLUTIONS/SignalScout/releases/tag/v1.20.1)
 provides the universal C5 flasher. The installer version is separate from each
-board's unchanged firmware version. [Release notes](docs/releases/v1.20.0.md).
+board's unchanged firmware version. [Release notes](docs/releases/v1.20.1.md).
 
 **A pocket, receive-only drone signal scanner for the ESP32-C5.** SignalScout listens on 2.4 and 5.8 GHz and tells you, on screen and out loud, when analog FPV video, digital video (DJI / Walksnail), control links (ExpressLRS, DJI) or Remote ID broadcasts are nearby. It never transmits.
 

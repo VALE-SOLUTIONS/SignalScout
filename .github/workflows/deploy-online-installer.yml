@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -15,11 +16,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      commit: ${{ steps.version.outputs.commit }}
     steps:
       - name: Select published release
         id: release
@@ -37,37 +39,41 @@ jobs:
         with:
           ref: ${{ steps.release.outputs.tag }}
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.x"
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-
-      - name: Download pinned browser dependencies
-        run: |
-          mkdir offline-packages
-          npm pack esptool-js@0.7.1 pako@2.1.0 atob-lite@2.0.0 spark-md5@3.0.2 --pack-destination offline-packages
-
-      - name: Validate all C5 firmware packages
-        run: python tools/offline-flasher/test_build.py
-
-      - name: Build online installer and universal offline download
-        run: python tools/offline-flasher/build.py offline-packages site/index.html --online
-
-      - name: Verify installer version matches the release tag
+      - uses: ./.github/actions/check-installer
+      - name: Record the checked source commit
+        id: version
+        run: python tools/offline-flasher/release_checks.py version --output "$GITHUB_OUTPUT"
+      - name: Check deployment permission and published release files
         env:
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
-          python - <<'PY'
-          import json, os
-          from pathlib import Path
-          manifest = json.loads(Path("site/installer-manifest.json").read_text())
-          assert manifest["releaseTag"] == os.environ["RELEASE_TAG"], "Installer version differs from the published tag"
-          PY
+          python tools/offline-flasher/release_checks.py preflight site --tag "$RELEASE_TAG"
+          python tools/offline-flasher/release_checks.py assets site --tag "$RELEASE_TAG"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: checked-site
+          path: site
+          retention-days: 7
+
+  deploy:
+    needs: validate
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate.outputs.commit }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          name: checked-site
+          path: site
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
@@ -82,3 +88,9 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+      - name: Verify live downloads and every firmware image against the release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.validate.outputs.tag }}
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: python tools/offline-flasher/release_checks.py verify site --tag "$RELEASE_TAG" --base-url "$PAGE_URL" --attempts 6

@@ -1,0 +1,29 @@
+{
+  "nm-cyd-c5": {
+    "status": "Released",
+    "evidence": "Original v1.19.0 release package; retained without rebuilding.",
+    "images": {
+      "0x2000": "77895b2628bc7a695cccd563939dc14df548b2a4375f4397bb60b41767ddd070",
+      "0x8000": "3d010e37548f8b477f1c045af451de9329984b42405ffff98b38e4231e7ec530",
+      "0x20000": "84d2841b777acb8ef4da5f5b6dd33dca0d06ad35a1356946b2b0cebc67d15a51"
+    }
+  },
+  "waveshare-c5-touch169": {
+    "status": "Tested",
+    "evidence": "User confirmed this board build works on hardware on 2026-12-05.",
+    "images": {
+      "0x2000": "c2489ce92443c98e9877f7c647ea4e2dcbcefc47b0f712dcd8b58b0360b9f6e2",
+      "0x8000": "3d010e37548f8b477f1c045af451de9329984b42405ffff98b38e4231e7ec530",
+      "0x20000": "287c95fafeec4514438fea17666bd15ef4660e33a40c3ab90ddab67008bd23e3"
+    }
+  },
+  "waveshare-c5-lcd147": {
+    "status": "Tested",
+    "evidence": "User confirmed this board build works on hardware on 2026-12-05.",
+    "images": {
+      "0x2000": "d001d2da63e434d4884a4cd8e7fb8ea20682685792c614e920bfefeae6a41c6a",
+      "0x8000": "3d010e37548f8b477f1c045af451de9329984b42405ffff98b38e4231e7ec530",
+      "0x20000": "3704ae1aad24c01a61f8771b391a7806c5c1104c5f1a4101b539871d464391d5"
+    }
+  }
+}

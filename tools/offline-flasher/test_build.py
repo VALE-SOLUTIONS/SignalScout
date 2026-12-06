@@ -1,5 +1,6 @@
 """Check board packages and reject unsafe cross-board flash layouts."""
 import copy
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -54,6 +55,33 @@ class BoardPackages(unittest.TestCase):
             (folder/'SHA256SUMS.txt').write_text('0'*64+'  app.bin\n')
             with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
                 build.read_release(folder, 'app.bin')
+
+    def test_confirmations_apply_only_to_the_exact_package(self):
+        records = json.loads((build.FIRMWARE/'hardware-validation.json').read_text(encoding='utf-8'))
+        for board, loaded in zip(build.BOARDS, self.boards):
+            self.assertEqual(loaded['status'], 'Experimental' if board['layout']=='ota' else 'Released' if board['id']=='nm-cyd-c5' else 'Tested')
+            for index in range(len(loaded['images'])):
+                with self.subTest(board=board['id'], image=index):
+                    changed = copy.deepcopy(loaded['images'])
+                    data = bytearray(changed[index]['data'])
+                    data[-1] ^= 1
+                    changed[index]['data'] = bytes(data)
+                    status, confirmation = build.hardware_validation(board, changed, records)
+                    self.assertEqual(status, 'Experimental' if board['layout']=='ota' else 'Testing pending')
+                    self.assertIsNone(confirmation)
+
+    def test_missing_confirmation_cannot_keep_tested_label(self):
+        board = {**build.BOARDS[1], 'status': 'Tested'}
+        status, confirmation = build.hardware_validation(board, self.boards[1]['images'], {})
+        self.assertEqual(status, 'Testing pending')
+        self.assertIsNone(confirmation)
+
+    def test_another_valid_16mb_application_does_not_inherit_released_status(self):
+        alternative = build.FIRMWARE/'variants/waveshare-c5-touch169/signal_scout.bin'
+        changed = build.load_board(build.BOARDS[0], app_override=alternative)
+        self.assertEqual(changed['status'], 'Testing pending')
+        self.assertIsNone(changed['hardwareConfirmation'])
+        self.assertNotIn('Released firmware', changed['note'])
 
 
 if __name__ == '__main__':

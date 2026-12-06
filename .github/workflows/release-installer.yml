@@ -1,0 +1,78 @@
+name: Check and publish installer
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the version declared in build.py after all checks and deployment preflight pass
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: installer-checks-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      commit: ${{ steps.version.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/check-installer
+      - name: Record checked version and source commit
+        id: version
+        run: python tools/offline-flasher/release_checks.py version --output "$GITHUB_OUTPUT"
+      - name: Preflight the approved release deployment before publishing
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python tools/offline-flasher/release_checks.py preflight site --publishing
+      - uses: actions/upload-artifact@v4
+        with:
+          name: checked-installer
+          path: site
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installer-screenshots
+          path: test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.checks.outputs.commit }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          name: checked-installer
+          path: site
+      - name: Publish the checked release and request its deployment
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.checks.outputs.tag }}
+        run: python tools/offline-flasher/release_checks.py publish site --tag "$RELEASE_TAG"

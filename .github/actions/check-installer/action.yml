@@ -1,0 +1,37 @@
+name: Check universal C5 installer
+description: Build and test every board in online and offline modes without physical USB.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.13'
+        cache: pip
+        cache-dependency-path: tools/offline-flasher/requirements-tests.txt
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+    - name: Install browser test tools
+      shell: bash
+      run: |
+        python -m pip install -r tools/offline-flasher/requirements-tests.txt
+        python -m playwright install --with-deps chrome
+    - name: Download pinned browser dependencies
+      shell: bash
+      run: |
+        mkdir -p offline-packages
+        npm pack esptool-js@0.7.1 pako@2.1.0 atob-lite@2.0.0 spark-md5@3.0.2 --pack-destination offline-packages
+    - name: Validate packages and exact hardware confirmations
+      shell: bash
+      run: python tools/offline-flasher/test_build.py
+    - name: Build online and offline release files
+      shell: bash
+      run: python tools/offline-flasher/build.py offline-packages site/index.html --online
+    - name: Check release files and verification failure cases
+      shell: bash
+      run: |
+        python tools/offline-flasher/release_checks.py local site
+        python tools/offline-flasher/test_release_checks.py site
+    - name: Test every board in the actual browser pages
+      shell: bash
+      run: python tools/offline-flasher/test_installer.py site test-results

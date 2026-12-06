@@ -81,6 +81,7 @@ def run(site, screenshots=None):
                     page.locator('#board').select_option(board['id'])
                     expect(page.locator('#connect')).to_be_enabled(timeout=20000)
                     expect(page.locator('#image-list tr')).to_have_count(len(board['images']))
+                    expect(page.locator('#build-status')).to_have_text(board['status'])
                     expect(page.locator('#backup')).to_have_text(f"Save {board['flashMB']} MB backup")
                     if screenshots and board['id'] == 'nm-cyd-c5':
                         screenshots.mkdir(parents=True, exist_ok=True)

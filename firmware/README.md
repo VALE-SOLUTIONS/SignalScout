@@ -1,6 +1,6 @@
 # Firmware images
 
-The universal **installer release is 1.20.0**. Its [release notes](../docs/releases/v1.20.0.md)
+The universal **installer release is 1.20.1**. Its [release notes](../docs/releases/v1.20.1.md)
 list the board packages and their actual firmware versions. The working firmware
 bytes have not been rebuilt or renumbered for this installer release.
 
@@ -40,3 +40,8 @@ or let either universal browser installer write the complete package.
 The Waveshare C5 Touch LCD 1.69 and C5 LCD 1.47 builds are **tested** on hardware,
 as confirmed by the user on 5 December 2026. The headless Mini remains
 **experimental**, pending its hardware testing.
+
+`hardware-validation.json` records the exact image hashes covered by hardware
+confirmation. Changing any image in a display-board package makes the installer
+show **Testing pending** until that package is confirmed. Build and browser tests
+never promote a package to Tested.
