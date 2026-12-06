@@ -25,12 +25,12 @@ SignalScout needs an **ESP32-C5**, the only ESP32 that receives 5.8 GHz.
 
 | Board | Screen | Touch | Voice + tones | Signal LED | Battery gauge | How to install |
 |---|---|---|---|---|---|---|
-| **RockBase NM-CYD-C5** | 2.8" 320×240 | ✅ | clicks only | ✅ | — | [One-click installer](#install-in-3-steps) |
-| **Waveshare ESP32-C5-Touch-LCD-1.69** | 1.69" 240×280 | ✅ | ✅ speaker | — | ✅ LiPo % | [Select board in installer](#install-in-3-steps) · stable (user-reported) |
-| **Waveshare ESP32-C5-LCD-1.47** | 1.47" 172×320 | BOOT button | — | ✅ | — | [Select board in installer](#install-in-3-steps) · stable (user-reported) |
-| **NiceMCU ESP32-C5 Mini** (no screen) | — | None by default (optional encoder) | None by default (optional buzzer) | ✅ | ✅ ADC | [Select board in installer](#install-in-3-steps) · experimental |
+| **RockBase NM-CYD-C5** | 2.8" 320×240 | ✅ | clicks only | ✅ | — | [Selectable installer](https://vale-solutions.github.io/SignalScout/) |
+| **Waveshare ESP32-C5-Touch-LCD-1.69** | 1.69" 240×280 | ✅ | ✅ speaker | — | ✅ LiPo % | [Selectable installer](https://vale-solutions.github.io/SignalScout/) · stable (user-reported) |
+| **Waveshare ESP32-C5-LCD-1.47** | 1.47" 172×320 | BOOT button | — | ✅ | — | [Selectable installer](https://vale-solutions.github.io/SignalScout/) · stable (user-reported) |
+| **NiceMCU ESP32-C5 Mini** (no screen) | — | None by default (optional encoder) | None by default (optional buzzer) | ✅ | ✅ ADC | [Selectable installer](https://vale-solutions.github.io/SignalScout/) · experimental |
 
-Not sure? Get the **NM-CYD-C5**: it has the largest screen and a ready-made installer.
+Not sure? Get the **NM-CYD-C5**: it has the largest screen. All four boards use the same selectable installer; choose your exact model before connecting.
 
 [Compare the C5 variants in the wiki](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Board-Variants). Both installers include a board selector and matching firmware for all four C5 variants.
 
