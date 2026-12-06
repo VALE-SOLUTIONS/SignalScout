@@ -1,5 +1,9 @@
 # SignalScout hardware validation
 
+## 1.21.0 documentation captures
+
+The [current screenshot gallery](screenshots.md) compiles the actual 1.21 C UI drawing functions and font renderer for the CYD and both Waveshare display geometries. Each profile uses its published SDK settings; image hashes and source hashes are recorded alongside the PNGs. Signal, video and log values are demo fixtures. The captures check layout and drawing bounds; they do not add new RF or physical-display validation claims.
+
 ## 1.19.0 scanning main menu and signal calibration
 
 - The standard application was write-verified on the RockBase CYD. The

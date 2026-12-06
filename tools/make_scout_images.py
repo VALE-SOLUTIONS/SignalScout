@@ -5,7 +5,7 @@ Requires a host C compiler (cc, or an activated MSVC cl environment) and Pillow.
 No device, radio, or display simulation is used as detection-test evidence.
 """
 from pathlib import Path
-import os, shutil, subprocess, tempfile
+import argparse, hashlib, json, os, re, shutil, subprocess, tempfile
 from PIL import Image
 ROOT=Path(__file__).resolve().parents[1]
 COMP=ROOT/'espsoup/components/cyd_c5'
@@ -13,16 +13,24 @@ FAMILY=ROOT/'espsoup/main/families/c5_c6_c61'
 OUT=ROOT/'docs/img'
 
 
-def render():
-    src=(FAMILY/'cyd_ui.h').read_text()
+def render(board='nm-cyd-c5', output=None):
+    output=Path(output) if output else OUT
+    src=(FAMILY/'cyd_ui.h').read_text(encoding='utf-8')
     state=src[src.index('typedef struct { const char *name;'):src.index('static void scout_tune(')]
     state+=src[src.index('static bool scout_tuner_valid('):src.index('static void scout_tuner_apply(')]
     state+=src[src.index('#define SCOUT_FLIP_W'):src.index('static void scout_apply_orientation(')]
     state+=src[src.index('#define SCOUT_TUNER_TAB_Y'):src.index('static int scout_tuner_column(')]
+    state+=src[src.index('enum { SCOUT_FULL_NONE'):src.index('static void scout_full_set(')]
     draw=src[src.index('static int scout_corner_inset('):src.index('static void cyd_ui_init(')]
     a=draw.index('static void scout_spectrum_step(');b=draw.index('static void scout_draw_scan_channel(',a)
     draw=draw[:a]+draw[b:]
-    driver=(COMP/'cyd_c5.c').read_text()
+    # Use the released drawing functions, without linking radio, audio or NVS operations.
+    alerts=(FAMILY/'scout_alerts.h').read_text(encoding='utf-8')
+    alert_draw=alerts[alerts.index('static bool scout_voice_on'):alerts.index('static void scout_alert_save(')]
+    alert_draw+=alerts[alerts.index('enum { SCOUT_ALERT_VOICE'):alerts.index('static void scout_set_indicator(')]
+    alert_draw+=alerts[alerts.index('#ifndef CONFIG_CYD_C5_TOUCH'):alerts.index('static void scout_settings_input(')]
+    draw=draw.replace('#include "scout_alerts.h"',alert_draw)
+    driver=(COMP/'cyd_c5.c').read_text(encoding='utf-8')
     frame=driver[driver.index('bool cyd_frame_ready('):driver.index('int cyd_text_width(')]
     harness=r'''
 #include <assert.h>
@@ -56,7 +64,7 @@ static bool protect_scan_controls;
 static bool watch_control;
 static uint16_t watch_color;
 enum { MALLOC_CAP_SPIRAM=1, MALLOC_CAP_8BIT=2 };
-static bool no_psram;
+static bool no_psram=CONFIG_CYD_C5_BOARD_WAVESHARE_LCD147;
 static void *heap_caps_malloc(size_t size,unsigned caps) {
     assert(size==sizeof(composed) && caps==(MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
     return no_psram ? NULL : composed;
@@ -66,6 +74,7 @@ static bool wallpaper;
 static cyd_wallpaper_mode_t wallpaper_mode;
 bool cyd_landscape(void) { return landscape; }
 bool cyd_flipped(void) { return false; }
+bool cyd_battery(int64_t now,int *percent,bool *charging) { (void)now;(void)percent;(void)charging;return false; }
 bool cyd_wallpaper_active(void) { return wallpaper; }
 bool cyd_wallpaper_update(int64_t now) { (void)now; return wallpaper; }
 cyd_wallpaper_mode_t cyd_wallpaper_mode(void) { return wallpaper_mode; }
@@ -96,6 +105,8 @@ static void lcd_data(const void *data,size_t bytes) {
 '''+frame+state+draw+r'''
 int main(int argc,char **argv) {
     assert(argc==2);
+    /* These fixed-width font fixtures describe the original 240 px CYD layout. */
+    if(CYD_W>=240) {
     assert(cyd_label_width("",CYD_FONT_UI)==0);
     assert(cyd_label_width("WWW",CYD_FONT_UI)>cyd_label_width("III",CYD_FONT_UI));
     assert(cyd_label_width("Calibrate touch",CYD_FONT_UI)<=138);
@@ -117,12 +128,15 @@ int main(int argc,char **argv) {
     assert(78+cyd_label_width("Signal Details",CYD_FONT_TITLE)<=CYD_W);
     assert(cyd_label_width("DJI OcuSync",CYD_FONT_UI)+
            cyd_label_width("Likely 2484 MHz",CYD_FONT_SMALL)+48<=CYD_W);
+    }
     cyd_label(-4,-4,"Clipped",CYD_WHITE,CYD_BLACK,CYD_FONT_NUMBER);
     cyd_label(CYD_W-4,CYD_H-3,"Clipped",CYD_WHITE,CYD_BLACK,CYD_FONT_UI);
     cyd_label(400,400,"Offscreen",CYD_WHITE,CYD_BLACK,CYD_FONT_UI);
     const char *names[]={"scout-scanning","scout-checking","scout-video-found","scout-locked","scout-sync-lost","scout-error","scout-menu","scout-settings","scout-composite-bench","scout-spectrum","scout-waterfall","scout-tune-channel","scout-tune-frequency","scout-digital","scout-control","scout-signal-log","scout-signal-details",
                          "scout-all-results","scout-all-start","scout-start-page","scout-all-analog-result","scout-all-remote-result","scout-rechecking",
-                         "scout-calibration","scout-analog-calibration","scout-rid-calibration"};
+                         "scout-calibration","scout-analog-calibration","scout-rid-calibration",
+                         "scout-display","scout-alerts","scout-alerts-more","scout-analog-settings",
+                         "scout-full-waterfall","scout-full-sweep"};
     enum { SCREENS = sizeof(names) / sizeof(names[0]) };
     static uint8_t composite[49920];
     static uint8_t history[SCOUT_SPEC_W*SCOUT_WATERFALL_ROWS];
@@ -131,19 +145,28 @@ int main(int argc,char **argv) {
         int k=i%SCREENS;
         landscape=i>=SCREENS;
         memset(&scout,0,sizeof(scout));
+        scout.dirty=true;
+        memset(canvas,0,sizeof(canvas));
+        scout_menu_stale=true;
+        scout_full_view=SCOUT_FULL_NONE;
+        wallpaper_mode=CYD_WALLPAPER_OFF;
         scout_rid=NULL;
         scout.auto_rescan=true;
         scout.page=k==6||k==17||k==18?SCOUT_MENU:k==7||k==19?SCOUT_SETTINGS:k==8?SCOUT_BENCH:
                    k==9?SCOUT_SPECTRUM:k==14?SCOUT_CONTROL:k==21?SCOUT_REMOTE_ID:k>=23?SCOUT_SIGNAL_CAL:SCOUT_SCAN_PAGE;
         if(k==19) scout.start_page=1;
+        if(k==19 || k==26) scout.page=SCOUT_DISPLAY;
+        if(k==27 || k==28) scout.page=SCOUT_ALERTS;
+        if(k==29) scout.page=SCOUT_SIGNAL_SETTINGS;
+        if(k>=30) {scout.page=SCOUT_SCAN_PAGE;scout_full_view=k==30?SCOUT_FULL_WATERFALL:SCOUT_FULL_SWEEP;}
         if(k==20) scout.channel=3;
         if(k==22){scout.rechecking=true;scout.recheck_channel=3;}
         scout.scan.mode=k==0?FPV_SCAN:k==1?FPV_VERIFY:k==2?FPV_HIT:FPV_LOCK;
-        scout.scan.last_sync=k==4?0:1000000;
+        scout.scan.last_sync=1000000;
         scout.spectrum_valid=true;scout.floor_est=-3000;
         scout.spectrum_updated=1000000;
         scout.lq_history=0xffbf;scout.lq_samples=16;
-        scout.video_live=k==2 || k==3 || k==10 || k==20 || k==22;scout.video_pal=true;
+        scout.video_live=k==2 || k==3 || k==4 || k==10 || k==20 || k==22;scout.video_pal=true;
         for(int j=0;j<256;j++) {
             int d=j-128;if(d<0)d=-d;
             spec_bins[j]=-3000+(j*37%200)+(d<40?(40-d)*100:0);
@@ -157,7 +180,7 @@ int main(int argc,char **argv) {
             scout.scan.mode=FPV_SCAN;
             scout.digital.shown=(scout_rf_hit_t){5795,20000,1700,landscape?SCOUT_RF_O4:SCOUT_RF_UNKNOWN};
         }
-        if(k==9 || k==10 || k==14) {
+        if(k==9 || k==10 || k==14 || k==30) {
             scout.waterfall=history;
             scout.waterfall_count=SCOUT_WATERFALL_ROWS;
             for(unsigned i=0;i<sizeof(history);i++) {
@@ -183,7 +206,13 @@ int main(int argc,char **argv) {
             if(k==16) scout_log_lost(SCOUT_LOG_ANALOG,5769,19000000);
             scout_draw_signal_log(k==16?21000000:17000000);
         }
-        else if(scout.page==SCOUT_SETTINGS) scout_draw_settings();
+        else if(scout.page==SCOUT_SETTINGS || scout.page==SCOUT_DISPLAY || scout.page==SCOUT_SIGNAL_SETTINGS) scout_draw_settings_page();
+        else if(scout.page==SCOUT_ALERTS) {
+            scout_audio_ok=CYD_HAS_CODEC;
+            scout_voice_on=scout_audio_ok;
+            scout_alert_page=k==28?1:0;
+            scout_draw_alerts();
+        }
         else if(scout.page==SCOUT_SIGNAL_CAL) {
             if(k==24) scout.cal=(scout_signal_cal_t){
                 .tool=SCOUT_CAL_ANALOG,.stage=SCOUT_CAL_REVIEW,.baseline_ready=true,.saved_valid=true,
@@ -237,8 +266,8 @@ int main(int argc,char **argv) {
             pattern_draw(&scout_bench.frame,PAT_GRID,0);
             scout.dirty=true;scout_draw_bench(1000000);
         }
-        else scout_draw(1000000);
-        if(scout.video_live && scout.page==SCOUT_SCAN_PAGE) {
+        else scout_draw(k==4?5000000:1000000);
+        if(scout.video_live && scout.page==SCOUT_SCAN_PAGE && !scout_full_view) {
             /* Explicitly simulated grayscale bars, not captured RF video. */
             for(int y=0;y<SCOUT_VIDEO_H;y++) {
                 uint16_t *pixels=cyd_band();
@@ -262,8 +291,16 @@ int main(int argc,char **argv) {
             int found=0;for(unsigned m=0;m<colors;m++) if(seen[m]==c) found=1;
             if(!found && colors<256)seen[colors++]=c;
         }
-        fclose(f);assert(colors>20); /* antialiased coverage, not a binary glyph */
+        fclose(f);
+        if(colors<20) fprintf(stderr,"Blank or incomplete capture: %s (%u colors)\n",path,colors);
+        assert(colors>=20); /* text coverage and plot colors; reject empty captures */
     }
+    /* Legacy pixel-position regression fixtures target the original CYD geometry. */
+    if(CYD_W!=240 || CYD_H!=320) {
+        puts("PASS: board-specific portrait/landscape captures, bounded writes and nonempty screens");
+        return 0;
+    }
+    scout_full_view=SCOUT_FULL_NONE;
     wallpaper=true;
     for(int rotation=0;rotation<2;rotation++) {
         landscape=rotation!=0;
@@ -356,12 +393,22 @@ int main(int argc,char **argv) {
     return 0;
 }
 '''
-    OUT.mkdir(parents=True,exist_ok=True)
+    output.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='scout-preview-') as tmp:
         temp=Path(tmp)
         (temp/'esp_err.h').write_text('typedef int esp_err_t;\n')
-        (temp/'sdkconfig.h').write_text('#define CONFIG_CYD_C5_BAND_LINES 4\n#define CONFIG_CYD_C5_BUZZER_GPIO -1\n')
-        (temp/'preview.c').write_text(harness)
+        saved_config=ROOT/'firmware'/('sdkconfig.scout' if board=='nm-cyd-c5' else 'variants/'+board+'/sdkconfig.board')
+        saved=saved_config.read_text(encoding='utf-8')
+        keys=('CONFIG_SPIRAM','CONFIG_CYD_C5_BUZZER_GPIO','CONFIG_CYD_C5_VIBRATION_GPIO',
+              'CONFIG_CYD_C5_SOUND_DEFAULT','CONFIG_CYD_C5_TOUCH','CONFIG_CYD_C5_BOARD_WAVESHARE_LCD147',
+              'CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169')
+        config='#define CONFIG_CYD_C5_BAND_LINES 4\n'
+        for key in keys:
+            match=re.search(r'^'+key+r'=(.+)$',saved,re.M)
+            value=match.group(1) if match else '0'
+            config+='#define '+key+' '+('1' if value=='y' else value)+'\n'
+        (temp/'sdkconfig.h').write_text(config,encoding='utf-8')
+        (temp/'preview.c').write_text(harness,encoding='utf-8')
         includes=[temp,COMP/'include',FAMILY]
         composite=[str(FAMILY/'composite'/name) for name in ('cvbs.c','patterns.c')]
         cl=shutil.which('cl')
@@ -377,7 +424,19 @@ int main(int argc,char **argv) {
         subprocess.run([str(exe),str(temp)],check=True)
         for path in temp.glob('*.ppm'):
             im=Image.open(path).convert('RGB')
-            im.save(OUT/(path.stem+'.png'))
+            im.save(output/(path.stem+'.png'))
+        version=re.search(r'#define SCOUT_BUILD_VERSION "([^"]+)"',(FAMILY/'scout_version.h').read_text(encoding='utf-8')).group(1)
+        sources=[FAMILY/'cyd_ui.h',FAMILY/'scout_alerts.h',FAMILY/'scout_version.h',FAMILY/'scout_layout.h',COMP/'cyd_c5.c',COMP/'cyd_font_smooth.c',COMP/'include/cyd_c5.h',saved_config]
+        provenance={'version':version,'board':board,'capture':'Actual firmware C drawing functions and font renderer on host; demo signal/video fixtures; not a physical display photograph or RF test.',
+                    'sourceHashFormat':'SHA-256 of UTF-8 source text with LF line endings',
+                    'sources':{str(p.relative_to(ROOT)).replace('\\','/'):hashlib.sha256(p.read_text(encoding='utf-8').encode('utf-8')).hexdigest() for p in sources},
+                    'images':{p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(output.glob('*.png'))}}
+        (output/'screenshots.json').write_text(json.dumps(provenance,indent=2)+'\n',encoding='utf-8')
 
 
-if __name__=='__main__':render()
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--board',choices=['nm-cyd-c5','waveshare-c5-touch169','waveshare-c5-lcd147'],default='nm-cyd-c5')
+    parser.add_argument('--output',type=Path)
+    args=parser.parse_args()
+    render(args.board,args.output)

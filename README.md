@@ -7,11 +7,17 @@ without the embedded custom wallpaper. [Release notes](docs/releases/v1.21.0.md)
 **A pocket, receive-only drone signal scanner for the ESP32-C5.** SignalScout listens on 2.4 and 5.8 GHz and tells you, on screen and out loud, when analog FPV video, digital video (DJI / Walksnail), control links (ExpressLRS, DJI) or Remote ID broadcasts are nearby. It never transmits.
 
 <p align="center">
-  <img src="docs/img/scout-menu.png" width="30%" alt="Scanning main menu with four signal cards">
-  <img src="docs/img/scout-waterfall.png" width="30%" alt="Video scanner with a waterfall above full-width analog video">
-  <img src="docs/img/scout-spectrum.png" width="30%" alt="Spectrum page with the live sweep and waterfall">
+  <img src="docs/img/1.21.0/nm-cyd-c5/scout-menu.png" width="30%" alt="Scanning main menu with four signal cards">
+  <img src="docs/img/1.21.0/nm-cyd-c5/scout-waterfall.png" width="30%" alt="Video scanner with a waterfall above full-width analog video">
+  <img src="docs/img/1.21.0/nm-cyd-c5/scout-spectrum.png" width="30%" alt="Spectrum page with the live sweep and waterfall">
 </p>
-<p align="center"><sub>Firmware-rendered previews with simulated data, from an earlier build (the menu's fourth shortcut is now <b>Alerts</b>).</sub></p>
+<p align="center"><sub>Actual 1.21.0 firmware UI, rendered with demo signals and video. <a href="docs/screenshots.md">Screenshots for all three display boards</a>.</sub></p>
+
+<p align="center">
+  <img src="docs/img/1.21.0/nm-cyd-c5/scout-settings.png" width="30%" alt="1.21 Settings hub on the CYD">
+  <img src="docs/img/1.21.0/nm-cyd-c5/scout-display.png" width="30%" alt="1.21 Display settings on the CYD">
+  <img src="docs/img/1.21.0/waveshare-c5-touch169/scout-alerts.png" width="30%" alt="1.21 voice and sound settings on the Waveshare 1.69">
+</p>
 
 ## Pick your board
 

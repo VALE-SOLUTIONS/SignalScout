@@ -27,7 +27,7 @@ The active log is stored on the board and exported reports stay on the SD card.
 Review CSV exports before sharing them. A full flash backup can include the
 active log, device settings and data left by earlier firmware. Keep backups private.
 
-[Signal Log preview](img/scout-signal-log.png) · [Signal Details preview](img/scout-signal-details.png)
+[Signal Log preview](img/1.21.0/nm-cyd-c5/scout-signal-log.png) · [Signal Details preview](img/1.21.0/nm-cyd-c5/scout-signal-details.png)
 
 ## Controls and detection
 
@@ -40,15 +40,15 @@ proportions.
 
 Tap **Channel** in Manual to open the tuner. On **Band / Ch**, choose a band and a channel from 1 to 8. On **Frequency**, enter a whole-MHz value from **5362 to 5945**. Tap **Tune** to return to SCAN on that frequency, or **Back** to keep the previous frequency. From a custom frequency, the arrows jump to the closest preset below or above it.
 
-[Band and channel preview](img/scout-tune-channel.png) · [Frequency keypad preview](img/scout-tune-frequency.png)
+[Band and channel preview](img/1.21.0/nm-cyd-c5/scout-tune-channel.png) · [Frequency keypad preview](img/1.21.0/nm-cyd-c5/scout-tune-frequency.png)
 
 Auto checks channels continuously at the fastest sweep rate. The channel
 strip shows the tuned channel and progress through the 48 entries. The
 **Comparing** stage then checks up to three candidates.
 
-In **Settings**, tap **Orientation** to switch between Portrait and Landscape. The app saves the selection across restarts. Version 1.12.6 flips Landscape and maps saved landscape touch calibration to the new rotation. If that orientation has no saved touch calibration, tap and briefly hold each of the three crosses. **Calibrate touch** updates the calibration for the active orientation.
+In **Settings → Display**, tap **Orientation** to switch between Portrait and Landscape. The app saves the selection across restarts. Version 1.12.6 flips Landscape and maps saved landscape touch calibration to the new rotation. If that orientation has no saved touch calibration, tap and briefly hold each of the three crosses. **Calibrate touch** updates the calibration for the active orientation.
 
-The CYD opens the scanning **Main Menu** by default. **Settings → Start page** can open a dedicated scanner or another page instead. Tap **Analog Video** from the menu to open Video Link Scanner. A recent analog result starts verification on its channel before returning to the full Auto sweep if needed. Auto sweeps the 48 A/B/E/F/R/L entries from 5362 to 5945 MHz. F8 and R7 share 5880 MHz. These are predefined channel centers; frequencies between them and other RF bands are not continuously covered.
+The CYD opens the scanning **Main Menu** by default. **Settings → Display → Start page** can open a dedicated scanner or another page instead. Tap **Analog Video** from the menu to open Video Link Scanner. A recent analog result starts verification on its channel before returning to the full Auto sweep if needed. Auto sweeps the 48 A/B/E/F/R/L entries from 5362 to 5945 MHz. F8 and R7 share 5880 MHz. These are predefined channel centers; frequencies between them and other RF bands are not continuously covered.
 
 ```mermaid
 stateDiagram-v2
@@ -67,7 +67,7 @@ Auto shortlists up to three channels by centered in-band spectrum strength after
 
 With **Auto rescan** enabled in Auto, a held channel with recent sync and LQ at or below 81% for at least 600 ms triggers **Rechecking**. Scout compares the held channel with up to three alternatives from a fresh signal-strength sweep. A challenger needs confirmed video and a clear improvement in sync coverage or clean picture rows. RSSI breaks equivalent results. Scout keeps the last picture visible during the check and waits at least ten seconds before another comparison. Manual tuning and the existing five-second sync-loss recovery follow their usual controls.
 
-Manual monitors the selected channel and opens the preview once sync is confirmed. **<** or **>** moves to the adjacent entry and clears the old picture. A hold uses qualifying horizontal sync from the detector or fresh video rows backed by horizontal sync from the same capture. After one second without sync the status reads **Recovering**, followed by **Sync lost** at three seconds. With **Settings → Auto rescan** on, five seconds without sync starts a fresh automatic sweep from either an Auto or Manual lock. Returning sync restarts the timer. Turn Auto rescan off to keep the receiver on the held frequency until you change it. The toggle is on by default and is saved across restarts. Press BOOT to start a fresh sweep from a hold.
+Manual monitors the selected channel and opens the preview once sync is confirmed. **<** or **>** moves to the adjacent entry and clears the old picture. A hold uses qualifying horizontal sync from the detector or fresh video rows backed by horizontal sync from the same capture. After one second without sync the status reads **Recovering**, followed by **Sync lost** at three seconds. With **Settings → Analog → Auto rescan** on, five seconds without sync starts a fresh automatic sweep from either an Auto or Manual lock. Returning sync restarts the timer. Turn Auto rescan off to keep the receiver on the held frequency until you change it. The toggle is on by default and is saved across restarts. Press BOOT to start a fresh sweep from a hold.
 
 The receiver collects grayscale rows in short snapshots. The preview opens
 after the decoder measures the field clock and at least 95% of the viewport
@@ -174,7 +174,7 @@ stay visible during redraws, including when an animated wallpaper is enabled.
 
 ## Signal calibration
 
-Open **Settings → Signal Calibration** and choose a tool. Each tool saves a
+Open **Settings → Calibration** and choose a tool. Each tool saves a
 separate bench reference. On later runs the tool shows the saved reference
 alongside the new readings.
 
@@ -194,8 +194,8 @@ position and nearby RF activity.
 ## SD card wallpaper
 
 Put PNG and GIF files in `/wallpapers` on a FAT32 or exFAT microSD card.
-In Settings, tap **Next image** under **Wallpaper** to cycle through files
-alphabetically. The selected filename appears at the bottom of Settings,
+In **Settings → Display**, tap **Next wallpaper image** to cycle through files
+alphabetically. The USB command `WALLPAPER?` reports the selected filename,
 and the selection is saved across reboots.
 
 SignalScout also checks the card at startup. If the folder has no choices,
@@ -208,7 +208,7 @@ Tap the wallpaper mode button to cycle through the three saved modes.
 - **All** also shows it behind Settings, SCAN, Spectrum and Composite Bench. The graphs, controls and video previews remain in the foreground.
 - **Off** hides the wallpaper. Select Main or All to show it again.
 
-Settings shows the last load result. Over USB, `WALLPAPER?` reads that result and `WALLPAPER RELOAD` retries from the main menu or Settings. An SD mount error means the CYD could not open the filesystem and has yet to read the image. Reload does not format the card.
+Over USB, `WALLPAPER?` reads that result and `WALLPAPER RELOAD` retries from the main menu or Settings. An SD mount error means the CYD could not open the filesystem and has yet to read the image. Reload does not format the card.
 
 The wallpaper fills the background with a centered crop in either orientation. GIFs loop on the pages where they are enabled, with frame intervals of at least 100 ms. SCAN advances GIFs at its existing UI redraw cadence. The CYD composes wallpaper and controls together before updating the display and preserves the live video area.
 
@@ -321,7 +321,7 @@ The UI uses proportional Inter at 12, 14, 18 and 36 pixels, with 16 coverage lev
 
 Install the developer-only image dependency with `python -m pip install -r tools/requirements-fonts.txt`. Regenerate the atlas using `python tools/generate_scout_font.py`; Inter and its OFL license are kept in `tools/fonts/`. The generated atlas and a copy of its license live in each current display-component copy.
 
-`python tools/make_scout_images.py` compiles the actual C font renderer and scanner drawing functions with a host compiler, checks clipping and drawing bounds, and produces all six preview states. Activate MSVC first on Windows, or provide `cc`, `gcc` or `clang` on other systems. Preview images demonstrate layout, not RF detection.
+The [1.21 screenshot gallery](screenshots.md) includes every display-board layout. `python tools/make_scout_images.py` compiles the actual C font renderer and scanner drawing functions with a host compiler, checks clipping and drawing bounds, and produces portrait and landscape scanner, settings, alert and calibration states. Activate MSVC first on Windows, or provide `cc`, `gcc` or `clang` on other systems. Preview images demonstrate layout, not RF detection.
 
 ## RemoteID Check
 

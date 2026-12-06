@@ -1,0 +1,14 @@
+{
+  "installerVersion": "1.21.0",
+  "capture": "Actual published online page and matching offline HTML in Chrome; no USB connection or flashing.",
+  "images": {
+    "offline-headless-c5-mini.png": "fbebb179b11bdecacb148b88702931dd03929a40e49e5780337f484e01f73622",
+    "offline-nm-cyd-c5.png": "4d3eb177bb138ee6862160821c9207f0155e7ed7bc12090dab4ea96eb2f69a60",
+    "offline-waveshare-c5-lcd147.png": "b97c881299550dad28d352c9dc780c5bc6302d205e5174e6605bf7dd7cded0b5",
+    "offline-waveshare-c5-touch169.png": "e74e6fd526eeae2a02e3cf75e90103b6377b40ebfd5cfd393ed44af3b1b431ef",
+    "online-headless-c5-mini.png": "2ea5504a2b6b5a790a764e41e06d1e4517fa7fb4b053947f694eda972e6b8732",
+    "online-nm-cyd-c5.png": "e7099589037873e88b656910c6868d81c9af161670ba50b518d10f75e2e27d4f",
+    "online-waveshare-c5-lcd147.png": "b1b0af1718cb6ea5bbd9731bdad840134309c161cd61387bed8f3330208d674a",
+    "online-waveshare-c5-touch169.png": "52d2b8f2e6bee15fbc4d50e2389071b76b8c1656c50706a18d6f7ad90984cd36"
+  }
+}

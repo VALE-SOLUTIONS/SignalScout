@@ -1,10 +1,10 @@
 # Composite Bench on the RockBase CYD
 
-Open **Composite Bench** from the SignalScout main menu to start a black NTSC picture. **Next pattern** cycles black, bars, grid, ramp, half black and half white, and a moving box. **Use PAL** or **Use NTSC** changes timing. The CYD previews the same quantized samples as the wired output in either display orientation.
+The 1.21 main-menu shortcut is **Alerts**. The Composite Bench renderer and commands remain developer bench tools; its screenshot below renders that tool directly. When opened by a developer build, it starts a black NTSC picture. **Next pattern** cycles black, bars, grid, ramp, half black and half white, and a moving box. **Use PAL** or **Use NTSC** changes timing. The CYD previews the same quantized samples as the wired output in either display orientation.
 
-![Composite Bench preview](img/scout-composite-bench.png)
+![Composite Bench preview](img/1.21.0/nm-cyd-c5/scout-composite-bench.png)
 
-**Back** stops the output and frees the DMA buffer. **Unplug the composite harness from P5 before returning to receiver use.** The USB PARLIO capture and diagnostics drive GPIO4 and GPIO5. A connected monitor loads that bus and can receive its activity. The on-screen SCAN and spectrum use the internal RF dump path. While Composite Bench is open, automatic scanning is paused and the USB console declines receiver control commands. Only the touchscreen can open this mode.
+**Back** stops the output and frees the DMA buffer. **Unplug the composite harness from P5 before returning to receiver use.** The USB PARLIO capture and diagnostics drive GPIO4 and GPIO5. A connected monitor loads that bus and can receive its activity. The on-screen SCAN and spectrum use the internal RF dump path. While Composite Bench is open, automatic scanning is paused and the USB console declines receiver control commands. The standard 1.21 menu has no Composite shortcut; entering this mode requires a developer entry point.
 
 ## Wired output
 
