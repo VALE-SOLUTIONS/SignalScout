@@ -57,9 +57,11 @@ class BoardPackages(unittest.TestCase):
                 build.read_release(folder, 'app.bin')
 
     def test_confirmations_apply_only_to_the_exact_package(self):
-        records = json.loads((build.FIRMWARE/'hardware-validation.json').read_text(encoding='utf-8'))
         for board, loaded in zip(build.BOARDS, self.boards):
-            self.assertEqual(loaded['status'], 'Experimental' if board['layout']=='ota' else 'Released' if board['id']=='nm-cyd-c5' else 'Tested')
+            self.assertEqual(loaded['status'], 'Experimental' if board['layout']=='ota' else 'Stable')
+            records = {board['id']: {'status': 'Tested', 'evidence': 'Unit-test fixture only',
+                       'images': {f"0x{image['address']:X}": build.digest(image['data']) for image in loaded['images']}}}
+            self.assertEqual(build.hardware_validation(board, loaded['images'], records)[0], 'Tested')
             for index in range(len(loaded['images'])):
                 with self.subTest(board=board['id'], image=index):
                     changed = copy.deepcopy(loaded['images'])
@@ -67,19 +69,19 @@ class BoardPackages(unittest.TestCase):
                     data[-1] ^= 1
                     changed[index]['data'] = bytes(data)
                     status, confirmation = build.hardware_validation(board, changed, records)
-                    self.assertEqual(status, 'Experimental' if board['layout']=='ota' else 'Testing pending')
+                    self.assertEqual(status, 'Experimental' if board['layout']=='ota' else 'Stable')
                     self.assertIsNone(confirmation)
 
     def test_missing_confirmation_cannot_keep_tested_label(self):
         board = {**build.BOARDS[1], 'status': 'Tested'}
         status, confirmation = build.hardware_validation(board, self.boards[1]['images'], {})
-        self.assertEqual(status, 'Testing pending')
+        self.assertEqual(status, 'Stable')
         self.assertIsNone(confirmation)
 
     def test_another_valid_16mb_application_does_not_inherit_released_status(self):
         alternative = build.FIRMWARE/'variants/waveshare-c5-touch169/signal_scout.bin'
         changed = build.load_board(build.BOARDS[0], app_override=alternative)
-        self.assertEqual(changed['status'], 'Testing pending')
+        self.assertEqual(changed['status'], 'Stable')
         self.assertIsNone(changed['hardwareConfirmation'])
         self.assertNotIn('Released firmware', changed['note'])
 

@@ -13,7 +13,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 FIRMWARE = HERE.parents[1] / "firmware"
-INSTALLER_VERSION = "1.20.1"
+INSTALLER_VERSION = "1.21.0"
 PACKAGES = {
     "esptool-js-0.7.1": ("2fec38259eaeb65aacfac87806625c2da6d2296da59c6dfaee7debba9f63f6b9", "LICENSE"),
     "pako-2.1.0": ("49fedc8866b4abfc8e71dc7fe75ad4ef1ff1ac9601b0642cff88ee5bf2338709", "LICENSE"),
@@ -22,20 +22,20 @@ PACKAGES = {
 }
 BOARDS = (
     {"id": "nm-cyd-c5", "name": "RockBase NM-CYD-C5", "folder": ".", "flashMB": 16, "psramMB": 8,
-     "layout": "factory", "connection": "usb_reset", "status": "Testing pending",
+     "layout": "factory", "connection": "usb_reset", "status": "Stable",
      "guide": "NM-CYD-C5", "note": "2.8-inch resistive touch display."},
     {"id": "waveshare-c5-touch169", "name": "Waveshare ESP32-C5-Touch-LCD-1.69",
      "folder": "variants/waveshare-c5-touch169", "flashMB": 16, "psramMB": 8,
-     "layout": "factory", "connection": "usb_reset", "status": "Testing pending",
+     "layout": "factory", "connection": "usb_reset", "status": "Stable",
      "guide": "Waveshare-C5-Touch-LCD-1.69", "note": "1.69-inch capacitive touch display, speaker and battery gauge."},
     {"id": "waveshare-c5-lcd147", "name": "Waveshare ESP32-C5-LCD-1.47",
      "folder": "variants/waveshare-c5-lcd147", "flashMB": 4, "psramMB": 0,
-     "layout": "factory", "connection": "no_reset", "status": "Testing pending",
+     "layout": "factory", "connection": "no_reset", "status": "Stable",
      "guide": "Waveshare-C5-LCD-1.47", "note": "1.47-inch display, BOOT button; no touch or PSRAM. Enter download mode before connecting."},
     {"id": "headless-c5-mini", "name": "NiceMCU ESP32-C5 Mini (headless)",
      "folder": "variants/headless-c5-mini", "flashMB": 4, "psramMB": 0,
      "layout": "ota", "connection": "no_reset", "status": "Experimental",
-     "guide": "Headless-C5-Mini", "note": "Screenless LED/buzzer scanner with encoder controls. Experimental build; hardware testing pending. Enter download mode before connecting."},
+     "guide": "Headless-C5-Mini", "note": "Screenless LED/buzzer scanner with encoder controls. Enter download mode before connecting."},
 )
 FACTORY_PARTITIONS = [(0x50AA, 1, 2, 0x9000, 0x6000), (0x50AA, 1, 1, 0x11000, 0x1000),
                       (0x50AA, 0, 0, 0x20000, 0x200000)]
@@ -65,14 +65,14 @@ def read_release(folder, name):
 
 
 def hardware_validation(board, images, records):
-    """A confirmation applies to the complete package, never to a board name alone."""
+    """Keep exact confirmations separate from the user's stable-build designation."""
     record = records.get(board["id"])
     actual = {f"0x{image['address']:X}": digest(image["data"]) for image in images}
     if record and record.get("images") == actual:
         if record.get("status") not in ("Released", "Tested") or not record.get("evidence"):
             raise ValueError(f"Invalid hardware confirmation for {board['id']}")
         return record["status"], record
-    return ("Experimental" if board["status"] == "Experimental" else "Testing pending"), None
+    return ("Experimental" if board["status"] == "Experimental" else "Stable"), None
 
 
 def check_layout(board, images):
@@ -124,9 +124,11 @@ def load_board(board, app_override=None):
     app = images[-1]["data"]
     version = app[48:80].split(b"\0", 1)[0].decode("ascii")
     source = f"v{version}"
-    if board["folder"] != ".":
-        info = json.loads((folder / "build-info.json").read_text())
-        if info["board"] != board["id"] or digest((folder / "sdkconfig.board").read_bytes()) != info["sdkconfigSha256"]:
+    info_path = folder / "build-info.json"
+    if info_path.exists() or board["folder"] != ".":
+        info = json.loads(info_path.read_text(encoding="utf-8"))
+        sdkconfig = folder / ("sdkconfig.scout" if board["folder"] == "." else "sdkconfig.board")
+        if info["board"] != board["id"] or digest(sdkconfig.read_bytes()) != info["sdkconfigSha256"] or info["version"] != version:
             raise ValueError(f"Build provenance mismatch for {board['id']}")
         source = info["sourceRef"]
     records = json.loads((FIRMWARE / "hardware-validation.json").read_text(encoding="utf-8"))
@@ -136,8 +138,10 @@ def load_board(board, app_override=None):
         note += " Tested on hardware; user confirmed this exact firmware package works."
     elif status == "Released":
         note += " Released firmware; package matches the recorded release."
-    elif status == "Testing pending":
-        note += " Testing pending for this firmware package."
+    elif status == "Stable":
+        note += " Stable personal-build baseline (user-reported)."
+    elif status == "Experimental":
+        note += " Experimental build; hardware testing pending."
     return {**{key: value for key, value in board.items() if key != "folder"}, "status": status, "note": note,
             "hardwareConfirmation": confirmation, "version": version, "sourceRef": source, "images": images}
 

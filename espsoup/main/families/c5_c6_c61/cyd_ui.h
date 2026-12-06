@@ -2427,6 +2427,13 @@ static bool cyd_ui_command(const char *line) {
         return true;
     }
 #endif
+    if (!strcmp(line, "WALLPAPER OFF")) {
+        while (cyd_wallpaper_mode() != CYD_WALLPAPER_OFF) cyd_wallpaper_next_mode();
+        scout_menu_stale = true;
+        scout.dirty = true;
+        reply("OK wallpaper=OFF\n");
+        return true;
+    }
     bool reload = !strcmp(line, "WALLPAPER RELOAD");
     if (reload || !strcmp(line, "WALLPAPER?")) {
         if (reload) {
