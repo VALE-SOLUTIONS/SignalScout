@@ -14,8 +14,9 @@ python tools/offline-simulator/build.py site
 python tools/offline-simulator/test_simulator.py site test-results
 ```
 
-The builder writes `simulator/index.html`, `SignalScout-Offline-Simulator.html`,
-and `simulator-manifest.json`. The browser check downloads the offline simulator,
+The builder writes `simulator/index.html`,
+`SignalScout-<installer-version>-Offline-Simulator.html`, and
+`simulator-manifest.json`. The browser check downloads the offline simulator,
 opens it with networking disabled, checks navigation and saved orientation,
 and verifies the installer's offline download too. It requires the same
 Playwright and Chrome setup as the installer checks.

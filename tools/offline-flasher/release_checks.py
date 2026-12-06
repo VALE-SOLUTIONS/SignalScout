@@ -15,7 +15,7 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 import build
 
-FILES = ('SignalScout-Offline-Flasher.html', 'installer-manifest.json', 'installer-SHA256SUMS.txt')
+FILES = (f'SignalScout-{build.INSTALLER_VERSION}-Offline-Flasher.html', 'installer-manifest.json', 'installer-SHA256SUMS.txt')
 ROOT = Path(__file__).resolve().parents[2]
 
 

@@ -57,6 +57,7 @@ def run(site, screenshots=None):
     source = (site/'index.html').read_text(encoding='utf-8')
     manifest = json.loads(re.search(r'<script id="manifest" type="application/json">(.*?)</script>', source, re.S)[1])
     boards = manifest['boards']
+    offline_name = f"SignalScout-{manifest['installerVersion']}-Offline-Flasher.html"
     assert len(boards) == 4
     assert manifest['releaseTag'] == 'v' + manifest['installerVersion']
     server = ThreadingHTTPServer(('127.0.0.1', 0), partial(QuietHandler, directory=str(site)))
@@ -69,7 +70,7 @@ def run(site, screenshots=None):
             browser = p.chromium.launch(channel='chrome', headless=True)
             errors = []
             # Load the actual browser-tools bundle and all real board images in both modes.
-            for mode, url in [('online', base+'/index.html'), ('offline', (site/'SignalScout-Offline-Flasher.html').as_uri())]:
+            for mode, url in [('online', base+'/index.html'), ('offline', (site/offline_name).as_uri())]:
                 context = browser.new_context(viewport={'width':1120,'height':1000}, accept_downloads=True)
                 if mode == 'offline': context.set_offline(True)
                 page = context.new_page()
@@ -87,11 +88,11 @@ def run(site, screenshots=None):
                         screenshots.mkdir(parents=True, exist_ok=True)
                         page.locator('main').screenshot(path=str(screenshots/f'{mode}-installer.png'))
                 if mode == 'online':
-                    expect(page.get_by_role('link', name='Download offline installer · all four C5 boards')).to_have_attribute('href','SignalScout-Offline-Flasher.html')
+                    expect(page.get_by_role('link', name='Download offline installer · all four C5 boards')).to_have_attribute('href',offline_name)
                     with page.expect_download() as event:
                         page.get_by_role('link', name='Download offline installer · all four C5 boards').click()
                     downloaded = Path(event.value.path()).read_bytes()
-                    assert downloaded == (site/'SignalScout-Offline-Flasher.html').read_bytes()
+                    assert downloaded == (site/offline_name).read_bytes()
                 page.set_viewport_size({'width':390,'height':844})
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                 context.close()
@@ -99,7 +100,7 @@ def run(site, screenshots=None):
 
             # The same production UI, with USB calls replaced only inside this test page.
             offline = Path(directory)/'offline.html'
-            offline.write_text(mock_page((site/'SignalScout-Offline-Flasher.html').read_text()),encoding='utf-8')
+            offline.write_text(mock_page((site/offline_name).read_text()),encoding='utf-8')
             for mode, url in [('online', base+'/index.html'), ('offline', offline.as_uri())]:
                 context=browser.new_context(accept_downloads=True)
                 context.add_init_script(MOCK_SERIAL)

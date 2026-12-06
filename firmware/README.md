@@ -9,7 +9,7 @@ Headless reports 1.21.0-headless and remains Experimental. Hardware verification
 of each exact rebuild is separate from the user's stable-build designation.
 
 Use the [online installer](https://vale-solutions.github.io/SignalScout/) or its
-[offline download](https://vale-solutions.github.io/SignalScout/SignalScout-Offline-Flasher.html)
+[offline download](https://vale-solutions.github.io/SignalScout/SignalScout-1.21.0-Offline-Flasher.html)
 and select the exact board. Both modes contain these same packages.
 
 | Board | Directory | Flash |

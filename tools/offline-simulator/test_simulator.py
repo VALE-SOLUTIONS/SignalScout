@@ -2,6 +2,7 @@
 import argparse
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import json
 from pathlib import Path
 import tempfile
 import threading
@@ -14,6 +15,9 @@ class QuietHandler(SimpleHTTPRequestHandler):
 
 
 def run(site, screenshots=None):
+    installer_manifest = json.loads((site/'installer-manifest.json').read_text(encoding='utf-8'))
+    installer_name = f"SignalScout-{installer_manifest['installerVersion']}-Offline-Flasher.html"
+    simulator_name = f"SignalScout-{installer_manifest['installerVersion']}-Offline-Simulator.html"
     server = ThreadingHTTPServer(('127.0.0.1', 0), partial(QuietHandler, directory=str(site)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f'http://127.0.0.1:{server.server_port}'
@@ -29,16 +33,16 @@ def run(site, screenshots=None):
             expect(page.locator('#screen[data-page=menu]')).to_be_visible()
             with page.expect_download() as event:
                 page.get_by_role('link', name='Download for offline use', exact=True).click()
-            offline = Path(temp)/'SignalScout-Offline-Simulator.html'
+            offline = Path(temp)/simulator_name
             event.value.save_as(offline)
-            assert offline.read_bytes() == (site/'SignalScout-Offline-Simulator.html').read_bytes()
+            assert offline.read_bytes() == (site/simulator_name).read_bytes()
             # The installer also offers its complete offline file from the same host.
             page.goto(base+'/')
-            link = page.locator('a[download][href="SignalScout-Offline-Flasher.html"]')
+            link = page.locator(f'a[download][href="{installer_name}"]')
             expect(link).to_be_visible()
             with page.expect_download() as event:
                 link.click()
-            assert Path(event.value.path()).read_bytes() == (site/'SignalScout-Offline-Flasher.html').read_bytes()
+            assert Path(event.value.path()).read_bytes() == (site/installer_name).read_bytes()
             for mode, url in [('online',base+'/simulator/'),('offline',offline.as_uri())]:
                 context = browser.new_context(viewport={'width':1120,'height':1000}, offline=mode=='offline')
                 page = context.new_page()

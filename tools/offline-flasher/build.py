@@ -14,6 +14,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 FIRMWARE = HERE.parents[1] / "firmware"
 INSTALLER_VERSION = "1.21.0"
+OFFLINE_INSTALLER_NAME = f"SignalScout-{INSTALLER_VERSION}-Offline-Flasher.html"
 PACKAGES = {
     "esptool-js-0.7.1": ("2fec38259eaeb65aacfac87806625c2da6d2296da59c6dfaee7debba9f63f6b9", "LICENSE"),
     "pako-2.1.0": ("49fedc8866b4abfc8e71dc7fe75ad4ef1ff1ac9601b0642cff88ee5bf2338709", "LICENSE"),
@@ -166,7 +167,7 @@ def build(packages, app_path, output, online=False):
         "INSTALLER_RELEASE": (f'<p class="note" id="installer-version">Installer '
                               f'<a href="https://github.com/VALE-SOLUTIONS/SignalScout/releases/tag/v{INSTALLER_VERSION}">v{INSTALLER_VERSION}</a>'
                               ' · firmware versions shown per board</p>'),
-        "OFFLINE_DOWNLOAD": ('<a class="download" href="SignalScout-Offline-Flasher.html" download>Download offline installer · all four C5 boards</a>'
+        "OFFLINE_DOWNLOAD": (f'<a class="download" href="{OFFLINE_INSTALLER_NAME}" download>Download offline installer · all four C5 boards</a>'
                              if online else '<p class="note">All four C5 firmware packages are bundled in this file. No internet connection is needed.</p>'),
         "FIRMWARE_HEADING": "Selected firmware",
         "MANIFEST": json.dumps(manifest, separators=(",", ":")),
@@ -191,10 +192,10 @@ def build(packages, app_path, output, online=False):
                 path = output.parent / "firmware" / board["id"] / image["file"]
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(image["data"])
-        build(packages, app_path, output.parent / "SignalScout-Offline-Flasher.html")
+        build(packages, app_path, output.parent / OFFLINE_INSTALLER_NAME)
         snapshot = output.parent / "installer-manifest.json"
         snapshot.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
-        assets = [output.parent / "SignalScout-Offline-Flasher.html", snapshot]
+        assets = [output.parent / OFFLINE_INSTALLER_NAME, snapshot]
         (output.parent / "installer-SHA256SUMS.txt").write_text(
             "".join(f"{digest(path.read_bytes())}  {path.name}\n" for path in assets), encoding="utf-8", newline="\n")
     print(f"{output}  {digest(output.read_bytes())}")
