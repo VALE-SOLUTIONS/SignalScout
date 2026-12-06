@@ -64,6 +64,7 @@ jobs:
       - name: Build and check online and offline simulator
         run: |
           python web-tools/tools/offline-simulator/build.py site
+          python web-tools/tools/offline-simulator/test_build.py
           python web-tools/tools/offline-simulator/test_simulator.py site test-results
       - name: Record checked simulator source
         id: web-version
@@ -116,7 +117,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.validate.outputs.tag }}
           PAGE_URL: ${{ steps.deployment.outputs.page_url }}
-        run: python tools/offline-flasher/release_checks.py verify site --tag "$RELEASE_TAG" --base-url "$PAGE_URL" --attempts 6
+        run: python web-tools/tools/offline-simulator/build.py site --verify-installer --release-tools tools/offline-flasher --base-url "$PAGE_URL" --attempts 6
       - name: Verify live simulator and offline download
         env:
           PAGE_URL: ${{ steps.deployment.outputs.page_url }}

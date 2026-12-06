@@ -8,6 +8,8 @@ import struct
 from pathlib import Path
 import shutil
 import subprocess
+import sys
+import tempfile
 import time
 from urllib.request import Request, urlopen
 
@@ -30,15 +32,21 @@ def build(site):
     versioned_installer = site/installer_name
     if legacy_installer.exists() and not versioned_installer.exists():
         shutil.copyfile(legacy_installer, versioned_installer)
+    if legacy_installer.exists() and versioned_installer.read_bytes() != legacy_installer.read_bytes():
+        raise ValueError('Versioned installer differs from the published download')
     if not versioned_installer.exists():
         raise FileNotFoundError(f'Missing hosted installer download: {installer_name}')
     online_installer = site/'index.html'
     page = online_installer.read_text(encoding='utf-8')
+    release_page = page
     page, count = re.subn(
         r'(<a class="download" href=")SignalScout-Offline-Flasher\.html(" download>)',
         rf'\g<1>{installer_name}\g<2>', page, count=1)
     if count == 0 and f'href="{installer_name}" download>' not in page:
         raise ValueError('Could not version the hosted installer download link')
+    original_index = site/'installer-release-index.html'
+    if count or not original_index.exists():
+        original_index.write_text(release_page, encoding='utf-8', newline='\n')
     online_installer.write_text(page, encoding='utf-8', newline='\n')
     offline = SOURCE.read_text(encoding='utf-8')
     assert offline.count('<!-- ONLINE_DOWNLOAD -->') == 1
@@ -57,11 +65,13 @@ def build(site):
     online = offline.replace('SignalScout Offline Simulator', 'SignalScout Online Simulator')
     online = online.replace('<!-- ONLINE_DOWNLOAD -->', f'<a id="offline-download" class="download" href="../{simulator_name}" download="{simulator_name}">Download for offline use</a>')
     (site/'simulator').mkdir(parents=True, exist_ok=True)
-    files = ('simulator/index.html', simulator_name)
+    files = ('simulator/index.html', simulator_name, 'SignalScout-Offline-Simulator.html', installer_name, 'index.html')
     (site/files[0]).write_text(online, encoding='utf-8', newline='\n')
     (site/files[1]).write_text(offline, encoding='utf-8', newline='\n')
+    (site/files[2]).write_text(offline, encoding='utf-8', newline='\n')
     manifest = {'uiVersion':'1.21.0', 'description':'Interactive demo; no RF or hardware connection.',
                 'voiceSha256':digest(data),
+                'releaseIndexSha256':digest(original_index.read_bytes()),
                 'sourceRef':subprocess.check_output(['git','rev-parse','HEAD'], cwd=ROOT, text=True).strip(),
                 'files':{name:digest((site/name).read_bytes()) for name in files}}
     (site/'simulator-manifest.json').write_text(json.dumps(manifest, indent=2)+'\n', encoding='utf-8', newline='\n')
@@ -71,8 +81,8 @@ def build(site):
 def verify(site, base, attempts=1):
     manifest = json.loads((site/'simulator-manifest.json').read_text(encoding='utf-8'))
     installer = json.loads((site/'installer-manifest.json').read_text(encoding='utf-8'))
-    _, simulator_name = versioned_names(installer['installerVersion'])
-    files = ('simulator/index.html', simulator_name)
+    installer_name, simulator_name = versioned_names(installer['installerVersion'])
+    files = ('simulator/index.html', simulator_name, 'SignalScout-Offline-Simulator.html', installer_name, 'index.html')
     assert set(manifest['files']) == set(files)
     for name, sha in manifest['files'].items():
         assert digest((site/name).read_bytes()) == sha, name
@@ -90,16 +100,63 @@ def verify(site, base, attempts=1):
             time.sleep(10)
 
 
+def release_index(page, hosted_name, released_name):
+    """Undo only the checked download-link filename for the pinned release verifier."""
+    hosted = f'href="{hosted_name}" download>'.encode('utf-8')
+    released = f'href="{released_name}" download>'.encode('utf-8')
+    if page.count(hosted) != 1:
+        raise ValueError('Expected exactly one versioned installer download link')
+    return page.replace(hosted, released, 1)
+
+
+def verify_installer(site, base, release_tools, attempts):
+    # Run the original release's verifier. Only the download filename was changed
+    # for hosting; actual page bytes must still match the complete checked page.
+    sys.path.insert(0, str(release_tools.resolve()))
+    import release_checks as checks
+    installer = json.loads((site/'installer-manifest.json').read_text(encoding='utf-8'))
+    hosted_name, _ = versioned_names(installer['installerVersion'])
+    expected_page = (site/'index.html').read_bytes()
+    original_page = release_index(expected_page, hosted_name, checks.FILES[0])
+    manifest = json.loads((site/'simulator-manifest.json').read_text(encoding='utf-8'))
+    if original_page != (site/'installer-release-index.html').read_bytes() or digest(original_page) != manifest['releaseIndexSha256']:
+        raise ValueError('Installer changed beyond the approved download filename')
+    base = base.rstrip('/')+'/'
+    read_url = checks.read_url
+    def checked_download(url):
+        raw = read_url(url)
+        if url == base:
+            if raw != expected_page:
+                raise ValueError('Live installer differs from the checked versioned page')
+            return original_page
+        return raw
+    checks.read_url = checked_download
+    try:
+        with tempfile.TemporaryDirectory(prefix='scout-release-verification-') as temp:
+            original_site = Path(temp)/'site'
+            shutil.copytree(site, original_site)
+            (original_site/'index.html').write_bytes(original_page)
+            checks.verify_live(original_site, 'VALE-SOLUTIONS/SignalScout', installer['releaseTag'], base, attempts)
+    finally:
+        checks.read_url = read_url
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('site', type=Path)
     parser.add_argument('--verify', action='store_true')
+    parser.add_argument('--verify-installer', action='store_true')
+    parser.add_argument('--release-tools', type=Path)
     parser.add_argument('--base-url', default='https://vale-solutions.github.io/SignalScout/')
     parser.add_argument('--attempts', type=int, default=1)
     args = parser.parse_args()
     if args.attempts < 1:
         parser.error('--attempts must be positive')
-    if args.verify:
+    if args.verify_installer:
+        if not args.release_tools:
+            parser.error('--verify-installer requires --release-tools')
+        verify_installer(args.site, args.base_url, args.release_tools, args.attempts)
+    elif args.verify:
         verify(args.site, args.base_url, args.attempts)
     else:
         build(args.site)

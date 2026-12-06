@@ -40,3 +40,5 @@ against their checked bytes. Firmware release files and tags remain intact.
 
 Simulator changes on main trigger that deployment. A manual dispatch of
 `deploy-online-installer.yml` also rebuilds the combined site.
+
+Versioned download links are a hosting-only change. The builder preserves the original release index and its hash. Deployment checks reject any installer-page change beyond the single download filename, then use the pinned release verifier for the original assets and every firmware image. The versioned installer copy and simulator files are also checked byte for byte.
