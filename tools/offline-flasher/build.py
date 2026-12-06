@@ -21,20 +21,20 @@ PACKAGES = {
 }
 BOARDS = (
     {"id": "nm-cyd-c5", "name": "RockBase NM-CYD-C5", "folder": ".", "flashMB": 16, "psramMB": 8,
-     "layout": "factory", "connection": "usb_reset", "experimental": False,
+     "layout": "factory", "connection": "usb_reset", "status": "Released",
      "guide": "NM-CYD-C5", "note": "2.8-inch resistive touch display. Released firmware."},
     {"id": "waveshare-c5-touch169", "name": "Waveshare ESP32-C5-Touch-LCD-1.69",
      "folder": "variants/waveshare-c5-touch169", "flashMB": 16, "psramMB": 8,
-     "layout": "factory", "connection": "usb_reset", "experimental": True,
-     "guide": "Waveshare-C5-Touch-LCD-1.69", "note": "1.69-inch capacitive touch display, speaker and battery gauge. Experimental build."},
+     "layout": "factory", "connection": "usb_reset", "status": "Tested",
+     "guide": "Waveshare-C5-Touch-LCD-1.69", "note": "1.69-inch capacitive touch display, speaker and battery gauge. Tested on hardware; user confirmed working."},
     {"id": "waveshare-c5-lcd147", "name": "Waveshare ESP32-C5-LCD-1.47",
      "folder": "variants/waveshare-c5-lcd147", "flashMB": 4, "psramMB": 0,
-     "layout": "factory", "connection": "no_reset", "experimental": True,
-     "guide": "Waveshare-C5-LCD-1.47", "note": "1.47-inch display, BOOT button; no touch or PSRAM. Experimental build. Enter download mode before connecting."},
+     "layout": "factory", "connection": "no_reset", "status": "Tested",
+     "guide": "Waveshare-C5-LCD-1.47", "note": "1.47-inch display, BOOT button; no touch or PSRAM. Tested on hardware; user confirmed working. Enter download mode before connecting."},
     {"id": "headless-c5-mini", "name": "NiceMCU ESP32-C5 Mini (headless)",
      "folder": "variants/headless-c5-mini", "flashMB": 4, "psramMB": 0,
-     "layout": "ota", "connection": "no_reset", "experimental": True,
-     "guide": "Headless-C5-Mini", "note": "Screenless LED/buzzer scanner with encoder controls. Experimental build. Enter download mode before connecting."},
+     "layout": "ota", "connection": "no_reset", "status": "Experimental",
+     "guide": "Headless-C5-Mini", "note": "Screenless LED/buzzer scanner with encoder controls. Experimental build; hardware testing pending. Enter download mode before connecting."},
 )
 FACTORY_PARTITIONS = [(0x50AA, 1, 2, 0x9000, 0x6000), (0x50AA, 1, 1, 0x11000, 0x1000),
                       (0x50AA, 0, 0, 0x20000, 0x200000)]
@@ -112,7 +112,7 @@ def load_board(board, app_override=None):
     app = images[-1]["data"]
     version = app[48:80].split(b"\0", 1)[0].decode("ascii")
     source = f"v{version}"
-    if board["experimental"]:
+    if board["folder"] != ".":
         info = json.loads((folder / "build-info.json").read_text())
         if info["board"] != board["id"] or digest((folder / "sdkconfig.board").read_bytes()) != info["sdkconfigSha256"]:
             raise ValueError(f"Build provenance mismatch for {board['id']}")

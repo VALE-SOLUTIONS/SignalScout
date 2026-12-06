@@ -3,8 +3,9 @@
 Both installers offer a **Board model** selector with a separate firmware package
 for each supported C5 variant: **RockBase NM-CYD-C5**, **Waveshare C5 Touch LCD 1.69**,
 **Waveshare C5 LCD 1.47** and **NiceMCU C5 Mini (headless)**. The NM-CYD-C5 retains
-its 1.19.0 release image. The other three are experimental builds with source
-revisions and build configuration recorded under `firmware/variants/`.
+its 1.19.0 release image. The two Waveshare display builds are tested on hardware (user confirmed).
+The headless Mini remains experimental, with hardware testing pending.
+Source revisions and build configuration are recorded under `firmware/variants/`.
 [Compare C5 boards](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Board-Variants).
 
 For an internet-connected install, open the [online installer](https://vale-solutions.github.io/SignalScout/) in desktop Chrome or Edge. Select your exact board model. The page downloads and verifies that board's images before enabling connection. Its **Download offline installer** link saves a self-contained HTML containing all four board packages.

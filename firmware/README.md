@@ -8,7 +8,7 @@ selected board's firmware. Its download link saves a self-contained
 with all four C5 packages.
 
 Choose the exact board model before connecting. The NM-CYD-C5 package below is
-the unchanged 1.19.0 release; the three experimental board packages are in
+the unchanged 1.19.0 release; the other three board packages are in
 [`variants/`](variants), each with its own images, flash arguments, checksums,
 saved SDK configuration and source revision. [C5 board comparison](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Board-Variants).
 
@@ -33,5 +33,6 @@ applications and bootloaders. The headless Mini uses a two-slot OTA partition ma
 and also needs `ota_data_initial.bin` at `0xF000`. Use its `flasher_args.json`,
 or let either universal browser installer write the complete package.
 
-The new variant images compile successfully and have installer checks; they
-have not been freshly flashed to each physical board as part of this update.
+The Waveshare C5 Touch LCD 1.69 and C5 LCD 1.47 builds are **tested** on hardware,
+as confirmed by the user on 5 December 2026. The headless Mini remains
+**experimental**, pending its hardware testing.

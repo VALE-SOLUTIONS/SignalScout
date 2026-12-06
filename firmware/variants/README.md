@@ -1,4 +1,4 @@
-# Board-specific experimental C5 packages
+# Board-specific C5 packages
 
 Use the [online installer](https://vale-solutions.github.io/SignalScout/) and
 select your exact board, or download its universal offline HTML. Both installers
@@ -19,8 +19,9 @@ external WS2812 LEDs require a custom source build.
 Built with ESP-IDF 6.0.2 and the pinned toolchains described in
 [Build SignalScout](../../docs/build.md). All three builds completed, and the
 installer tests verify package selection, layout and write behavior with mock USB.
-These images have not been freshly installed and RF-tested on each physical board
-as part of this update. They remain experimental.
+The Waveshare C5 Touch LCD 1.69 and C5 LCD 1.47 builds are **tested** on hardware
+(user confirmed on 5 December 2026). The headless C5 Mini remains **experimental**;
+hardware testing is pending.
 
 For manual flashing, use each package's own `flasher_args.json`. Do not substitute
 the NM-CYD-C5 app or omit the headless Mini's `ota_data_initial.bin` at `0xF000`.

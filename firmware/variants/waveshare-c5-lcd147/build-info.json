@@ -4,5 +4,5 @@
   "idfVersion": "v6.0.2",
   "version": "1.19.0",
   "sdkconfigSha256": "0e34b9f6c1d21a2ea40d0bb27dea93474401a7a825a9fbc4ffeec1d060515bbb",
-  "validation": "Build completed; browser installer tested separately. These images have not been freshly flashed to hardware."
+  "validation": "Tested on hardware; user confirmed this board build works on 2026-12-05. Build and browser installer checks also passed."
 }

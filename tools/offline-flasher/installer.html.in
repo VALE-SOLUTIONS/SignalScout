@@ -238,7 +238,7 @@
       get("target-board").textContent = board?.name ?? "—";
       get("target-memory").textContent = board ? `ESP32-C5 · ${board.flashMB} MB flash · ${board.psramMB} MB PSRAM` : "—";
       get("release-version").textContent = board?.version ?? "Choose a board";
-      get("build-status").textContent = board ? (board.experimental ? "Experimental" : "Released") : "—";
+      get("build-status").textContent = board?.status ?? "—";
       get("source-ref").textContent = board?.sourceRef.slice(0, 12) ?? "—";
       get("board-note").textContent = board?.note ?? "Match the model printed on your board. Each selection uses its own firmware and flash layout.";
       get("board-guide").href = `https://github.com/VALE-SOLUTIONS/SignalScout/wiki/${board?.guide ?? "Board-Variants"}`;
@@ -416,7 +416,7 @@
     for (const board of config.boards) {
       const option = document.createElement("option");
       option.value = board.id;
-      option.textContent = board.name + (board.experimental ? " · experimental" : "");
+      option.textContent = `${board.name} · ${board.status.toLowerCase()}`;
       get("board").append(option);
     }
     get("board").addEventListener("change", selectBoard);
