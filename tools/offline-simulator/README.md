@@ -21,6 +21,20 @@ For ongoing CYD sounds, choose **Enable Geiger clicks** or turn them on in Alert
 The status below the audio controls shows the selected board's sound settings and
 whether live alerts are muted. The LCD 1.47 profile has no speaker or buzzer.
 
+The board frame changes with the selected device and keeps its native display
+aspect ratio. BOOT and PWR are timed buttons: tap, double press or keep the same
+button held with a mouse, finger, Space or Enter. Touch boards use the firmware's
+0.4 s double-press window and 0.8 s ignore hold; LCD 1.47 uses a 0.7 s hold on
+release for the left action and a 2 s hold for the right action. RST restarts while
+keeping saved preferences. PWR on the watch sleeps/wakes the display; a 3 s hold
+shows a cancelable shutdown countdown. Press PWR again to restart after shutdown.
+
+A persistent guide below the device explains its current screen and button
+actions. Touch feedback shows where a tap or hold landed; swipes do not also tap
+the control beneath them. Swipe up/down to cycle pages, left for Back, and hold
+the display still for 1.5 s to mute/unmute. LCD 1.47 has no touch navigation.
+Board frames are illustrations, not dimensionally exact hardware drawings.
+
 Saved 1.19 preferences migrate to a versioned 1.21 storage key. Settings and logs
 are kept locally when the browser allows it. Build the source HTML using the
 command below to include the bundled firmware voice pack in the downloadable file.

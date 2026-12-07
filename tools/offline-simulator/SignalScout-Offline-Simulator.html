@@ -54,11 +54,36 @@
     .toast { position: absolute; z-index: 5; left: 9%; right: 9%; top: 42%; padding: 12px 6px; background: #111823; border-radius: 10px; text-align: center; color: #ffc060; pointer-events: none; }
     .toast:empty { display: none; }
     .hardware { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .device-body { position: relative; padding: 24px 47px 32px 17px; margin: 0 auto; max-width: 440px; background: #c5a333; border: 2px solid #e4c45a; border-radius: 9px; box-shadow: 0 15px 28px #0006; }
+    .device-body::before, .device-body::after { content: ""; position: absolute; width: 9px; height: 9px; border: 2px solid #6d623e; border-radius: 50%; left: 4px; top: 5px; background: #0a0e14; }
+    .device-body::after { top: auto; bottom: 5px; }
+    .device-brand { display: block; color: #24251e; font: 600 10px/1.2 ui-monospace, monospace; margin-bottom: 9px; letter-spacing: .05em; }
+    .usb-port { position: absolute; bottom: -4px; left: calc(50% - 19px); width: 38px; height: 15px; border: 3px solid #9cabb8; border-radius: 6px; background: #14191f; box-shadow: inset 0 0 0 2px #080a0d; }
+    .device-body .hardware { position: absolute; right: -5px; top: 25%; width: 46px; display: grid; gap: 13px; margin: 0; }
+    .hardware button { min-height: 44px; width: 46px; padding: 0; font: 700 10px ui-monospace, monospace; border-radius: 5px; background: linear-gradient(90deg,#26323b,#59636b); border: 2px solid #17202a; box-shadow: 2px 2px 0 #0009; touch-action: none; user-select: none; -webkit-user-select: none; }
+    .hardware button[data-pressed=true] { background: #66e1c8; color: #06231e; box-shadow: inset 2px 2px 3px #0008; transform: translateX(-2px); }
+    .device-body[data-board=watch] { border-radius: 36px; background: linear-gradient(120deg,#30373d,#080b0e 70%); border-color: #525c65; padding-top: 26px; padding-bottom: 30px; }
+    .device-body[data-board=watch] .device-brand { color: #a7b6c8; }
+    .device-body[data-board=watch] .frame { border-radius: 26px; border-width: 9px; }
+    .device-body[data-board=watch] .screen { border-radius: 17px; }
+    .device-body[data-board=watch]::before, .device-body[data-board=watch]::after { display: none; }
+    .device-body[data-board=lcd147] { max-width: 305px; background: #153659; border-color: #30648c; }
+    .device-body[data-board=lcd147] .device-brand { color: #d9e6f2; }
+    .device-body[data-orientation=Landscape] { max-width: none; }
+    .control-guide { position: sticky; bottom: 8px; z-index: 6; margin-top: 16px; padding: 12px 14px; background: #0e1c29f5; border: 1px solid #437363; border-radius: 10px; box-shadow: 0 5px 16px #0005; font-size: 13px; }
+    .control-guide h2 { margin: 0 0 6px; font-size: 15px; color: var(--mint); }
+    .control-guide p + p { margin-top: 5px; }
+    #button-feedback { color: #ffc060; min-height: 1.5em; }
+    .screen { touch-action: none; user-select: none; -webkit-user-select: none; }
+    .touch-mark { position: absolute; z-index: 4; width: 30px; height: 30px; margin: -15px; border: 2px solid #66e1c8; background: #66e1c840; border-radius: 50%; pointer-events: none; }
+    .screen .touch-active { box-shadow: inset 0 0 0 2px #66e1c8; background-color: #66e1c840; }
+    .power-countdown { position: absolute; z-index: 5; inset: 22% 5%; display: grid; align-content: center; gap: 12px; padding: 15px; background: #101923; border: 2px solid #ff9c40; border-radius: 10px; text-align: center; color: #ffc060; }
+    .power-countdown progress { width: 100%; accent-color: #ff9c40; }
     .bench select { width: 100%; padding: 7px; }
     .bench > label { display: block; margin-top: 12px; }
     #callout { margin-top: 10px; min-height: 1.5em; }
     .screen .screen-off { display: grid; place-items: center; height: 100%; color: #91a1b6; }
-    [data-orientation=Landscape] .screen { aspect-ratio: 4 / 3; font-size: clamp(12px, 3.4cqw, 16px); }
+    [data-orientation=Landscape] .screen { aspect-ratio: 4 / 3; font-size: clamp(7px, 3.4cqw, 16px); }
     [data-wallpaper=true] { background: radial-gradient(ellipse at 15% 100%, #235366, transparent 62%), linear-gradient(132deg, #101925 35%, #213b4b 100%); }
     .screen button, .screen select, .screen input { font-size: inherit; line-height: 1.16; min-height: 0; border-radius: 6px; }
     .screen button { background: #172531; border-color: transparent; }
@@ -133,13 +158,20 @@
   </header>
   <div class="layout">
     <section class="panel device-panel" aria-label="Simulated CYD">
+      <div class="device-body" id="device-body" data-board="cyd">
+      <span class="device-brand" id="device-brand">ROCKBASE · NM-CYD-C5</span>
       <div class="frame" id="frame">
         <span class="led" id="led" aria-hidden="true"></span>
         <div class="screen" id="screen"></div>
         <div class="toast" id="toast" role="status" aria-live="polite"></div>
+        <span class="touch-mark" id="touch-mark" hidden></span>
+        <div class="power-countdown" id="power-countdown" hidden><strong>Powering off</strong><span id="power-count"></span><progress id="power-progress" max="3000" value="0"></progress></div>
+      </div>
+      <div class="hardware" aria-label="Simulated hardware buttons"><button id="reset-press" aria-label="RST: restart device">RST</button><button id="boot-press" aria-label="BOOT: tap, double press or hold" aria-describedby="guide-buttons">BOOT</button><button id="power-press" aria-label="PWR: screen on or off; hold 3 seconds to power off" aria-describedby="guide-power" hidden>PWR</button></div>
+      <span class="usb-port" aria-hidden="true"></span>
       </div>
       <p class="device-note"><span id="board-note"></span> · <span id="orientation-note"></span></p>
-      <div class="hardware" aria-label="Simulated hardware buttons"><button id="boot-press">BOOT press</button><button id="boot-double">BOOT double press</button><button id="boot-hold">BOOT hold</button><button id="boot-long" hidden>BOOT hold 2 s</button><button id="power-press" hidden>PWR press</button><button id="power-hold" hidden>PWR hold</button></div>
+      <aside class="control-guide" aria-labelledby="guide-title"><h2 id="guide-title">How to control this board</h2><p id="guide-screen"></p><p id="guide-buttons"></p><p id="guide-power"></p><p class="hint">Hold the on-screen hardware button with your mouse or finger. Keyboard: focus a button, then press or hold Space / Enter.</p><p id="button-feedback" role="status" aria-live="polite">Ready</p></aside>
     </section>
     <aside class="panel bench" aria-labelledby="sources-title">
       <h2 id="sources-title">Bench signals</h2>
@@ -499,16 +531,20 @@
     $("frame").dataset.board = settings.board;
     $("board").value = settings.board;
     $("board-note").textContent = profile().name;
-    $("board-help").textContent = profile().touch ? "Tap to open; swipe left for Back; hold the screen 1.5 s to mute. BOOT: mute, double press dismiss, hold ignore." : "No touch: BOOT press changes page; BOOT hold runs the left action; hold 2 s runs the right action (rotate on the menu).";
-    $("boot-double").hidden=!profile().touch;$("boot-long").hidden=profile().touch;
+    $("board-help").textContent = "Use the physical buttons around the display. The guide below it follows your current screen.";
+    $("device-body").dataset.board=settings.board;
+    $("device-body").dataset.orientation=state.fullscreen?"Landscape":settings.orientation;
+    $("device-brand").textContent={cyd:"ROCKBASE · NM-CYD-C5",watch:"WAVESHARE · C5 TOUCH LCD 1.69",lcd147:"WAVESHARE · C5 LCD 1.47"}[settings.board];
+    document.querySelector(".device-panel").setAttribute("aria-label","Simulated "+profile().name);
+    updateGuide();
     $("orientation-note").textContent = (state.fullscreen ? "Landscape" : settings.orientation)+(settings.flipped?" · flipped":"");
-    $("power-press").hidden = $("power-hold").hidden = $("battery-controls").hidden = settings.board!=="watch";
+    $("power-press").hidden = $("battery-controls").hidden = settings.board!=="watch";
     screen.dataset.flipped = settings.flipped;
     screen.style.setProperty("--opacity",settings.opacity/100);
     screen.dataset.page = page;
     screen.dataset.wallpaper = profile().sd && (settings.wallpaper === "All" || (settings.wallpaper === "Main" && page === "menu"));
     if (state.off || state.dark) {
-      screen.innerHTML='<button class="screen-off" data-action="wake">'+(state.off?"Powered off — Restart to turn on":"Screen off — tap or press PWR to wake")+'</button>';
+      screen.innerHTML='<div class="screen-off">'+(state.off?"Powered off — press PWR to start":"Screen off — press PWR to wake")+'</div>';
     } else if(state.fullGraph) {
       screen.innerHTML=graph(state.fullGraph,true,"exit-graph");
     } else if (page === "scan" && state.fullscreen && state.lock) {
@@ -806,32 +842,120 @@
     if (state.page === "menu") updateMenuReadings();
     else if (state.page === "scan" && state.lock && !state.editor) render();
   });
-  $("restart").addEventListener("click", () => {stopAudio();Object.assign(state,{dark:false,off:false,ignored:[],snoozeUntil:0,said:{},lastAlert:null});$("toast").textContent="";open(profile().touch?settings.startup:"menu");});
-  $("board").addEventListener("change",event=>{stopAudio();settings.board=event.target.value;state.said={};persist();state.alertPage=0;state.dark=state.off=false;open("menu");});
+  function restartDevice() {cancelHardware();stopAudio();Object.assign(state,{dark:false,off:false,ignored:[],snoozeUntil:0,said:{},lastAlert:null,fullscreen:false,fullGraph:"",editor:"",logItem:null});$("toast").textContent="";open(profile().touch?settings.startup:"menu");$("button-feedback").textContent="Device restarted · saved settings kept";}
+  $("restart").addEventListener("click",restartDevice);
+  $("reset-press").addEventListener("click",restartDevice);
+  $("board").addEventListener("change",event=>{cancelHardware();stopAudio();settings.board=event.target.value;state.said={};persist();state.alertPage=0;state.dark=state.off=false;state.fullscreen=false;state.fullGraph="";open("menu");});
   $("audio-enable").addEventListener("click",async()=>{if(state.audio){state.audio=false;stopAudio();audioControls();}else await previewAudio();});
   $("audio-test").addEventListener("click",previewAudio);
   $("audio-clicks").addEventListener("click",async()=>{settings.alerts.clicks="On";persist();state.said={};await previewAudio();if(state.page==="alerts")render();});
-  $("boot-press").addEventListener("click",()=>{if(profile().touch)mute();else{const pages=["menu","scan","control","rid","spectrum","log"];open(pages[(pages.indexOf(state.page)+1)%pages.length]);}});
-  $("boot-double").addEventListener("click",dismiss);
-  $("boot-hold").addEventListener("click",()=>{if(profile().touch)ignore();else if(state.page==="menu")open("scan","analog");else if(state.page==="scan"){startScan();render();}else if(state.page==="spectrum"){state.graph24=!state.graph24;render();}else open("menu");});
-  $("boot-long").addEventListener("click",()=>{if(state.page==="menu"){settings.orientation=settings.orientation==="Portrait"?"Landscape":"Portrait";persist();render();}else if(state.page==="scan"){startScan(state.lock);render();}else if(state.page==="spectrum"){state.hold=!state.hold;render();}});
-  $("power-press").addEventListener("click",()=>{state.dark=!state.dark;render();});
-  $("power-hold").addEventListener("click",()=>{stopAudio();say(["POWER_OFF"]);state.off=true;state.dark=false;render();});
+  const cyclePages=["menu","scan","control","rid","spectrum","log"];
+  function cyclePage(forward=true) {
+    if(state.fullscreen||state.fullGraph){state.fullscreen=false;state.fullGraph="";render();return;}
+    const i=cyclePages.indexOf(state.page);
+    open(cyclePages[i<0?0:(i+(forward?1:cyclePages.length-1))%cyclePages.length]);
+  }
+  function updateGuide() {
+    const touch=profile().touch;
+    $("guide-title").textContent=profile().name+" · controls";
+    $("guide-screen").textContent=state.off?"Powered off. Press PWR to start again, or press RST to restart.":state.dark?"Display asleep; scanning and alerts continue. Press PWR to wake.":!touch?"This display has no touch. Use BOOT to navigate; tapping the display does nothing.":state.fullscreen||state.fullGraph?"Full-screen view: tap the video/plot or swipe left to leave full screen.":state.page==="scan"?"Tap the video for full-screen landscape. Use the buttons below the video to scan or tune. Swipe left for Back.":state.page==="menu"?"Tap a signal card to open it, or swipe left to open the detected signal. Tap Settings for Display and Alerts. Swipe up/down to change pages.":state.page==="log"?"Tap an entry for details. Drag up/down to scroll the log. Swipe left for Back.":"Tap a control to change it. Swipe left for Back; swipe up/down to change pages. Hold the display still for 1.5 s to mute/unmute without tapping a control.";
+    const actions=state.page==="menu"?["open Analog Video","rotate the display"]:state.page==="spectrum"?[state.hold?"resume the plot":"hold the plot","change 2.4 / 5.8 GHz band"]:state.page==="scan"?[state.mode==="auto"?"switch to Manual":"switch to Autoscan",state.mode==="manual"?"step to the next channel":state.lock?"continue scanning":"rescan"]:state.page==="log"?["save CSV","clear the log"]:["no action on this page","no action on this page"];
+    $("guide-buttons").textContent=touch?"BOOT: tap = mute/unmute; double press within 0.4 s = dismiss for 5 min / reacknowledge; hold 0.8 s = ignore the last alert. A single tap waits for the double-press window.":`BOOT: tap = next page; hold 0.7–2 s then release = ${actions[0]}; hold 2 s = ${actions[1]}.`;
+    $("guide-power").textContent=settings.board==="watch"?"PWR: tap = display off/on; hold 3 s = power off (release early to cancel); press while powered off = restart. RST restarts and keeps saved settings.":"RST restarts the device and keeps saved settings. BOOT and RST are the physical controls; no power key on this board.";
+  }
+  let pendingBoot=0;
+  const hardwarePresses=new Map();
+  function cancelHardware() {
+    clearTimeout(pendingBoot);pendingBoot=0;
+    for(const [id,press] of hardwarePresses){clearInterval(press.timer);$(id).dataset.pressed="false";}
+    hardwarePresses.clear();$("power-countdown").hidden=true;$("button-feedback").textContent="Ready";
+  }
+  function bootAction(right) {
+    if(state.page==="menu") {if(right){settings.orientation=settings.orientation==="Portrait"?"Landscape":"Portrait";persist();render();}else open("scan","analog");}
+    else if(state.page==="spectrum"){if(right){state.graph24=!state.graph24;state.hold=false;}else state.hold=!state.hold;render();}
+    else if(state.page==="scan") {
+      if(!right){if(state.mode==="auto"){state.mode="manual";tune(state.tune);}else startScan();}
+      else if(state.mode==="manual"){const i=presets.findIndex(p=>p.mhz===state.tune.mhz);tune(presets[(i+1)%presets.length]);}
+      else startScan(state.lock);
+      render();
+    } else if(state.page==="log"&&!state.logItem){if(right){if(window.confirm("Clear the simulated signal log?")){log.length=0;persist();}}else saveLog();render();}
+  }
+  function beginHardware(id) {
+    if(hardwarePresses.has(id)||state.off&&id!=="power-press")return;
+    if(id==="power-press"&&state.off){restartDevice();return;}
+    const press={at:performance.now(),fired:false,timer:0};hardwarePresses.set(id,press);$(id).dataset.pressed="true";
+    if(id==="boot-press")$("button-feedback").textContent="BOOT held…";
+    press.timer=setInterval(()=>{
+      const elapsed=performance.now()-press.at;
+      if(press.fired)return;
+      if(id==="power-press"){
+        if(elapsed>=600){if(state.dark){state.dark=false;render();}$("power-countdown").hidden=false;$("power-count").textContent=`Release to cancel · ${Math.max(0,3-Math.floor(elapsed/1000))}`;$("power-progress").value=elapsed;$("button-feedback").textContent=`Powering off in ${Math.max(0,3-Math.floor(elapsed/1000))}… release to cancel`;}
+        if(elapsed>=3000){press.fired=true;stopAudio();say(["POWER_OFF"]);state.off=true;state.dark=false;$("power-countdown").hidden=true;render();$("button-feedback").textContent="Powered off · press PWR to start again";}
+      }else if(profile().touch&&elapsed>=800){press.fired=true;clearTimeout(pendingBoot);pendingBoot=0;ignore();$("button-feedback").textContent="BOOT hold · ignore last alert";}
+      else if(!profile().touch&&elapsed>=2000){press.fired=true;bootAction(true);$("button-feedback").textContent="BOOT 2 s hold · right action";}
+      else if(!profile().touch&&elapsed>=700)$("button-feedback").textContent="Release for left action; keep holding to 2 s for right action";
+    },25);
+  }
+  function endHardware(id,cancel=false) {
+    const press=hardwarePresses.get(id);if(!press)return;
+    clearInterval(press.timer);hardwarePresses.delete(id);$(id).dataset.pressed="false";
+    if(id==="power-press")$("power-countdown").hidden=true;
+    const elapsed=performance.now()-press.at;
+    if(cancel){$("button-feedback").textContent="Button press canceled";return;}
+    if(press.fired)return;
+    if(elapsed<30)return;
+    if(id==="power-press"){
+      if(elapsed<600){state.dark=!state.dark;render();$("button-feedback").textContent=state.dark?"Display off · scanning and alerts continue":"Display awake";}
+      else $("button-feedback").textContent="Power off canceled · device still running";
+    }else if(!profile().touch){if(elapsed>=700)bootAction(false);else cyclePage();}
+    else if(pendingBoot){clearTimeout(pendingBoot);pendingBoot=0;dismiss();$("button-feedback").textContent="BOOT double press · dismiss / reacknowledge";}
+    else{pendingBoot=setTimeout(function finishTap(){if(hardwarePresses.has("boot-press")){pendingBoot=setTimeout(finishTap,25);return;}pendingBoot=0;mute();$("button-feedback").textContent="BOOT tap · "+(settings.muted?"alerts muted":"alerts on");},400);}
+  }
+  for(const id of ["boot-press","power-press"]){
+    const key=$(id);
+    key.addEventListener("pointerdown",e=>{if(e.button!==0)return;e.preventDefault();key.focus();key.setPointerCapture(e.pointerId);beginHardware(id);});
+    key.addEventListener("pointerup",()=>endHardware(id));
+    key.addEventListener("pointercancel",()=>endHardware(id,true));
+    key.addEventListener("lostpointercapture",()=>endHardware(id,true));
+    key.addEventListener("keydown",e=>{if([" ","Enter"].includes(e.key)){e.preventDefault();if(!e.repeat)beginHardware(id);}});
+    key.addEventListener("keyup",e=>{if([" ","Enter"].includes(e.key)){e.preventDefault();endHardware(id);}});
+    key.addEventListener("blur",()=>endHardware(id,true));
+    key.addEventListener("contextmenu",e=>e.preventDefault());
+    key.addEventListener("click",e=>{if(e.detail===0&&!hardwarePresses.has(id)){beginHardware(id);setTimeout(()=>endHardware(id),35);}});
+  }
+  window.addEventListener("blur",()=>{cancelHardware();clearTouch();});
+  document.addEventListener("visibilitychange",()=>{if(document.hidden){cancelHardware();clearTouch();}});
   function batteryChanged(){state.battery=$("battery").valueAsNumber;state.charging=$("charging").checked;$("battery-value").textContent=state.battery+"%";render();}
   $("battery").addEventListener("input",batteryChanged);$("charging").addEventListener("change",batteryChanged);
   let touchStart=null,holdTimer;
+  function clearTouch(){clearTimeout(holdTimer);touchStart=null;$("touch-mark").hidden=true;screen.querySelectorAll(".touch-active").forEach(el=>el.classList.remove("touch-active"));}
   screen.addEventListener("pointerdown",event=>{
-    if(!profile().touch)return;
+    if(!profile().touch||state.off||state.dark)return;
+    state.swallowedClick=false;
     touchStart={x:event.clientX,y:event.clientY};
+    const bounds=$("frame").getBoundingClientRect();$("touch-mark").style.left=(event.clientX-bounds.left)+"px";$("touch-mark").style.top=(event.clientY-bounds.top)+"px";$("touch-mark").hidden=false;
+    event.target.closest("button")?.classList.add("touch-active");
     holdTimer=setTimeout(()=>{state.swallowedClick=true;mute();},1500);
   });
   screen.addEventListener("pointermove",event=>{if(touchStart&&Math.hypot(event.clientX-touchStart.x,event.clientY-touchStart.y)>20)clearTimeout(holdTimer);});
   screen.addEventListener("pointerup",event=>{
     clearTimeout(holdTimer);if(!touchStart)return;
-    if(event.clientX-touchStart.x< -50){state.swallowedClick=true;if(state.fullscreen||state.fullGraph){state.fullscreen=false;state.fullGraph="";render();}else open(["alerts","display","signal","calibration"].includes(state.page)?"settings":"menu");}
-    touchStart=null;
+    const dx=event.clientX-touchStart.x,dy=event.clientY-touchStart.y;
+    if(!state.swallowedClick&&Math.max(Math.abs(dx),Math.abs(dy))>=50){
+      if(Math.abs(dy)>Math.abs(dx)){
+        if(state.page==="log")screen.querySelector(".content")?.scrollBy(0,-dy);
+        else if(!state.editor)cyclePage(dy<0);
+      }else if(dx<0){
+        if(state.fullscreen||state.fullGraph){state.fullscreen=false;state.fullGraph="";render();}
+        else if(state.page==="menu"){const kind=phases.find(kind=>activeId(kind));if(kind)open(kind==="analog"||kind==="digital"?"scan":kind,kind);}
+        else screen.querySelector('[data-action="back"]')?.click();
+      }
+      state.swallowedClick=true;
+    }
+    clearTouch();
   });
-  screen.addEventListener("pointercancel",()=>{clearTimeout(holdTimer);touchStart=null;});
+  screen.addEventListener("pointercancel",()=>{state.swallowedClick=true;clearTouch();});
+  window.addEventListener("pointerup",()=>{if(touchStart){state.swallowedClick=true;clearTouch();}});
   function updateAlerts(now) {
     if(state.toastUntil&&now>=state.toastUntil){$("toast").textContent="";state.toastUntil=0;}
     if(state.off)return;
