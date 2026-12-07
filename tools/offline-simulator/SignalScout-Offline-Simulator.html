@@ -748,7 +748,7 @@
       case "edit-channel": state.editor = "preset"; break;
       case "switch-editor": state.editor = state.editor === "preset" ? "frequency" : "preset"; break;
       case "auto-rescan": settings.rescan = !settings.rescan; persist(); break;
-      case "orientation": settings.orientation = settings.orientation === "Portrait" ? "Landscape" : "Portrait"; persist(); break;
+      case "orientation": nextOrientation(); break;
       case "flip": settings.flipped=!settings.flipped;persist();break;
       case "opacity": {const values=[100,85,70,55,40];settings.opacity=values[(values.indexOf(settings.opacity)+1)%values.length];persist();break;}
       case "next-image": state.wallpaper=(state.wallpaper+1)%3;screen.style.backgroundColor=["#173846","#37264d","#19402b"][state.wallpaper];toast("Demo wallpaper "+(state.wallpaper+1));break;
@@ -850,6 +850,7 @@
   $("audio-test").addEventListener("click",previewAudio);
   $("audio-clicks").addEventListener("click",async()=>{settings.alerts.clicks="On";persist();state.said={};await previewAudio();if(state.page==="alerts")render();});
   const cyclePages=["menu","scan","control","rid","spectrum","log"];
+  function nextOrientation(){const next=((settings.orientation==="Landscape"?1:0)+(settings.flipped?2:0)+1)%4;settings.orientation=next&1?"Landscape":"Portrait";settings.flipped=!!(next&2);persist();}
   function cyclePage(forward=true) {
     if(state.fullscreen||state.fullGraph){state.fullscreen=false;state.fullGraph="";render();return;}
     const i=cyclePages.indexOf(state.page);
@@ -871,7 +872,7 @@
     hardwarePresses.clear();$("power-countdown").hidden=true;$("button-feedback").textContent="Ready";
   }
   function bootAction(right) {
-    if(state.page==="menu") {if(right){settings.orientation=settings.orientation==="Portrait"?"Landscape":"Portrait";persist();render();}else open("scan","analog");}
+    if(state.page==="menu") {if(right){nextOrientation();render();}else open("scan","analog");}
     else if(state.page==="spectrum"){if(right){state.graph24=!state.graph24;state.hold=false;}else state.hold=!state.hold;render();}
     else if(state.page==="scan") {
       if(!right){if(state.mode==="auto"){state.mode="manual";tune(state.tune);}else startScan();}
