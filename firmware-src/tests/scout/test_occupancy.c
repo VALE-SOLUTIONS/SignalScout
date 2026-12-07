@@ -1,0 +1,91 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "../../main/common/occupancy.h"
+
+typedef struct { uint16_t mhz[128]; unsigned count; bool busy; int64_t expires; } listener_t;
+static bool capture(uint16_t mhz, int64_t expires, void *context) {
+    listener_t *listener = context;
+    if (listener->busy) return false;
+    assert(listener->count < 128);
+    listener->mhz[listener->count++] = mhz;
+    listener->expires = expires;
+    return true;
+}
+int main(void) {
+    const uint8_t settings[] = {0xaa,0x55,0x03,0x00};
+    const uint8_t frequency5865[] = {0xaa,0x55,0x09,0x02,0x16,0xe9};
+    const uint8_t r5[] = {0xaa,0x55,0x09,0x02,0x16,0xae,0x15};
+    uint8_t frame[7];
+    assert(scout_smartaudio_crc((const uint8_t *)"123456789",9) == 0xbc);
+    assert(scout_smartaudio_crc(settings,sizeof(settings)) == 0x9f); /* TBS revision 09 */
+    assert(scout_smartaudio_crc(frequency5865,sizeof(frequency5865)) == 0xdc);
+    assert(scout_smartaudio_frame(5806,frame) && !memcmp(frame,r5,sizeof(r5)));
+    assert(!scout_smartaudio_frame(0,frame) && !scout_smartaudio_frame(2446,frame));
+    assert(!scout_smartaudio_frame(0x8000 | 5806,frame)); /* no pit-mode flag bits */
+
+    scout_occupancy_t table = {0};
+    listener_t listener = {0};
+    assert(!scout_occupancy_poll(&table,0,capture,&listener));
+    scout_occupancy_observe(&table,2446,SCOUT_OCCUPANCY_ANALOG,0,0);
+    scout_occupancy_observe(&table,5806,99,0,0);
+    assert(!scout_occupancy_poll(&table,0,capture,&listener));
+    scout_occupancy_observe(&table,5806,SCOUT_OCCUPANCY_ANALOG,0,0);
+    scout_occupancy_observe(&table,5805,SCOUT_OCCUPANCY_ANALOG,0,0); /* adjacent response */
+    scout_occupancy_observe(&table,5843,SCOUT_OCCUPANCY_ANALOG,0,0);
+    scout_occupancy_observe(&table,5760,SCOUT_OCCUPANCY_DIGITAL,10,0);
+    scout_occupancy_observe(&table,5761,SCOUT_OCCUPANCY_DIGITAL,10,100); /* same sweep */
+    assert(scout_occupancy_poll(&table,0,capture,&listener));
+    assert(listener.count == 1 && listener.mhz[0] == 5806);
+    assert(!scout_occupancy_poll(&table,SCOUT_OCCUPANCY_GAP_US-1,capture,&listener));
+    listener.busy = true;
+    assert(!scout_occupancy_poll(&table,SCOUT_OCCUPANCY_GAP_US,capture,&listener));
+    listener.busy = false;
+    assert(scout_occupancy_poll(&table,SCOUT_OCCUPANCY_GAP_US,capture,&listener));
+    assert(listener.count == 2 && listener.mhz[1] == 5843);
+    assert(!scout_occupancy_poll(&table,2*SCOUT_OCCUPANCY_GAP_US,capture,&listener));
+    scout_occupancy_observe(&table,5760,SCOUT_OCCUPANCY_DIGITAL,11,200000);
+    assert(scout_occupancy_poll(&table,200000,capture,&listener));
+    assert(listener.mhz[2] == 5760 && listener.expires == 200000+SCOUT_OCCUPANCY_TTL_US);
+    assert(!scout_occupancy_poll(&table,1900000,capture,&listener));
+    assert(scout_occupancy_poll(&table,SCOUT_OCCUPANCY_REFRESH_US,capture,&listener));
+    assert(listener.mhz[3] == 5806);
+    assert(!scout_occupancy_poll(&table,SCOUT_OCCUPANCY_TTL_US+200000,capture,&listener));
+
+    memset(&table,0,sizeof(table));
+    listener = (listener_t){0};
+    scout_occupancy_observe(&table,5806,SCOUT_OCCUPANCY_ANALOG,0,0);
+    scout_occupancy_observe(&table,5806,SCOUT_OCCUPANCY_DIGITAL,0,0);
+    scout_occupancy_observe(&table,5806,SCOUT_OCCUPANCY_DIGITAL,1,1);
+    assert(scout_occupancy_poll(&table,1,capture,&listener));
+    assert(!scout_occupancy_poll(&table,SCOUT_OCCUPANCY_GAP_US+1,capture,&listener));
+    assert(listener.count == 1); /* exact-frequency dedup across detector types */
+
+    memset(&table,0,sizeof(table));
+    listener = (listener_t){0};
+    scout_occupancy_observe(&table,5800,SCOUT_OCCUPANCY_DIGITAL,1,0);
+    scout_occupancy_observe(&table,5800,SCOUT_OCCUPANCY_DIGITAL,3,1);
+    assert(!scout_occupancy_poll(&table,1,capture,&listener));
+    scout_occupancy_observe(&table,5800,SCOUT_OCCUPANCY_DIGITAL,4,2);
+    assert(scout_occupancy_poll(&table,2,capture,&listener));
+    scout_occupancy_observe(&table,5800,SCOUT_OCCUPANCY_DIGITAL,5,SCOUT_OCCUPANCY_TTL_US+2);
+    assert(!scout_occupancy_poll(&table,SCOUT_OCCUPANCY_TTL_US+2,capture,&listener));
+    /* An expired frequency needs two fresh confirmations, even after slot reuse. */
+
+    memset(&table,0,sizeof(table));
+    listener = (listener_t){0};
+    for (unsigned i = 0; i < SCOUT_OCCUPANCY_CAPACITY; ++i)
+        scout_occupancy_observe(&table,(uint16_t)(5370+17*i),SCOUT_OCCUPANCY_ANALOG,0,0);
+    scout_occupancy_observe(&table,5940,SCOUT_OCCUPANCY_ANALOG,0,0); /* full: retain existing set */
+    for (unsigned i = 0; i < SCOUT_OCCUPANCY_CAPACITY; ++i) {
+        assert(scout_occupancy_poll(&table,i*SCOUT_OCCUPANCY_GAP_US,capture,&listener));
+        assert(listener.mhz[i] == 5370+17*i);
+    }
+    assert(listener.count == SCOUT_OCCUPANCY_CAPACITY);
+    scout_occupancy_observe(&table,5940,SCOUT_OCCUPANCY_ANALOG,0,SCOUT_OCCUPANCY_TTL_US);
+    assert(scout_occupancy_poll(&table,SCOUT_OCCUPANCY_TTL_US,capture,&listener));
+    assert(listener.mhz[listener.count-1] == 5940);
+    puts("PASS: SmartAudio spec vectors, R5 framing, digital confirmation, freshness, alias dedup, pacing, backpressure and bounded occupancy");
+    return 0;
+}

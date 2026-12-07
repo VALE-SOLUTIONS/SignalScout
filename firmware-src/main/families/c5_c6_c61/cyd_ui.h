@@ -17,6 +17,7 @@
 #include "scout_indicator.h"
 #include "scout_remote_id.h"
 #include "scout_signal_cal.h"
+#include "smartaudio.h"
 #include "composite/bench.h"
 
 typedef struct { const char *name; unsigned mhz; } scout_channel_t;
@@ -117,6 +118,7 @@ static struct {
 /* The menu was just opened: its first draw must clear the whole screen. Later sweep
  * updates rewrite each row once instead, so panels without a frame buffer don't flash. */
 static bool scout_menu_stale = true;
+static uint32_t scout_occupancy_digital_pass;
 /* Indicator: Settings LED / Sound (NVS "cyd" led, sound), and the analog rate the scan page measures. */
 #ifndef CONFIG_CYD_C5_SOUND_DEFAULT
 #define CONFIG_CYD_C5_SOUND_DEFAULT 0   /* Kconfig leaves a disabled bool undefined */
@@ -1325,6 +1327,8 @@ static void scout_rf_probe(unsigned centre) {
     if (scout.all.analog_at && esp_timer_get_time() - scout.all.analog_at < SCOUT_ALL_ANALOG_AGE_US &&
         abs((int)scout_channels[scout.all.analog_channel].mhz - (int)mhz) <= 25) return;
     if (kind == SCOUT_RF_UNKNOWN && scout_cal_analog_sync(mhz)) return;
+    if (!cal_digital)
+        scout_smartaudio_digital(mhz,shape.contrast,scout_occupancy_digital_pass,esp_timer_get_time());
     scout_rf_hit_t *best = scout.page == SCOUT_MENU ? &scout.all.digital.best : &scout.digital.best;
     const bool named = kind > SCOUT_RF_UNKNOWN, best_named = best->kind > SCOUT_RF_UNKNOWN;
     if ((named && !best_named) || (named == best_named && shape.contrast > best->contrast))
@@ -1364,6 +1368,7 @@ static void scout_spectrum_step(int64_t now) {
     frequency_mhz=saved_freq; rx_channel_mode=saved_mode;
     rx_analog_filter=saved_filter; rx_ready=false; prepare_rx();
     if (++scout.spectrum_step>=chunks) {
+        if (!band24) scout_occupancy_digital_pass++;
         memcpy(scout.spectrum_plot,scout.spectrum_work,sizeof(scout.spectrum_plot));
         int32_t floor=INT32_MAX;
         for(unsigned x=0;x<SCOUT_SPEC_W;x++)
@@ -2297,6 +2302,7 @@ static void cyd_ui_init(void) {
 static void cyd_ui_host_command(const char *line) {
     (void)line;
     if (!scout.up || scout.host) return;
+    scout_smartaudio_active(false);   /* wait for the current frame before diagnostics reuse a pad */
     if (scout.page == SCOUT_REMOTE_ID || scout.page == SCOUT_MENU || scout.page == SCOUT_SIGNAL_CAL) scout_rid_stop();
     if (scout.page == SCOUT_SIGNAL_CAL &&
         (scout.cal.stage == SCOUT_CAL_CHECK || scout.cal.stage == SCOUT_CAL_BASELINE))
@@ -2580,7 +2586,12 @@ static void scout_detect_channel(void) {
                           (evidence.h_pairs >= 4 || evidence.v_pairs >= 2);
         scout.lq_history = (uint16_t)((scout.lq_history << 1) | good);
         if (scout.lq_samples < 16) scout.lq_samples++;
-        if (good) scout_log_analog(esp_timer_get_time());
+        if (good) {
+            const int64_t observed_at = esp_timer_get_time();
+            scout_log_analog(observed_at);
+            if (scout.lq_samples >= 6)
+                scout_smartaudio_analog(scout_current_channel().mhz,scout_lq(),observed_at);
+        }
     }
     if (captured) {
         if (fpv_observe(&scout.scan, evidence, esp_timer_get_time())) scout_confirmed();
@@ -2748,6 +2759,17 @@ static void scout_finish_comparison(int64_t now) {
     scout.last_compared = scout.candidate_count;
     scout.compare_us = now - scout.compare_start;
     scout.lock_us = best >= 0 ? now - scout.sweep_start : 0;
+    if (best >= 0) {
+        /* Export the chosen exact channel first, then other independently validated
+         * contenders. Adjacent responses to one carrier collapse in the live table. */
+        const scout_candidate_t *winner = &scout.candidates[best];
+        scout_smartaudio_analog(scout_channels[winner->channel].mhz,scout_check_coverage(winner),now);
+        for (unsigned i = 0; i < scout.candidate_count; ++i) {
+            const scout_candidate_t *candidate = &scout.candidates[i];
+            if ((int)i != best && candidate->sync.mode == FPV_HIT && candidate->observations >= 3)
+                scout_smartaudio_analog(scout_channels[candidate->channel].mhz,scout_check_coverage(candidate),now);
+        }
+    }
     if (best < 0) {
         scout_start_auto(false);
     } else {
@@ -3161,8 +3183,11 @@ static void scout_indicator_update(int64_t now) {
 static void scout_page_step(int64_t now);
 static void cyd_ui_step(void) {
     if (!scout.up) return;
-    if (scout_power_step(esp_timer_get_time())) { vTaskDelay(pdMS_TO_TICKS(40)); return; }   /* powered down */
+    if (scout_power_step(esp_timer_get_time())) { scout_smartaudio_active(false); vTaskDelay(pdMS_TO_TICKS(40)); return; }   /* powered down */
     scout_page_step(esp_timer_get_time());
+    const bool output = scout.page != SCOUT_SIGNAL_CAL && scout.page != SCOUT_BENCH;
+    scout_smartaudio_active(output);
+    if (output) scout_smartaudio_poll(esp_timer_get_time());
     scout_alerts_step(esp_timer_get_time());   /* after the page drew: the edge flash goes on top */
 }
 static void scout_page_step(int64_t now) {

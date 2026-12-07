@@ -8,6 +8,50 @@ config SCOUT_HEADLESS_WS2812
     depends on SCOUT_HEADLESS
     default n
 
+menu "SignalScout occupied-video output"
+    config SCOUT_SMARTAUDIO
+        bool "Export live video occupancy using SmartAudio SET_FREQUENCY frames"
+        depends on ESPSOUP_CYD_UI && !SCOUT_HEADLESS
+        default n
+        help
+            Optional 4800 baud 8N2, transmit-only UART1 output for a custom
+            occupancy listener. These are real frequency-setting commands:
+            a normal SmartAudio VTX may retune if connected. No RF transmission
+            is enabled. Output pauses during host capture, calibration and shutdown.
+
+    config SCOUT_SMARTAUDIO_TX_GPIO
+        int "Occupancy TX GPIO"
+        depends on SCOUT_SMARTAUDIO
+        range 0 28
+        default 8 if CYD_C5_BOARD_ROCKBASE
+        default 4 if CYD_C5_BOARD_WAVESHARE_TOUCH169
+        default 9 if CYD_C5_BOARD_WAVESHARE_LCD147
+        default 8
+        help
+            Defaults are unused by normal scanning, display and audio. USB
+            PARLIO diagnostics share these pads; output is suspended while the
+            host owns the receiver. Active peripheral pin conflicts fail the build.
+
+    config SCOUT_SMARTAUDIO_ANALOG_CONFIDENCE
+        int "Minimum analog H-sync coverage (percent)"
+        depends on SCOUT_SMARTAUDIO
+        range 1 100
+        default 70
+        help
+            Analog must first pass the existing horizontal/vertical sync checks.
+            Comparison candidates and locked-channel samples must also reach
+            this coverage. This is a detector quality score, not a probability.
+
+    config SCOUT_SMARTAUDIO_DIGITAL_CONTRAST_DB
+        int "Minimum digital contrast above the local floor (dB)"
+        depends on SCOUT_SMARTAUDIO
+        range 1 60
+        default 12
+        help
+            Digital candidates must pass the existing shifted-LO confirmation
+            and analog rejection, then recur in two consecutive 5.8 GHz sweeps.
+endmenu
+
 menu "ESP-SDR transport"
 
     config ESP_SDR_UART_ENABLED

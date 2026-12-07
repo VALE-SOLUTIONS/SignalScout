@@ -27,7 +27,7 @@ option(SCOUT_VIDEO_PROBE "Enable wired video frame readback for bench testing" O
 set(probes RING_PROBE SAMPLE_RATE_PROBE FILTER_REGISTER_PROBE C5_TUNE_PROBE C5_GAP_PROBE SCOUT_VIDEO_PROBE)
 
 set(target_dir "targets/esp32c5")
-set(sources "families/c5_c6_c61/receiver.c" "common/burst_serial.c" "common/spectrum_stats.c" "common/spectrum.c"
+set(sources "families/c5_c6_c61/receiver.c" "common/burst_serial.c" "common/spectrum_stats.c" "common/spectrum.c" "common/smartaudio.c"
             "families/c5_c6_c61/composite/bench_hw.c")
 # ESPsoup extensions: on-chip temperature sensor, PARLIO RX + GPIO for the gap-free capture path, GDMA
 # (async memcpy) for the gap diagnostics; RockBase NM-CYD-C5 touch-screen UI (CONFIG_ESPSOUP_CYD_UI).

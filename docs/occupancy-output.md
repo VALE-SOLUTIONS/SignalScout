@@ -1,0 +1,115 @@
+# Occupied video frequency output
+
+Development source builds can send recent video detections to a custom listener
+using SmartAudio `SET_FREQUENCY` frames. Enable `CONFIG_SCOUT_SMARTAUDIO=y` when
+building a display-board image. It is **off by default**, and is not included in
+the published 1.21.0 binaries. No receive handshake or acknowledgement is needed.
+
+These are actual frequency-setting commands. A normal SmartAudio VTX may retune
+if connected. Connect the output to the custom occupancy listener's input.
+The radio in SignalScout remains receive-only.
+
+## Wiring
+
+| Display board | Default occupancy TX | Connection |
+| --- | --- | --- |
+| RockBase NM-CYD-C5 | GPIO8 | Header IO8 to listener RX |
+| Waveshare ESP32-C5-Touch-LCD-1.69 | GPIO4 | Exposed IO4 pad to listener RX |
+| Waveshare ESP32-C5-LCD-1.47 | GPIO9 | Header IO9 to listener RX |
+
+Connect the grounds too. Use a 3.3 V logic input. TX is an input with no internal
+pull between frames; give the listener a weak pull-down, for example 10 kOhm, so
+its idle input is defined. No RX connection to SignalScout is used. UART1 carries
+this output; the existing burst transport stays on UART0 where enabled.
+
+These pins are free in normal scanning with the recorded board configurations.
+USB PARLIO diagnostics also use these header pads. Before handing the radio to
+the host, SignalScout waits for its current output frame, clears queued output
+and releases TX. It resumes when the host releases the receiver or its lease
+expires. Output also pauses during calibration, Composite Bench and power-off.
+
+`CONFIG_SCOUT_SMARTAUDIO_TX_GPIO` can override the default. The compiler rejects
+overlap with the configured display, touch, SD, audio, vibration, encoder,
+UART0, USB and flash/PSRAM pins. Keep other external devices off the selected
+pad. Changing a pin does not check external wiring or a different board revision.
+
+The headless C5 Mini remains on standby: its current firmware measures broad RF
+energy without the display firmware's qualified analog/digital video detections.
+This feature does not relabel those energy peaks as video.
+
+## What is announced
+
+- Analog channels must pass the existing H/V-sync comparison, with at least
+  **70% H-sync coverage** by default. Independently qualified comparison
+  contenders are collected, starting with the scanner's chosen exact channel.
+  A locked or manually tuned channel needs six quality samples before renewal.
+- Digital candidates pass the existing shifted-LO confirmation and analog
+  rejection. Default minimum contrast is **12 dB above the local floor**, and
+  the frequency must recur in **two consecutive 5.8 GHz sweeps**. One approximate
+  center is sent per detection, without filling its entire bandwidth with frames.
+- Neighboring analog responses within 6 MHz collapse to the first accepted
+  standard channel; digital centers within 5 MHz share a track. Exact duplicate
+  frequencies across detector types are only sent once per renewal interval.
+
+The volatile table holds up to **32** frequencies. Observations expire after
+**16 seconds** without qualifying evidence. Old saved log entries never enter
+the table. This exports the scanner's qualified observations; the existing
+three-contender analog comparison limit and reception limits still apply.
+It is not a simultaneous measurement of every transmitter in the band.
+
+The transmitter walks the live table, with at least **60 ms** between queued
+frames and at least **2 seconds** before repeating one frequency. A separate
+bounded UART task waits for transmission to finish and releases TX, keeping the
+serial wait out of video decoding. Queued entries are checked for expiry again
+before sending. A full table retains its fresh entries until space expires.
+The table is allocated from the heap after required receiver drivers initialize.
+TX uses the pinned ESP-IDF C5 UART FIFO interface without installing a receive
+interrupt driver; the no-PSRAM board retains its RF SRAM linker guard.
+
+The listener must expire its own table, for example **8 seconds after the last
+announcement**. There is no deletion or empty-set packet in this minimal format.
+No frame means no renewal; it does not mean that the entire RF band is clear.
+Muting or dismissing sound does not remove actual RF occupancy.
+
+## Frame and serial settings
+
+4800 baud, 8 data bits, no parity, **2 stop bits**. R5 / 5806 MHz:
+
+```text
+AA 55 09 02 16 AE 15
+```
+
+The two frequency bytes are big-endian. CRC8-DVB-S2 starts at zero and covers
+`AA` through the last payload byte, using polynomial `D5`. The wire includes a
+leading `00` dummy byte to establish the low preamble required by SmartAudio;
+that byte is outside the frame and its CRC. A listener should synchronize on
+`AA 55`, check command `09`, payload length `02` and CRC, then renew that MHz entry.
+
+Only frequencies from 5362 through 5945 MHz are accepted. No mode, power, pit-mode,
+quiet-channel suggestion or RF transmission command is sent.
+
+Framing and the low preamble follow the [TBS SmartAudio revision 09 specification](https://www.team-blacksheep.com/media/files/tbs_smartaudio_rev09.pdf),
+with the command encoding cross-checked against [Betaflight's implementation](https://github.com/betaflight/betaflight/blob/master/src/main/io/vtx_smartaudio.c).
+
+## Build and verify
+
+Follow [Build from source](build.md), using the recorded configuration for your
+board. In `menuconfig`, enable **SignalScout occupied-video output**, or append
+`firmware-src/sdkconfig.defaults.occupancy` to the selected defaults list.
+
+The menu also exposes the TX pin, minimum analog coverage, and digital contrast.
+Do not overwrite a published release package with a development build.
+
+The host regression is `firmware-src/tests/scout/test_occupancy.c`; it covers
+the published TBS CRC examples, R5's packet, consecutive digital sweeps,
+expiry, aliases, duplicate suppression, pacing, queue backpressure and capacity.
+It is included in `tools/test_rust.cmd`. A standalone host compiler can run it:
+
+```sh
+cc -std=c11 -Wall -Wextra -Werror firmware-src/tests/scout/test_occupancy.c -o test-occupancy
+./test-occupancy
+```
+
+Compilation and host tests do not establish pin voltage, UART timing or reception
+on physical boards. Check the selected pad with a logic analyzer and the intended
+listener before relying on the occupancy stream.

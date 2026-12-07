@@ -1,0 +1,2 @@
+# Optional custom-listener output; append after the chosen display board defaults.
+CONFIG_SCOUT_SMARTAUDIO=y
