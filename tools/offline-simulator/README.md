@@ -15,6 +15,12 @@ for offline playback. Click sound packs are browser approximations. Vibration is
 shown as a status, not a physical motor action. Browser timing, signal levels and
 video are illustrative; this does not establish hardware or RF behavior.
 
+Choose **Enable demo audio** or **Test audio** to start browser output and hear a
+preview. CYD previews are clicks; the watch preview uses its recorded voice test.
+For ongoing CYD sounds, choose **Enable Geiger clicks** or turn them on in Alerts.
+The status below the audio controls shows the selected board's sound settings and
+whether live alerts are muted. The LCD 1.47 profile has no speaker or buzzer.
+
 Saved 1.19 preferences migrate to a versioned 1.21 storage key. Settings and logs
 are kept locally when the browser allows it. Build the source HTML using the
 command below to include the bundled firmware voice pack in the downloadable file.

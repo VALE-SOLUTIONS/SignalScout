@@ -147,6 +147,9 @@
       <label>Display board<select id="board"><option value="cyd">RockBase NM-CYD-C5</option><option value="watch">Waveshare C5 Touch LCD 1.69</option><option value="lcd147">Waveshare C5 LCD 1.47</option></select></label>
       <p class="hint" id="board-help"></p>
       <button id="audio-enable" type="button">Enable demo audio</button>
+      <button id="audio-test" type="button">Test audio</button>
+      <button id="audio-clicks" type="button" hidden>Enable Geiger clicks</button>
+      <p id="audio-status" class="hint" role="status"></p>
       <p id="callout" class="hint" aria-live="polite"></p>
       <div class="sources" id="sources"></div>
       <div id="battery-controls" hidden><label>Demo battery <output id="battery-value">76%</output><input id="battery" type="range" min="0" max="100" value="76"></label><label><input id="charging" type="checkbox"> Charging</label></div>
@@ -241,11 +244,35 @@
   };
   const axes = (lo, mid, hi) => `<div class="axis"><span>${lo}</span><span>${mid}</span><span>${hi}</span></div>`;
   const bandAxis = is24 => is24 ? axes("2.400", "2.445 GHz", "2.490") : axes("5.362", "5.8 GHz", "5.945");
-  let audioContext, audioEnd = 0, playing = [];
+  let audioContext, audioEnd = 0, playing = [], previewTimers = [];
   const voiceCache = new Map();
   const voicePack = JSON.parse(document.getElementById("voice-pack")?.textContent || "null");
   const adpcmSteps = [7,8,9,10,11,12,13,14,16,17,19,21,23,25,28,31,34,37,41,45,50,55,60,66,73,80,88,97,107,118,130,143,157,173,190,209,230,253,279,307,337,371,408,449,494,544,598,658,724,796,876,963,1060,1166,1282,1411,1552,1707,1878,2066,2272,2499,2749,3024,3327,3660,4026,4428,4871,5358,5894,6484,7132,7845,8630,9493,10442,11487,12635,13899,15289,16818,18500,20350,22385,24623,27086,29794,32767];
-  function stopAudio() { for (const node of playing) { try { node.stop(); } catch {} } playing = []; audioEnd = 0; }
+  function stopAudio() { for(const timer of previewTimers)clearTimeout(timer);previewTimers=[];for (const node of playing) { try { node.stop(); } catch {} } playing = []; audioEnd = 0; }
+  function audioControls() {
+    const supported=Boolean(profile().voice||profile().click);
+    $("audio-enable").disabled=$("audio-test").disabled=!supported;
+    $("audio-enable").textContent=state.audio?"Disable demo audio":"Enable demo audio";
+    $("audio-clicks").hidden=!profile().click||settings.alerts.clicks==="On";
+    if(!supported)$("audio-status").textContent="This board has no speaker or buzzer.";
+    else $("audio-status").textContent=(state.audio?"Audio enabled. ":"Audio disabled — click Enable demo audio or Test audio. ")+(profile().voice?"Watch voice: "+settings.alerts.voice+". ":"CYD supports clicks, not voice. ")+"Geiger clicks: "+settings.alerts.clicks+"."+(settings.muted?" Live alerts are muted.":"");
+  }
+  async function startAudio() {
+    if(!profile().voice&&!profile().click)return false;
+    try {
+      if(!audioContext)audioContext=new (window.AudioContext||window.webkitAudioContext)();
+      await audioContext.resume();
+      if(audioContext.state!=="running")throw new Error("Audio did not start");
+      if(!state.audio)state.said={};
+      state.audio=true;audioControls();return true;
+    }catch{$("audio-status").textContent="Audio could not start. Try Test audio again and check that this browser tab is not muted.";return false;}
+  }
+  async function previewAudio() {
+    if(!await startAudio())return;
+    stopAudio();
+    if(profile().voice){if(voicePack)say(["VOICE_TEST"]);else $("audio-status").textContent="Voice clips are unavailable. Open the online simulator or download its complete offline file.";}
+    else for(let n=0;n<3;n++)previewTimers.push(setTimeout(()=>clickSound("analog",true),n*140));
+  }
   function say(names) {
     if (!state.audio || !audioContext || !profile().voice || !voicePack) return;
     const bytes = Uint8Array.from(atob(voicePack.data), c => c.charCodeAt(0)), view = new DataView(bytes.buffer);
@@ -278,8 +305,8 @@
       node.onended = () => { playing = playing.filter(n => n!==node); };
     }
   }
-  function clickSound(kind) {
-    if (!state.audio || !audioContext || settings.muted || settings.alerts.clicks!=="On" || !profile().click || audioEnd>audioContext.currentTime) return;
+  function clickSound(kind, preview=false) {
+    if (!state.audio || !audioContext || !profile().click || !preview&&(settings.muted || settings.alerts.clicks!=="On" || audioEnd>audioContext.currentTime)) return;
     const pack = settings.alerts.pack, base = {analog:1700,digital:2100,control:2500,rid:2900}[kind];
     const count = pack==="Cricket"?3:1;
     for (let n=0;n<count;n++) {
@@ -289,7 +316,7 @@
       if(pack==="Warble") osc.frequency.linearRampToValueAtTime(base+500,at+.04);
       gain.gain.setValueAtTime({Low:.025,Medium:.05,High:.08}[settings.alerts.volume],at);
       gain.gain.exponentialRampToValueAtTime(.001,at+.02);
-      osc.connect(gain).connect(audioContext.destination);osc.start(at);osc.stop(at+.045);
+      osc.connect(gain).connect(audioContext.destination);osc.start(at);osc.stop(at+.045);playing.push(osc);osc.onended=()=>{playing=playing.filter(node=>node!==osc);};
     }
   }
   function toast(text) { $("toast").textContent=text; state.toastUntil=performance.now()+1500; }
@@ -506,6 +533,7 @@
     if (focused?.action) screen.querySelector(`[data-action="${focused.action}"]`)?.focus({ preventScroll: true });
     else if (focused?.id) $(focused.id)?.focus({ preventScroll: true });
     if (page === "menu") updateMenuReadings();
+    audioControls();
     paint();
   }
   function frequencyX(mhz, is24) {
@@ -645,7 +673,7 @@
       persist();
     } else Object.assign(cal, { stage: "setup", result: null });
   }
-  screen.addEventListener("click", event => {
+  screen.addEventListener("click", async event => {
     if(state.swallowedClick){state.swallowedClick=false;return;}
     if(!profile().touch)return;
     const action = event.target.closest("button[data-action]")?.dataset.action;
@@ -690,7 +718,7 @@
       case "next-image": state.wallpaper=(state.wallpaper+1)%3;screen.style.backgroundColor=["#173846","#37264d","#19402b"][state.wallpaper];toast("Demo wallpaper "+(state.wallpaper+1));break;
       case "touch-cal": toast("Demo touch calibration complete");break;
       case "alerts-more": state.alertPage++;break;
-      case "test-alerts": state.ledUntil=performance.now()+3000;say(["VOICE_TEST"]);toast("Test alerts");$("callout").textContent="Demo alert test: four signal colours, sound and vibration indicators.";break;
+      case "test-alerts": state.ledUntil=performance.now()+3000;await previewAudio();toast("Test alerts");$("callout").textContent="Demo alert test: four signal colours, sound and vibration indicators.";break;
       case "calibrate-kind": state.calibration={kind:state.signalKind,stage:"setup",result:null};open("calibration");break;
       case "exit-graph": state.fullGraph="";break;
       case "wake": state.dark=false;break;
@@ -779,16 +807,10 @@
     else if (state.page === "scan" && state.lock && !state.editor) render();
   });
   $("restart").addEventListener("click", () => {stopAudio();Object.assign(state,{dark:false,off:false,ignored:[],snoozeUntil:0,said:{},lastAlert:null});$("toast").textContent="";open(profile().touch?settings.startup:"menu");});
-  $("board").addEventListener("change",event=>{stopAudio();settings.board=event.target.value;persist();state.alertPage=0;state.dark=state.off=false;open("menu");});
-  $("audio-enable").addEventListener("click",async()=>{
-    try {
-      if(!audioContext)audioContext=new (window.AudioContext||window.webkitAudioContext)();
-      await audioContext.resume();state.audio=!state.audio;
-      $("audio-enable").textContent=state.audio?"Disable demo audio":"Enable demo audio";
-      if(!state.audio)stopAudio();else say(["ALERTS_ON"]);
-      $("callout").textContent=state.audio?"Demo audio enabled. Watch voice uses the firmware's recorded clips.":"Demo audio disabled.";
-    }catch{$("callout").textContent="Audio is unavailable in this browser. Visual controls still work.";}
-  });
+  $("board").addEventListener("change",event=>{stopAudio();settings.board=event.target.value;state.said={};persist();state.alertPage=0;state.dark=state.off=false;open("menu");});
+  $("audio-enable").addEventListener("click",async()=>{if(state.audio){state.audio=false;stopAudio();audioControls();}else await previewAudio();});
+  $("audio-test").addEventListener("click",previewAudio);
+  $("audio-clicks").addEventListener("click",async()=>{settings.alerts.clicks="On";persist();state.said={};await previewAudio();if(state.page==="alerts")render();});
   $("boot-press").addEventListener("click",()=>{if(profile().touch)mute();else{const pages=["menu","scan","control","rid","spectrum","log"];open(pages[(pages.indexOf(state.page)+1)%pages.length]);}});
   $("boot-double").addEventListener("click",dismiss);
   $("boot-hold").addEventListener("click",()=>{if(profile().touch)ignore();else if(state.page==="menu")open("scan","analog");else if(state.page==="scan"){startScan();render();}else if(state.page==="spectrum"){state.graph24=!state.graph24;render();}else open("menu");});

@@ -6,12 +6,44 @@ import json
 from pathlib import Path
 import tempfile
 import threading
+import time
 from playwright.sync_api import expect, sync_playwright
+
+AUDIO_METER = '''
+window.__outputMeters = [];
+const originalConnect = AudioNode.prototype.connect;
+AudioNode.prototype.connect = function(target, ...args) {
+    if (target instanceof AudioDestinationNode) {
+        const meter = this.context.createAnalyser(); meter.fftSize = 1024;
+        originalConnect.call(this, meter); originalConnect.call(meter, target);
+        window.__outputMeters.push(meter); return target;
+    }
+    return originalConnect.call(this, target, ...args);
+};
+window.__captureAudio = () => {
+    clearInterval(window.__meterTimer); window.__audioPeak = 0;
+    window.__meterTimer = setInterval(() => {
+        for (const meter of window.__outputMeters) {
+            const samples = new Float32Array(meter.fftSize); meter.getFloatTimeDomainData(samples);
+            for (const value of samples) window.__audioPeak = Math.max(window.__audioPeak, Math.abs(value));
+        }
+    }, 5);
+};
+'''
 
 
 class QuietHandler(SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
+
+
+def wait_until(page, predicate, timeout=3000):
+    deadline = time.monotonic()+timeout/1000
+    while time.monotonic() < deadline:
+        if page.evaluate(predicate):
+            return
+        page.wait_for_timeout(20)
+    raise AssertionError('Browser condition not reached: '+predicate)
 
 
 def run(site, screenshots=None):
@@ -45,6 +77,7 @@ def run(site, screenshots=None):
             assert Path(event.value.path()).read_bytes() == (site/installer_name).read_bytes()
             for mode, url in [('online',base+'/simulator/'),('offline',offline.as_uri())]:
                 context = browser.new_context(viewport={'width':1120,'height':1000}, offline=mode=='offline')
+                context.add_init_script(AUDIO_METER)
                 page = context.new_page()
                 page.on('pageerror', lambda error:errors.append(str(error)))
                 requests = []
@@ -54,6 +87,26 @@ def run(site, screenshots=None):
                 expect(page.locator('header .sub')).to_contain_text('1.21.0')
                 expect(page.locator('[data-action=open-alerts]')).to_have_text('Alerts')
                 assert page.locator('[data-action=open-bench]').count()==0
+                # Default CYD preview must actually emit samples with clicks still Off.
+                page.evaluate('__captureAudio()')
+                page.locator('#audio-enable').click()
+                wait_until(page, '() => window.__audioPeak > 0.001')
+                assert page.evaluate('settings.alerts.clicks === "Off"')
+                expect(page.locator('#audio-status')).to_contain_text('Geiger clicks: Off')
+                page.locator('#audio-enable').click()
+                # Test audio starts output directly, including when saved alerts are muted.
+                page.evaluate('settings.muted = true; __captureAudio()')
+                page.locator('#audio-test').click()
+                wait_until(page, '() => window.__audioPeak > 0.001')
+                assert page.evaluate('settings.muted === true')
+                page.locator('#audio-enable').click()
+                page.evaluate('settings.muted = false')
+                page.evaluate('__captureAudio()')
+                page.locator('#audio-clicks').click()
+                wait_until(page, '() => window.__audioPeak > 0.001')
+                assert page.evaluate('settings.alerts.clicks === "On"')
+                expect(page.locator('#audio-clicks')).to_be_hidden()
+                page.locator('#audio-enable').click()
                 page.locator('[data-action=view-analog]').click()
                 expect(page.locator('button.video')).to_be_enabled(timeout=10000)
                 page.locator('button.video').click()
@@ -92,6 +145,10 @@ def run(site, screenshots=None):
                 expect(page.locator('#screen')).to_contain_text('76%')
                 page.locator('#audio-enable').click()
                 expect(page.locator('#audio-enable')).to_have_text('Disable demo audio')
+                page.evaluate('__captureAudio()')
+                wait_until(page, '() => window.__audioPeak > 0.001')
+                # Enabling sound after a live signal was already seen re-arms its callout.
+                wait_until(page, '() => voiceCache.has("ANALOG")', timeout=5000)
                 page.locator('[data-action=open-alerts]').click()
                 expect(page.locator('[data-action=alert-voice]')).to_be_visible()
                 page.locator('[data-action=alert-repeat]').click()
@@ -112,7 +169,7 @@ def run(site, screenshots=None):
                 expect(page.locator('#toast')).to_have_text('Dismissed Alert')
                 page.locator('#boot-double').click()
                 expect(page.locator('#toast')).to_have_text('Alert Reacknowledged')
-                page.wait_for_function('state.lastAlert !== null')
+                wait_until(page, '() => state.lastAlert !== null')
                 page.locator('#boot-hold').click()
                 expect(page.locator('#toast')).to_have_text('Alert Ignored')
                 page.locator('#power-press').click()
@@ -123,6 +180,7 @@ def run(site, screenshots=None):
                 expect(page.locator('#toast')).to_have_text('Battery critical')
                 page.locator('#board').select_option('lcd147')
                 expect(page.locator('#frame')).to_have_attribute('data-board','lcd147')
+                expect(page.locator('#audio-test')).to_be_disabled()
                 page.locator('#boot-press').click()
                 expect(page.locator('#screen')).to_have_attribute('data-page','scan')
                 expect(page.locator('button.video')).to_be_disabled()
@@ -149,7 +207,7 @@ def run(site, screenshots=None):
             browser.close()
     finally:
         server.shutdown()
-    print('PASS: online/offline downloads; 1.21 settings/display/alerts; saved preferences; three board profiles; firmware voice playback; BOOT/PWR controls; battery warnings; mobile and fully offline use')
+    print('PASS: online/offline downloads; nonzero CYD/watch audio output, previews and live callout replay; 1.21 controls; saved preferences; three board profiles; BOOT/PWR; battery; mobile and offline use')
 
 
 if __name__ == '__main__':
