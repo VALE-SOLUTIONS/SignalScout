@@ -95,7 +95,8 @@ with the command encoding cross-checked against [Betaflight's implementation](ht
 
 Follow [Build from source](build.md), using the recorded configuration for your
 board. In `menuconfig`, enable **SignalScout occupied-video output**, or append
-`firmware-src/sdkconfig.defaults.occupancy` to the selected defaults list.
+`sdkconfig.defaults.occupancy` to the project-relative defaults list. That file
+lives under `firmware-src/` in the repository.
 
 The menu also exposes the TX pin, minimum analog coverage, and digital contrast.
 Do not overwrite a published release package with a development build.
