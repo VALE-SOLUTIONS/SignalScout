@@ -1,8 +1,8 @@
-# Board-specific C5 packages — 1.21.0
+# Board-specific C5 packages — 1.22.0
 
 Use the [online installer](https://vale-solutions.github.io/SignalScout/) and
 select your exact board, or download its universal offline HTML. Both installers
-include all four C5 packages; the matching 1.21.0 NM-CYD-C5 package is in the parent
+include all four C5 packages; the matching 1.22.0 NM-CYD-C5 package is in the parent
 directory. A matching flash size does not identify the display or pinout.
 
 | Package | Flash | Layout | Connection |
@@ -20,10 +20,10 @@ Built with ESP-IDF 6.0.2 and the pinned toolchains described in
 [Build SignalScout](../../docs/build.md). All three builds completed, and the
 installer tests verify package selection, layout and write behavior with mock USB.
 The three display-board packages use the latest stable personal-build baseline
-(user-reported), without embedded custom wallpaper. They report 1.21.0. The
+(user-reported), without embedded custom wallpaper. The 1.47 and NM-CYD-C5 report
+1.22.0 and the 1.69 reports 1.21.0. The
 headless C5 Mini reports 1.21.0-headless and remains **experimental**, on standby
-for hardware testing. All packages share the firmware source reference recorded
-in their build-info files.
+for hardware testing. Each package's build-info file records its source commit.
 
 For manual flashing, use each package's own `flasher_args.json`. Do not substitute
 the NM-CYD-C5 app or omit the headless Mini's `ota_data_initial.bin` at `0xF000`.

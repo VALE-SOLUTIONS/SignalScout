@@ -79,11 +79,26 @@ class BoardPackages(unittest.TestCase):
         self.assertIsNone(confirmation)
 
     def test_another_valid_16mb_application_does_not_inherit_released_status(self):
-        alternative = build.FIRMWARE/'variants/waveshare-c5-touch169/signal_scout.bin'
-        changed = build.load_board(build.BOARDS[0], app_override=alternative)
+        with tempfile.TemporaryDirectory() as directory:
+            alternative = Path(directory)/'signal_scout.bin'
+            data = bytearray(self.boards[0]['images'][-1]['data'])
+            data[-1] ^= 1   # same version, different application
+            alternative.write_bytes(data)
+            (alternative.parent/'SHA256SUMS.txt').write_text(f'{build.digest(data)}  {alternative.name}\n')
+            changed = build.load_board(build.BOARDS[0], app_override=alternative)
         self.assertEqual(changed['status'], 'Stable')
         self.assertIsNone(changed['hardwareConfirmation'])
         self.assertNotIn('Released firmware', changed['note'])
+
+    def test_application_from_another_version_is_rejected(self):
+        other = next(board for board in self.boards if board['version'] != self.boards[0]['version'])
+        with tempfile.TemporaryDirectory() as directory:
+            app = Path(directory)/'signal_scout.bin'
+            data = other['images'][-1]['data']
+            app.write_bytes(data)
+            (app.parent/'SHA256SUMS.txt').write_text(f'{build.digest(data)}  {app.name}\n')
+            with self.assertRaises(ValueError):
+                build.load_board(build.BOARDS[0], app_override=app)
 
 
 if __name__ == '__main__':

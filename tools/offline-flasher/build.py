@@ -13,7 +13,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 FIRMWARE = HERE.parents[1] / "firmware"
-INSTALLER_VERSION = "1.21.0"
+INSTALLER_VERSION = "1.22.0"
 OFFLINE_INSTALLER_NAME = f"SignalScout-{INSTALLER_VERSION}-Offline-Flasher.html"
 PACKAGES = {
     "esptool-js-0.7.1": ("2fec38259eaeb65aacfac87806625c2da6d2296da59c6dfaee7debba9f63f6b9", "LICENSE"),
@@ -24,7 +24,7 @@ PACKAGES = {
 BOARDS = (
     {"id": "nm-cyd-c5", "name": "RockBase NM-CYD-C5", "folder": ".", "flashMB": 16, "psramMB": 8,
      "layout": "factory", "connection": "usb_reset", "status": "Stable",
-     "guide": "NM-CYD-C5", "note": "2.8-inch resistive touch display."},
+     "guide": "NM-CYD-C5", "note": "2.8-inch resistive touch display. Optional vibration motor on IO4."},
     {"id": "waveshare-c5-touch169", "name": "Waveshare ESP32-C5-Touch-LCD-1.69",
      "folder": "variants/waveshare-c5-touch169", "flashMB": 16, "psramMB": 8,
      "layout": "factory", "connection": "usb_reset", "status": "Stable",
@@ -32,7 +32,7 @@ BOARDS = (
     {"id": "waveshare-c5-lcd147", "name": "Waveshare ESP32-C5-LCD-1.47",
      "folder": "variants/waveshare-c5-lcd147", "flashMB": 4, "psramMB": 0,
      "layout": "factory", "connection": "no_reset", "status": "Stable",
-     "guide": "Waveshare-C5-LCD-1.47", "note": "1.47-inch display, BOOT button; no touch or PSRAM. Enter download mode before connecting."},
+     "guide": "Waveshare-C5-LCD-1.47", "note": "1.47-inch display, BOOT button; no touch or PSRAM. Optional add-ons: Alert button on IO27 and IO9, Back button on IO1 and IO3, vibration motor on IO5. Enter download mode before connecting."},
     {"id": "headless-c5-mini", "name": "NiceMCU ESP32-C5 Mini (headless)",
      "folder": "variants/headless-c5-mini", "flashMB": 4, "psramMB": 0,
      "layout": "ota", "connection": "no_reset", "status": "Experimental",

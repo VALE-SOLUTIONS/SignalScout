@@ -1,8 +1,8 @@
 # SignalScout
 
-[SignalScout 1.21.0](https://github.com/VALE-SOLUTIONS/SignalScout/releases/tag/v1.21.0)
-updates all four C5 firmware packages to the latest personal-build feature baseline,
-without the embedded custom wallpaper. [Release notes](docs/releases/v1.21.0.md).
+[SignalScout 1.22.0](https://github.com/VALE-SOLUTIONS/SignalScout/releases/tag/v1.22.0)
+sets up the Waveshare 1.47 and NM-CYD-C5 firmware for added buttons and a vibration
+motor. [Wiring and release notes](docs/releases/v1.22.0.md).
 
 **A pocket, receive-only drone signal scanner for the ESP32-C5.** SignalScout listens on 2.4 and 5.8 GHz and tells you, on screen and out loud, when analog FPV video, digital video (DJI / Walksnail), control links (ExpressLRS, DJI) or Remote ID broadcasts are nearby. It never transmits.
 
@@ -50,9 +50,22 @@ Not sure? Get the **NM-CYD-C5**: it has the largest screen. All four boards use 
 
 [Compare the C5 variants in the wiki](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Board-Variants). Both installers include a board selector and matching firmware for all four C5 variants.
 
+### Optional add-ons
+
+The installer firmware is already set up for this wiring. Leave out any part you do not have.
+
+| Board | Part | Pins |
+|---|---|---|
+| Waveshare 1.47 | Alert button: press = mute, double press = dismiss, hold = ignore | IO27 and IO9 |
+| Waveshare 1.47 | Back button: press = previous page, hold = menu | IO1 and IO3 |
+| Waveshare 1.47 | Vibration motor, through a MOSFET module | IO5 |
+| NM-CYD-C5 | Vibration motor, through a MOSFET module | IO4 |
+
+Buttons go straight across their two pins, with no GND wire. [Wiring details](docs/releases/v1.22.0.md#default-add-on-wiring).
+
 ## Install in 3 steps
 
-1. **Choose** the [online installer](https://vale-solutions.github.io/SignalScout/), or use its [Download offline installer](https://vale-solutions.github.io/SignalScout/SignalScout-1.21.0-Offline-Flasher.html) link for a self-contained copy with all four board packages.
+1. **Choose** the [online installer](https://vale-solutions.github.io/SignalScout/), or use its [Download offline installer](https://vale-solutions.github.io/SignalScout/SignalScout-1.22.0-Offline-Flasher.html) link for a self-contained copy with all four board packages.
 2. **Open** the online page or downloaded file in desktop **Chrome** or **Edge**. The online installer needs internet; the downloaded installer works offline.
 3. **Select your exact board model**, connect USB, then click **Connect board** and **Install**. Follow the selected board's download-mode instructions. Both installers check the chip, matching flash size, firmware integrity and write verification.
 
@@ -60,12 +73,12 @@ Both tools are available online and as self-contained offline downloads:
 
 | Tool | Open online | Download for offline use |
 |---|---|---|
-| Installer | [Select your board and install](https://vale-solutions.github.io/SignalScout/) | [Offline installer — all four C5 boards](https://vale-solutions.github.io/SignalScout/SignalScout-1.21.0-Offline-Flasher.html) |
-| Simulator | [Try the simulator](https://vale-solutions.github.io/SignalScout/simulator/) | [Offline simulator](https://vale-solutions.github.io/SignalScout/SignalScout-1.21.0-Offline-Simulator.html) |
+| Installer | [Select your board and install](https://vale-solutions.github.io/SignalScout/) | [Offline installer — all four C5 boards](https://vale-solutions.github.io/SignalScout/SignalScout-1.22.0-Offline-Flasher.html) |
+| Simulator | [Try the simulator](https://vale-solutions.github.io/SignalScout/simulator/) | [Offline simulator](https://vale-solutions.github.io/SignalScout/SignalScout-1.22.0-Offline-Simulator.html) |
 
 Each online tool offers its own offline download. The simulator needs no hardware and uses demo signals; it now models the 1.21 Settings, Display and Alerts controls for all three display boards ([guide](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Offline-Simulator)).
 
-> All three display boards use the stable personal-build line (user-reported), now firmware 1.21.0. Headless remains experimental and reports 1.21.0-headless. Every package records its source and configuration under [firmware](firmware). [Build SignalScout yourself](docs/build.md).
+> All three display boards use the stable personal-build line (user-reported), now firmware 1.22.0 on the NM-CYD-C5 and Waveshare 1.47, and 1.21.0 on the Waveshare 1.69. Headless remains experimental and reports 1.21.0-headless. Every package records its source and configuration under [firmware](firmware). [Build SignalScout yourself](docs/build.md).
 
 ## How to use it
 
@@ -147,7 +160,7 @@ Open **Alerts** from the menu or **Settings → Alerts & Sound**. On small scree
 | Screen flash | On / Off | Coloured edge flash, like a "hit" indicator |
 | LED | On / Off | Boards with an RGB LED |
 | Volume | Low / Medium / High | Speaker volume on the 1.69; click length on buzzer boards |
-| Vibration | Off / Alerts / + Geiger | Boards with a vibration motor (set `CYD_C5_VIBRATION_GPIO`, e.g. IO4 on the CYD, through a MOSFET module). 1 buzz for *possible* / *likely*, 2 for *close*, 3 long ones for *imminent*; *+ Geiger* adds a short buzz per click. Keeps buzzing when muted |
+| Vibration | Off / Alerts / + Geiger | With a vibration motor wired through a MOSFET module to IO4 on the CYD or IO5 on the 1.47. 1 buzz for *possible* / *likely*, 2 for *close*, 3 long ones for *imminent*; *+ Geiger* adds a short buzz per click. Keeps buzzing when muted |
 | Vibration level | Low / Medium / High | Motor strength (41 / 68 / 100 % PWM); each buzz starts with a short full-power kick so the motor always spins up |
 | Sensitivity | Low / Medium / High | **Low** = only *close* and *imminent* · **Medium** = from *likely* · **High** = everything, including *possible* |
 

@@ -1188,6 +1188,13 @@ CONFIG_PARTITION_TABLE_MD5=y
 # CONFIG_SCOUT_HEADLESS is not set
 
 #
+# SignalScout occupied-video output
+#
+# default:
+# CONFIG_SCOUT_SMARTAUDIO is not set
+# end of SignalScout occupied-video output
+
+#
 # ESP-SDR transport
 #
 CONFIG_ESP_SDR_UART_ENABLED=y
@@ -3893,7 +3900,19 @@ CONFIG_CYD_C5_BUZZER_GPIO=26
 # default:
 CONFIG_CYD_C5_VIBRATION_GPIO=4
 # default:
+CONFIG_CYD_C5_VIBRATION_DEFAULT=1
+# default:
+CONFIG_CYD_C5_ALERT_BUTTON_GPIO=-1
+# default:
+CONFIG_CYD_C5_ALERT_BUTTON_RETURN=-1
+# default:
+CONFIG_CYD_C5_BACK_BUTTON_GPIO=-1
+# default:
+CONFIG_CYD_C5_BACK_BUTTON_RETURN=-1
+# default:
 # CONFIG_CYD_C5_SOUND_DEFAULT is not set
+# default:
+CONFIG_CYD_C5_VOLUME_DEFAULT=1
 # default:
 CONFIG_CYD_C5_TOUCH=y
 # default:

@@ -1,10 +1,10 @@
 {
   "board": "waveshare-c5-lcd147",
-  "sourceRef": "4e7736698b999d5f7c0f8f48bd6df47bd7cf8115",
+  "sourceRef": "852a84ef8df1832108d6f3f300fa71d20dedb0d3",
   "idfVersion": "v6.0.2",
-  "version": "1.21.0",
-  "sdkconfigSha256": "0e34b9f6c1d21a2ea40d0bb27dea93474401a7a825a9fbc4ffeec1d060515bbb",
-  "baseline": "Latest local personal firmware feature code; custom wallpaper embedding excluded.",
+  "version": "1.22.0",
+  "sdkconfigSha256": "be1a6375d7fa2ba470be71517640c1bc430422a08ca6bbc1f2ac2dbac26f5c61",
+  "baseline": "Default add-on wiring (docs/releases/v1.22.0.md); custom wallpaper embedding excluded.",
   "validation": "Stable personal-build line, user-reported; exact hardware verification is separate.",
   "embeddedPersonalWallpaper": false
 }

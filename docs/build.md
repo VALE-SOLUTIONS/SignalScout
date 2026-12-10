@@ -2,7 +2,7 @@
 
 To install without compiling, use the [online installer](https://vale-solutions.github.io/SignalScout/)
 and select your exact C5 board, or download its universal offline HTML. Both
-contain packages for all four C5 variants. All display-board packages are firmware 1.21.0 from the stable personal-build
+contain packages for all four C5 variants. The NM-CYD-C5 and Waveshare 1.47 packages are firmware 1.22.0 and the Waveshare 1.69 is 1.21.0, all from the stable personal-build
 line (user-reported). Headless is 1.21.0-headless and remains experimental.
 Every package records source, configuration and checksums under [`firmware`](../firmware).
 
@@ -34,11 +34,11 @@ $defaults = 'sdkconfig.defaults;sdkconfig.defaults.esp32c5;sdkconfig.defaults.cy
 idf.py -C firmware-src -B build-waveshare -DIDF_TARGET=esp32c5 "-DSDKCONFIG=build-waveshare/sdkconfig" "-DSDKCONFIG_DEFAULTS=$defaults" -DSCOUT_VIDEO_PROBE=OFF build
 ```
 
-Controls: BOOT short press = next page; hold ~1 s and release = the page's left button; hold 2 s = its right button (on the menu: rotate the screen). An optional rotary encoder (A IO15, B IO27, push TX/GPIO11) turns pages and scrolls the Signal Log. Without PSRAM there is no scan-page waterfall or fullscreen video. To flash, hold BOOT, tap RESET, release BOOT, then `esptool --before no-reset --after watchdog-reset write-flash @flash_args`.
+Controls: BOOT short press = next page; hold ~1 s and release = the page's left button; hold 2 s = its right button (on the menu: rotate the screen). An optional rotary encoder (A IO15, B IO27, push TX/GPIO11) turns pages and scrolls the Signal Log; turn on `CYD_C5_ENCODER` and set the Alert button to `-1` to use it. Without PSRAM there is no scan-page waterfall or fullscreen video. To flash, hold BOOT, tap RESET, release BOOT, then `esptool --before no-reset --after watchdog-reset write-flash @flash_args`.
 
 ### Added buttons, buzzer and vibration motor
 
-These are build options (`idf.py menuconfig`, "NM-CYD-C5 display"), all off (`-1`) on boards that do not have the part:
+These are build options (`idf.py menuconfig`, "NM-CYD-C5 display"). `-1` turns one off:
 
 | Option | Part |
 |---|---|
@@ -49,7 +49,7 @@ These are build options (`idf.py menuconfig`, "NM-CYD-C5 display"), all off (`-1
 | `CYD_C5_VIBRATION_GPIO` | Vibration motor, through a transistor or MOSFET module: buzzes on alerts, Geiger clicks and added-button presses |
 | `CYD_C5_SOUND_DEFAULT`, `CYD_C5_VOLUME_DEFAULT`, `CYD_C5_VIBRATION_DEFAULT` | Starting values for boards that cannot open the Alerts page |
 
-Example for the Waveshare 1.47" board, as an extra defaults file added to the end of `$defaults`: a button across GPIO27 and GPIO9, one across GPIO1 and GPIO3, and a vibration motor driven from GPIO5.
+The Waveshare 1.47" board defaults to a button across GPIO27 and GPIO9, one across GPIO1 and GPIO3, and a vibration motor on GPIO5. The NM-CYD-C5 defaults to a motor on GPIO4. To use other pins, add an extra defaults file to the end of `$defaults`. These are the 1.47" values:
 
 ```
 CONFIG_CYD_C5_ALERT_BUTTON_GPIO=27
@@ -61,7 +61,7 @@ CONFIG_CYD_C5_VIBRATION_DEFAULT=2
 # CONFIG_CYD_C5_ENCODER is not set
 ```
 
-Keep GPIO13 and GPIO14 free: they are the USB data lines. The encoder must be off when a button uses one of its pins. On the 1.47" board GPIO5 is also the microSD data line, so a buzzer or motor there disables the card.
+Keep GPIO13 and GPIO14 free: they are the USB data lines. The encoder must be off when a button uses one of its pins. On the 1.47" board GPIO5 is also the microSD data line, so a buzzer there disables the card; a motor is paused during each card access.
 
 ### Waveshare ESP32-C5-Touch-LCD-1.69 (stable personal-build baseline)
 
