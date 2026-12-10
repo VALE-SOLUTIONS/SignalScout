@@ -47,12 +47,60 @@ menu "NM-CYD-C5 display"
             more current than a GPIO can supply. Buzzes on alerts, and optionally
             on every Geiger flash (Alerts > Vibration).
 
+    config CYD_C5_VIBRATION_DEFAULT
+        int "Default vibration (0 off, 1 alerts, 2 alerts and Geiger)"
+        range 0 2
+        default 1
+        help
+            The starting value of the Vibration setting. Boards without a
+            reachable Alerts page keep this value.
+
+    config CYD_C5_ALERT_BUTTON_GPIO
+        int "Alert button GPIO (-1 = none)"
+        range -1 28
+        default -1
+        help
+            An added push button, pressed = low (internal pull-up). Press = mute /
+            unmute, double press = dismiss / reacknowledge, hold = ignore the last
+            alert: what BOOT does on the touch boards. Avoid the USB pins 13/14.
+            On GPIO27 (a boot strapping pin) leave it released while flashing.
+
+    config CYD_C5_ALERT_BUTTON_RETURN
+        int "Alert button return GPIO (-1 = wired to GND)"
+        range -1 28
+        default -1
+        help
+            For a button wired between two GPIOs: this one is held low as its ground.
+
+    config CYD_C5_BACK_BUTTON_GPIO
+        int "Back button GPIO (-1 = none)"
+        range -1 28
+        default -1
+        help
+            An added push button, pressed = low (internal pull-up). Press = the
+            previous page, hold = the main menu. Avoid the USB pins 13/14.
+
+    config CYD_C5_BACK_BUTTON_RETURN
+        int "Back button return GPIO (-1 = wired to GND)"
+        range -1 28
+        default -1
+        help
+            For a button wired between two GPIOs: this one is held low as its ground.
+
     config CYD_C5_SOUND_DEFAULT
         bool "Geiger clicks on by default"
         default n
         help
             The starting value of the Sound setting. Boards without a reachable
             Settings page (Waveshare) keep this value.
+
+    config CYD_C5_VOLUME_DEFAULT
+        int "Default volume (0 low, 1 medium, 2 high)"
+        range 0 2
+        default 1
+        help
+            The starting value of the Volume setting (on a buzzer: the click
+            length). Boards without a reachable Alerts page keep this value.
 
     config CYD_C5_ENCODER
         bool "Rotary encoder (wheel) navigation"

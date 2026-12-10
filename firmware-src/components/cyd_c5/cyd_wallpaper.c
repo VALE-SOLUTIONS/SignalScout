@@ -217,6 +217,7 @@ static bool load_folder(const char *folder, bool advance) {
 }
 
 esp_err_t cyd_sd_access(esp_err_t (*action)(const char *, void *), void *context) {
+    if (CYD_PIN_MISO < 0) return ESP_ERR_NOT_SUPPORTED;   /* no card slot, or its pin drives a buzzer / motor */
     const char *path = "/scoutsd";
     sdmmc_card_t *card;
     sdmmc_host_t host = SDSPI_HOST_DEFAULT();

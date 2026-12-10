@@ -45,7 +45,8 @@ static inline int cyd_height(void) { return cyd_landscape() ? CYD_W : CYD_H; }
 /* Waveshare ESP32-C5-LCD-1.47 (Waveshare's examples: 172x320, X gap 34, IPS). */
 #define CYD_PIN_SCK    7
 #define CYD_PIN_MOSI   6
-#define CYD_PIN_MISO   5      /* TF card only; the LCD has no MISO */
+/* TF card only (the LCD has no MISO). A buzzer or motor on this pin takes the card's place. */
+#define CYD_PIN_MISO   (CONFIG_CYD_C5_BUZZER_GPIO == 5 || CONFIG_CYD_C5_VIBRATION_GPIO == 5 ? -1 : 5)
 #define CYD_PIN_LCD_CS 23
 #define CYD_PIN_LCD_DC 24
 #define CYD_PIN_LCD_RST 26
@@ -224,3 +225,6 @@ bool cyd_touch(int *x, int *y);
  * calibration is stored, when `force`, or when BOOT is held at the call. */
 void cyd_touch_calibrate(bool force);
 bool cyd_boot_pressed(void);
+/* Added push buttons (CONFIG_CYD_C5_ALERT_BUTTON_GPIO / _BACK_BUTTON_GPIO): false when not fitted. */
+bool cyd_alert_button(void);
+bool cyd_back_button(void);

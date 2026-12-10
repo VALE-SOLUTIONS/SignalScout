@@ -488,6 +488,29 @@ bool cyd_boot_pressed(void) {
     return gpio_get_level(CYD_PIN_BOOT) == 0;
 }
 
+#if CONFIG_CYD_C5_ENCODER
+#define ENCODER_USES(pin) ((pin) >= 0 && ((pin) == CONFIG_CYD_C5_ENCODER_A || (pin) == CONFIG_CYD_C5_ENCODER_B || \
+                                          (pin) == CONFIG_CYD_C5_ENCODER_SW))
+_Static_assert(!ENCODER_USES(CONFIG_CYD_C5_ALERT_BUTTON_GPIO) && !ENCODER_USES(CONFIG_CYD_C5_ALERT_BUTTON_RETURN) &&
+               !ENCODER_USES(CONFIG_CYD_C5_BACK_BUTTON_GPIO) && !ENCODER_USES(CONFIG_CYD_C5_BACK_BUTTON_RETURN),
+               "an added button shares a pin with the rotary encoder: turn CYD_C5_ENCODER off or move it");
+#endif
+/* A button to GND, or between two GPIOs with the return pin held low as its ground. */
+static void button_init(int pin, int return_pin) {
+    if (pin < 0) return;
+    if (return_pin >= 0) {
+        gpio_reset_pin(return_pin);
+        gpio_set_level(return_pin, 0);
+        gpio_set_direction(return_pin, GPIO_MODE_OUTPUT);
+    }
+    gpio_reset_pin(pin);
+    gpio_set_direction(pin, GPIO_MODE_INPUT);
+    gpio_set_pull_mode(pin, GPIO_PULLUP_ONLY);
+}
+static bool button_down(int pin) { return pin >= 0 && gpio_get_level(pin) == 0; }
+bool cyd_alert_button(void) { return button_down(CONFIG_CYD_C5_ALERT_BUTTON_GPIO); }
+bool cyd_back_button(void) { return button_down(CONFIG_CYD_C5_BACK_BUTTON_GPIO); }
+
 /* ------------------------------------------------------------- touch */
 static uint16_t tp_xfer(uint8_t cmd) {
     spi_transaction_t t = { .length = 24, .flags = SPI_TRANS_USE_TXDATA | SPI_TRANS_USE_RXDATA,
@@ -642,6 +665,8 @@ esp_err_t cyd_init_with_bus_hook(void (*setup)(void)) {
     if (!cst_dev) touch_i2c_init();
 #endif
     if (setup) setup();
+    button_init(CONFIG_CYD_C5_ALERT_BUTTON_GPIO, CONFIG_CYD_C5_ALERT_BUTTON_RETURN);
+    button_init(CONFIG_CYD_C5_BACK_BUTTON_GPIO, CONFIG_CYD_C5_BACK_BUTTON_RETURN);
 #if CYD_PIN_LCD_RST >= 0
     plain_out(CYD_PIN_LCD_RST, 0);           /* hardware reset, then SWRESET as on the CYD */
     vTaskDelay(pdMS_TO_TICKS(10));

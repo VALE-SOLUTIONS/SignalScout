@@ -70,7 +70,7 @@ static void scout_cycle_opacity(void) {
 
 static void scout_load_alerts(void) {
     scout_audio_ok = cyd_audio_init();
-    uint8_t voice = 1, flash = 1, volume = 1, sensitivity = 1, muted = 0, repeat = 0, repeat_min = 1, opacity = 0, vibe = SCOUT_VIBE_ALERTS, vibe_level = 2, pack = 0, simple = 0;
+    uint8_t voice = 1, flash = 1, volume = CONFIG_CYD_C5_VOLUME_DEFAULT, sensitivity = 1, muted = 0, repeat = 0, repeat_min = 1, opacity = 0, vibe = CONFIG_CYD_C5_VIBRATION_DEFAULT, vibe_level = 2, pack = 0, simple = 0;
     nvs_handle_t nvs;
     if (nvs_open("cyd", NVS_READONLY, &nvs) == ESP_OK) {
         nvs_get_u8(nvs, "opacity", &opacity);
@@ -206,10 +206,11 @@ static void scout_alert_filter(unsigned hz[SCOUT_KINDS], int64_t now) {
 /* --------------------------------------------------------- overlays */
 static int64_t scout_toast_until;
 #define SCOUT_PANEL CYD_RGB(17,24,35)
+#define SCOUT_PANEL_X (SCOUT_NARROW ? 6 : 24)   /* 172 px: room for "Alert Reacknowledged" */
 /* A centred panel: line1 in the accent colour, an optional line2, and with progress >= 0 a bar. */
 static void scout_overlay(const char *line1, const char *line2, uint16_t accent, int progress_permille) {
     const int width = cyd_width(), height = cyd_height();
-    const int w = width - 48, h = progress_permille >= 0 ? 74 : 48, x = 24, y = height / 2 - h / 2;
+    const int x = SCOUT_PANEL_X, w = width - 2 * x, h = progress_permille >= 0 ? 74 : 48, y = height / 2 - h / 2;
     scout_round(x,y,w,h,10,SCOUT_PANEL);
     scout_center(x,y+(line2 ? 6 : 15),w,line1,accent,SCOUT_PANEL);
     if (line2) scout_center(x,y+26,w,line2,CYD_RGB(238,243,250),SCOUT_PANEL);
@@ -220,7 +221,7 @@ static void scout_overlay(const char *line1, const char *line2, uint16_t accent,
 }
 /* Updates a drawn progress panel in place (only line2 and the bar's filled part): no flicker. */
 static void scout_overlay_update(const char *line2, uint16_t accent, int progress_permille) {
-    const int w = cyd_width() - 48, h = 74, x = 24, y = cyd_height() / 2 - h / 2;
+    const int x = SCOUT_PANEL_X, w = cyd_width() - 2 * x, h = 74, y = cyd_height() / 2 - h / 2;
     if (line2) scout_center(x,y+26,w,line2,CYD_RGB(238,243,250),SCOUT_PANEL);
     cyd_fill(x+14,y+h-16,(w-28)*progress_permille/1000,6,accent);
 }
@@ -271,12 +272,15 @@ static void scout_toggle_mute(int64_t now) {
 
 /* BOOT: press = mute / unmute (sound only), double press = dismiss / reacknowledge,
  * hold 0.8 s = ignore the last callout. A single press waits 0.4 s for a second one. */
+/* A short buzz that confirms a button press (boards with a motor, unless Vibration is off). */
+static void scout_haptic(void) { if (scout_vibe != SCOUT_VIBE_OFF) cyd_vibrate(1, 60); }
 static void scout_alert_buttons(bool boot, int64_t now) {
     static bool previous, held, pending;
     static int64_t down_at, up_at;
     if (boot && !previous) { down_at = now; held = false; }
-    if (boot && !held && now - down_at >= 800000) { held = true; pending = false; scout_ignore_last(now); }
+    if (boot && !held && now - down_at >= 800000) { held = true; pending = false; scout_haptic(); scout_ignore_last(now); }
     if (!boot && previous && !held && now - down_at >= 30000) {
+        scout_haptic();
         if (pending) { pending = false; scout_dismiss(now); }
         else { pending = true; up_at = now; }
     }

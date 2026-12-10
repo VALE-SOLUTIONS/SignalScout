@@ -26,7 +26,14 @@ typedef struct {
     scout_log_entry_t entries[SCOUT_LOG_CAPACITY];
 } scout_log_t;
 
-static scout_log_t scout_log = { .run = 1 };
+/* Without PSRAM the log lives in LP SRAM: static data must end below the RF dump bank (sram_guard.ld). */
+#if defined(ESP_PLATFORM) && !CONFIG_SPIRAM
+#include "esp_attr.h"
+#define SCOUT_LOG_RAM RTC_DATA_ATTR
+#else
+#define SCOUT_LOG_RAM
+#endif
+static SCOUT_LOG_RAM scout_log_t scout_log = { .run = 1 };
 static bool scout_log_dirty, scout_log_urgent;
 
 static const char *const scout_log_names[] = {

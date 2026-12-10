@@ -974,6 +974,21 @@ static uint8_t scout_swipe;   /* set by scout_touch_gate when a touch moved inst
 static int scout_swipe_dy;    /* that swipe's vertical travel in px (negative = upward) */
 #define SCOUT_DOUBLE_TAP_US 400000LL
 static int64_t scout_plot_tap_at;   /* a sweep-strip tap waiting to see if it is a double tap */
+/* The added Back button: press = previous page (known on release), hold 0.7 s = main menu. */
+static void scout_haptic(void);   /* scout_alerts.h */
+static void scout_back_button_input(int64_t now) {
+    static bool previous, held;
+    static int64_t down_at;
+    const bool down = cyd_back_button();
+    if (down && !previous) { down_at = now; held = false; }
+    if (down && !held && now - down_at >= 700000) {
+        held = true;
+        scout_haptic();
+        if (scout.page != SCOUT_MENU) { scout_open_page(SCOUT_MENU); scout.dirty = true; }
+    }
+    if (!down && previous && !held && now - down_at >= 30000) { scout_haptic(); scout_cycle_page(false); }
+    previous = down;
+}
 static void scout_input(void) {
     int x, y;
     bool down = scout_touch_gate(cyd_touch(&x, &y), &x, &y);   /* taps on release; 1.5 s hold = dismiss; dark screen rules */
@@ -1084,9 +1099,11 @@ static void scout_input(void) {
 #if CONFIG_CYD_C5_ENCODER
     scout_wheel_input(now);
 #endif
+    scout_alert_buttons(cyd_alert_button(), now);   /* BOOT navigates here: alerts need the added button */
 #else
-    scout_alert_buttons(boot, esp_timer_get_time());   /* BOOT: dismiss / ignore / mute (scout_alerts.h) */
+    scout_alert_buttons(boot || cyd_alert_button(), esp_timer_get_time());   /* BOOT: dismiss / ignore / mute (scout_alerts.h) */
 #endif
+    scout_back_button_input(esp_timer_get_time());
     scout.boot_down = boot;
 }
 static int scout_corner_inset(int radius, int row) {

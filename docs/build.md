@@ -36,6 +36,33 @@ idf.py -C firmware-src -B build-waveshare -DIDF_TARGET=esp32c5 "-DSDKCONFIG=buil
 
 Controls: BOOT short press = next page; hold ~1 s and release = the page's left button; hold 2 s = its right button (on the menu: rotate the screen). An optional rotary encoder (A IO15, B IO27, push TX/GPIO11) turns pages and scrolls the Signal Log. Without PSRAM there is no scan-page waterfall or fullscreen video. To flash, hold BOOT, tap RESET, release BOOT, then `esptool --before no-reset --after watchdog-reset write-flash @flash_args`.
 
+### Added buttons, buzzer and vibration motor
+
+These are build options (`idf.py menuconfig`, "NM-CYD-C5 display"), all off (`-1`) on boards that do not have the part:
+
+| Option | Part |
+|---|---|
+| `CYD_C5_ALERT_BUTTON_GPIO` | Press = mute / unmute, double press = dismiss / reacknowledge, hold = ignore the last alert |
+| `CYD_C5_BACK_BUTTON_GPIO` | Press = previous page, hold = main menu |
+| `..._BUTTON_RETURN` | For a button wired between two GPIOs: the pin held low as its ground (`-1` = wired to GND) |
+| `CYD_C5_BUZZER_GPIO` | Passive buzzer for the Geiger clicks |
+| `CYD_C5_VIBRATION_GPIO` | Vibration motor, through a transistor or MOSFET module: buzzes on alerts, Geiger clicks and added-button presses |
+| `CYD_C5_SOUND_DEFAULT`, `CYD_C5_VOLUME_DEFAULT`, `CYD_C5_VIBRATION_DEFAULT` | Starting values for boards that cannot open the Alerts page |
+
+Example for the Waveshare 1.47" board, as an extra defaults file added to the end of `$defaults`: a button across GPIO27 and GPIO9, one across GPIO1 and GPIO3, and a vibration motor driven from GPIO5.
+
+```
+CONFIG_CYD_C5_ALERT_BUTTON_GPIO=27
+CONFIG_CYD_C5_ALERT_BUTTON_RETURN=9
+CONFIG_CYD_C5_BACK_BUTTON_GPIO=1
+CONFIG_CYD_C5_BACK_BUTTON_RETURN=3
+CONFIG_CYD_C5_VIBRATION_GPIO=5
+CONFIG_CYD_C5_VIBRATION_DEFAULT=2
+# CONFIG_CYD_C5_ENCODER is not set
+```
+
+Keep GPIO13 and GPIO14 free: they are the USB data lines. The encoder must be off when a button uses one of its pins. On the 1.47" board GPIO5 is also the microSD data line, so a buzzer or motor there disables the card.
+
 ### Waveshare ESP32-C5-Touch-LCD-1.69 (stable personal-build baseline)
 
 The Waveshare 1.69" touch board (ESP32-C5HR8, 8 MB PSRAM, 16 MB flash, 240 x 280, CST816S touch) runs the full touch UI, with voice alerts, tones and Geiger clicks on its speaker (ES8311 codec), the PWR key (screen off / hold 3 s to power off) and a LiPo charge indicator from its BQ27220 fuel gauge. It has no RGB LED:
