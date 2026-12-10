@@ -144,6 +144,9 @@
     #restart { width: 100%; }
     .bench .hint { font-size: 14px; }
     .device-note { text-align: center; font-size: 13px; color: var(--muted); margin-top: 11px; }
+    body.embedded header, body.embedded footer, body.embedded #board-label, body.embedded #board-help { display: none; }
+    body.embedded main { padding: 0; max-width: none; }
+    .bar button.badge { background: none; border: 0; padding: .3em 0 .3em .6em; }
     @media (max-width: 700px) { .layout { grid-template-columns: 1fr; } }
     @media (prefers-reduced-motion: reduce) { .led { box-shadow: none !important; } }
   </style>
@@ -152,7 +155,7 @@
 <main>
   <header>
     <h1>SignalScout Offline Simulator</h1>
-    <p class="sub">Try the SignalScout 1.21.0 interface and controls with demo signals. No hardware or RF connection.</p>
+    <p class="sub">Try the SignalScout 1.23.0 interface and controls with demo signals. No hardware or RF connection.</p>
     <nav class="tool-links" aria-label="SignalScout tools"><a href="https://vale-solutions.github.io/SignalScout/">Online installer</a><a href="https://vale-solutions.github.io/SignalScout/simulator/">Online simulator</a><a href="https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Offline-Simulator">Simulator guide</a></nav>
     <!-- ONLINE_DOWNLOAD -->
   </header>
@@ -167,7 +170,7 @@
         <span class="touch-mark" id="touch-mark" hidden></span>
         <div class="power-countdown" id="power-countdown" hidden><strong>Powering off</strong><span id="power-count"></span><progress id="power-progress" max="3000" value="0"></progress></div>
       </div>
-      <div class="hardware" aria-label="Simulated hardware buttons"><button id="reset-press" aria-label="RST: restart device">RST</button><button id="boot-press" aria-label="BOOT: tap, double press or hold" aria-describedby="guide-buttons">BOOT</button><button id="power-press" aria-label="PWR: screen on or off; hold 3 seconds to power off" aria-describedby="guide-power" hidden>PWR</button></div>
+      <div class="hardware" aria-label="Simulated hardware buttons"><button id="reset-press" aria-label="RST: restart device">RST</button><button id="boot-press" aria-label="BOOT: tap, double press or hold" aria-describedby="guide-buttons">BOOT</button><button id="main-press" aria-label="MAIN: the added button; tap, double press or hold" aria-describedby="guide-buttons" hidden>MAIN</button><button id="power-press" aria-label="PWR: screen on or off; hold 3 seconds to power off" aria-describedby="guide-power" hidden>PWR</button></div>
       <span class="usb-port" aria-hidden="true"></span>
       </div>
       <p class="device-note"><span id="board-note"></span> · <span id="orientation-note"></span></p>
@@ -176,7 +179,7 @@
     <aside class="panel bench" aria-labelledby="sources-title">
       <h2 id="sources-title">Bench signals</h2>
       <p class="hint">Switch demo sources on or off. Set the analog band, channel and link quality to try different reception conditions.</p>
-      <label>Display board<select id="board"><option value="cyd">RockBase NM-CYD-C5</option><option value="watch">Waveshare C5 Touch LCD 1.69</option><option value="lcd147">Waveshare C5 LCD 1.47</option></select></label>
+      <label id="board-label">Display board<select id="board"><option value="cyd">RockBase NM-CYD-C5</option><option value="watch">Waveshare C5 Touch LCD 1.69</option><option value="lcd147">Waveshare C5 LCD 1.47</option></select></label>
       <p class="hint" id="board-help"></p>
       <button id="audio-enable" type="button">Enable demo audio</button>
       <button id="audio-test" type="button">Test audio</button>
@@ -185,7 +188,7 @@
       <p id="callout" class="hint" aria-live="polite"></p>
       <div class="sources" id="sources"></div>
       <div id="battery-controls" hidden><label>Demo battery <output id="battery-value">76%</output><input id="battery" type="range" min="0" max="100" value="76"></label><label><input id="charging" type="checkbox"> Charging</label></div>
-      <button id="restart" type="button">Restart simulated CYD</button>
+      <button id="restart" type="button">Restart simulated board</button>
       <p class="device-note">Signal levels and timing are illustrative.</p>
     </aside>
   </div>
@@ -215,7 +218,7 @@
     control: { kind: "control", label: "Control Links", mhz: 2446, level: -53, unit: "dBFS", dbm: -56, quality: 88 },
     rid: { kind: "rid", label: "Remote ID", level: -61, unit: "dBm", dbm: -61, quality: 92 }
   };
-  const titles = { menu: "SignalScout", scan: "Video", spectrum: "Spectrum", settings: "Settings", display: "Display", alerts: "Alerts", signal: "Signal settings", control: "Control Links", rid: "RemoteID Check", log: "Signal Log", calibration: "Signal Calibration", analog: "Analog Video", digital: "Digital Video" };
+  const titles = { menu: "SignalScout", scan: "Video", spectrum: "Spectrum", settings: "Settings", display: "Display", alerts: "Alerts", battery: "Battery", signal: "Signal settings", control: "Control Links", rid: "RemoteID Check", log: "Signal Log", calibration: "Signal Calibration", analog: "Analog Video", digital: "Digital Video" };
   const startPages = { menu: "Main Menu", scan: "Video Scan", control: "Control Links", rid: "Remote ID", spectrum: "Spectrum", log: "Signal Log", settings: "Settings" };
   const tools = { analog: "Analog Video", digital: "Digital Video", control: "Control Links", rid: "Remote ID" };
   const phases = ["analog", "digital", "control", "rid"];
@@ -241,7 +244,14 @@
   };
   const alertOptions = { voice:["On","Off"], repeat:["Single","Continuous","Limited"], minutes:[1,2,5,10,15], style:["Detailed","Simple"], clicks:["Off","On"], pack:["Classic","Cricket","Scritch","Warble","Ticking"], flash:["On","Off"], led:["On","Off"], volume:["Medium","High","Low"], vibration:["Alerts","+ Geiger","Off"], vibeLevel:["High","Low","Medium"], sensitivity:["Medium","High","Low"] };
   for (const [name,values] of Object.entries(alertOptions)) settings.alerts[name] = values.includes(saved.alerts?.[name]) ? saved.alerts[name] : values[0];
-  const profile = () => profiles[settings.board];
+  /* The parts fitted: set by the Configurator when this page is embedded in the installer. */
+  const parts = { cyd: { speaker: true, motor: true }, watch: { speaker: true, mah: 500 }, lcd147: { addon: "motor" } };
+  const profile = () => {
+    const base = profiles[settings.board], part = parts[settings.board];
+    if (settings.board === "cyd") return { ...base, click: part.speaker, vibe: part.motor };
+    if (settings.board === "watch") return { ...base, voice: part.speaker, click: part.speaker };
+    return { ...base, click: part.addon === "buzzer", vibe: part.addon === "motor", sd: part.addon !== "buzzer" };
+  };
   const references = Object.fromEntries(phases
     .filter(kind => Object.hasOwn(examples, saved.references?.[kind]) && examples[saved.references[kind]].kind === kind)
     .map(kind => [kind, saved.references[kind]]));
@@ -257,7 +267,7 @@
     waterfall: false, fullscreen: false, editor: "", graph24: false, hold: false,
     calibration: null, logItem: null, notice: "", pattern: 0, format: "NTSC", ledUntil: 0,
     seen: {}, analogId: "r4", analogQuality: 96, on: { analog: true, digital: false, control: false, rid: false },
-    signalKind: "analog", alertPage: 0, toastUntil: 0, snoozeUntil: 0, snoozed: {}, ignored: [], lastAlert: null, said: {},
+    signalKind: "analog", alertPage: 0, toastUntil: 0, friendly: new Set(), zeroUntil: 0, said: {},
     dark: false, off: false, battery: 76, charging: false, lastBattery: 0, lastClick: 0, audio: false, wallpaper: 0
   };
   const activeId = kind => state.on[kind] ? (kind === "analog" ? state.analogId : kind) : null;
@@ -287,7 +297,7 @@
     $("audio-enable").textContent=state.audio?"Disable demo audio":"Enable demo audio";
     $("audio-clicks").hidden=!profile().click||settings.alerts.clicks==="On";
     if(!supported)$("audio-status").textContent="This board has no speaker or buzzer.";
-    else $("audio-status").textContent=(state.audio?"Audio enabled. ":"Audio disabled — click Enable demo audio or Test audio. ")+(profile().voice?"Watch voice: "+settings.alerts.voice+". ":"CYD supports clicks, not voice. ")+"Geiger clicks: "+settings.alerts.clicks+"."+(settings.muted?" Live alerts are muted.":"");
+    else $("audio-status").textContent=(state.audio?"Audio enabled. ":"Audio disabled — click Enable demo audio or Test audio. ")+(profile().voice?"Voice: "+settings.alerts.voice+". ":"This board plays clicks, not voice. ")+"Geiger clicks: "+settings.alerts.clicks+"."+(settings.muted?" Live alerts are muted.":"");
   }
   async function startAudio() {
     if(!profile().voice&&!profile().click)return false;
@@ -353,12 +363,25 @@
   }
   function toast(text) { $("toast").textContent=text; state.toastUntil=performance.now()+1500; }
   function mute() { stopAudio();settings.muted=!settings.muted;persist();say([settings.muted?"MUTED":"UNMUTED"]);toast(settings.muted?"Alerts Muted":"Alerts On");if(state.page==="alerts")render(); }
-  function dismiss() {
+  const isFriendly = id => state.friendly.has(id);
+  function zero() {
     stopAudio();
-    if (performance.now()<state.snoozeUntil) { state.snoozeUntil=0;state.said={};say(["REACKNOWLEDGED"]);toast("Alert Reacknowledged"); }
-    else { state.snoozed=Object.fromEntries(phases.map(kind=>[kind,{id:activeId(kind),level:alertLevel(kind)}]));state.snoozeUntil=performance.now()+300000;say(["SNOOZED"]);toast("Dismissed Alert"); }
+    const wanted = phases.some(kind => activeId(kind) && !isFriendly(activeId(kind)));
+    if (state.zeroUntil || state.friendly.size && !wanted) {
+      state.friendly.clear(); state.zeroUntil = 0; state.said = {};
+      say(["REACKNOWLEDGED"]); toast("Zero Cleared");
+    } else { state.zeroUntil = performance.now() + 15000; say(["IGNORED"]); toast("Zeroing..."); }
+    updateMenuReadings();
   }
-  function ignore() { stopAudio();if(state.lastAlert){state.ignored.push(state.lastAlert.id);state.ignored=state.ignored.slice(-8);say(["IGNORED"]);toast("Alert Ignored");}else toast("No alert to ignore"); }
+  function updateZero(now) {
+    if (!state.zeroUntil) return;
+    for (const kind of phases) if (activeId(kind)) state.friendly.add(activeId(kind));
+    if (now < state.zeroUntil) return;
+    state.zeroUntil = 0;
+    toast(state.friendly.size ? `Zeroed: ${state.friendly.size} friendly` : "Zero: nothing found");
+    updateMenuReadings();
+  }
+  function setDark(dark) { state.dark = dark; render(); }
   function alertLevel(kind) {
     const id=activeId(kind);
     if(!id || (state.page!=="menu" && state.page!=="scan" && !state.seen[kind]))return 0;
@@ -368,9 +391,9 @@
     return 3;
   }
   function alertAllowed(kind,level) {
-    const id=activeId(kind),snoozed=state.snoozed[kind];
+    const id=activeId(kind);
     return level>=(settings.alerts.sensitivity==="Low"?3:settings.alerts.sensitivity==="High"?1:2)
-      && !state.ignored.includes(id) && !(performance.now()<state.snoozeUntil && snoozed?.id===id && level<=snoozed.level);
+      && !state.zeroUntil && !isFriendly(id);
   }
   function observe(id) {
     state.seen[examples[id].kind] = id;
@@ -410,7 +433,7 @@
   }
   function menuReadings(kind) {
     const id = state.seen[kind];
-    if (!isActive(id)) return { detected: false, result: "No recent detection", metrics: "" };
+    if (!isActive(id) || state.zeroUntil || isFriendly(id)) return { detected: false, result: "No recent detection", metrics: "" };
     const prompt = { digital: "Digital signal", control: "Likely ELRS" }[kind];
     return {
       detected: true,
@@ -427,12 +450,13 @@
       card.querySelector(".metrics").textContent = reading.metrics;
     }
   }
+  const phaseText = () => state.zeroUntil ? "Zeroing: learning signals" : `Checking ${tools[phases[state.phase]].toLowerCase()}…` + (state.friendly.size ? ` / ${state.friendly.size} friendly` : "");
   function menu() {
     const cards = phases.map(kind => {
       return button(`${tools[kind]}<span class="result"></span><span class="metrics"></span>`,
         "view-" + kind, `class="pick" style="--signal:${colors[kind]}" data-menu-card="${kind}"`);
     });
-    return `<p class="reading" id="menu-phase">Checking ${tools[phases[state.phase]].toLowerCase()}…</p><div class="stack menu-cards">${cards.join("")}</div>
+    return `<p class="reading" id="menu-phase">${phaseText()}</p><div class="stack menu-cards">${cards.join("")}</div>
       <div class="pair">${button("Spectrum", "open-spectrum")}${button("Settings", "open-settings")}
       ${button("Signal Log", "open-log")}${button("Alerts", "open-alerts")}</div>`;
   }
@@ -468,7 +492,17 @@
       +row("Wallpaper",settings.wallpaper,"wallpaper")+(profile().sd?button("Next wallpaper image","next-image",'class="row"'):"")
       +(profile().psram?row("Button opacity",settings.opacity+"%","opacity"):"")
       +row("Start page",startPages[settings.startup],"startup")
-      +(settings.board==="cyd"?button("Calibrate touch","touch-cal",'class="row"'):"");
+      +(settings.board==="cyd"?button("Calibrate touch","touch-cal",'class="row"'):"")
+      +(settings.board==="watch"?button("Battery","open-battery",'class="row"'):"");
+  }
+  /* Demo readings: the firmware measures the real current and voltage. */
+  function batteryPage() {
+    const draw = 142, size = parts.watch.mah, hours = mah => { const m = Math.round(mah / draw * 60); return m < 60 ? m + " min" : Math.floor(m / 60) + " h " + String(m % 60).padStart(2, "0") + " m"; };
+    const left = size * state.battery / 100;
+    return row("Charge", state.battery + "%  " + Math.round(left) + " mAh", "none") + row("Time left", state.charging ? "Charging" : hours(left), "none")
+      + row("Right now", (3.5 + state.battery / 143).toFixed(2) + " V  " + (state.charging ? "250" : "-" + draw) + " mA", "none")
+      + row("This run", "1:12 h  171 mAh", "none") + row("Average draw", draw + " mA", "none") + row("Battery life", hours(size), "none")
+      + row("Battery size", size + " mAh", "battery-size") + button("Reset history", "battery-reset", 'class="row"');
   }
   function alertRows() {
     const p=profile(),names=[];
@@ -539,22 +573,23 @@
     updateGuide();
     $("orientation-note").textContent = (state.fullscreen ? "Landscape" : settings.orientation)+(settings.flipped?" · flipped":"");
     $("power-press").hidden = $("battery-controls").hidden = settings.board!=="watch";
+    $("main-press").hidden = profile().touch === true;
     screen.dataset.flipped = settings.flipped;
     screen.style.setProperty("--opacity",settings.opacity/100);
     screen.dataset.page = page;
     screen.dataset.wallpaper = profile().sd && (settings.wallpaper === "All" || (settings.wallpaper === "Main" && page === "menu"));
     if (state.off || state.dark) {
-      screen.innerHTML='<div class="screen-off">'+(state.off?"Powered off — press PWR to start":"Screen off — press PWR to wake")+'</div>';
+      screen.innerHTML='<div class="screen-off">'+(state.off?"Powered off — press PWR to start":"Screen off — press the main button to wake")+'</div>';
     } else if(state.fullGraph) {
       screen.innerHTML=graph(state.fullGraph,true,"exit-graph");
     } else if (page === "scan" && state.fullscreen && state.lock) {
       screen.innerHTML = `<div class="full">${video()}</div>`;
     } else {
       const title = page === "calibration" && state.calibration ? tools[state.calibration.kind] : page==="signal"?tools[state.signalKind]:titles[page];
-      const badge = page === "scan" && !state.editor ? `<span class="badge">${state.status}</span>` : page==="menu"?`<span class="badge">${settings.board==="watch"?state.battery+"%"+(state.charging?" ⚡":""):"v1.21.0"}</span>`:page==="alerts"&&settings.muted?'<span class="badge">MUTED</span>':"";
+      const badge = page === "scan" && !state.editor ? `<span class="badge">${state.status}</span>` : page==="menu"?(settings.board==="watch"?button(state.battery+"%"+(state.charging?" ⚡":""),"open-battery",'class="badge" aria-label="Battery"'):`<span class="badge">v1.23.0</span>`):page==="alerts"&&settings.muted?'<span class="badge">MUTED</span>':"";
       const header = `<div class="bar">${page === "menu" ? "" : button("Back", "back")}<h2>${title}</h2>${badge}</div>`;
       const pages = {
-        menu, scan: scanner, settings: config, display: displaySettings, alerts: alertsPage, calibration, log: signalLog,
+        menu, scan: scanner, settings: config, display: displaySettings, battery: batteryPage, alerts: alertsPage, calibration, log: signalLog,
         signal: () => (state.signalKind==="analog"?row("Auto rescan",settings.rescan?"On":"Off","auto-rescan"):"")+button("Calibrate "+tools[state.signalKind],"calibrate-kind",'class="row"'),
         spectrum: () => graph("sweep", true) + graph("waterfall", true) + bandAxis(state.graph24)
           + `<div class="actions">${button(state.hold ? "Resume" : "Hold", "hold")}${button(state.graph24 ? "5.8 GHz" : "2.4 GHz", "spectrum-band")}</div>`,
@@ -732,7 +767,7 @@
         else if (state.editor) { state.editor = ""; tune(state.tune); }
         else if (state.logItem) state.logItem = null;
         else if (state.page === "calibration" && state.calibration) state.calibration = null;
-        else { open(["calibration","display","alerts","signal"].includes(state.page)?"settings":"menu"); return; }
+        else { open(["calibration","display","alerts","signal","battery"].includes(state.page)?"settings":"menu"); return; }
         state.notice = "";
         break;
       case "fullscreen": state.fullscreen = !state.fullscreen; break;
@@ -757,7 +792,9 @@
       case "test-alerts": state.ledUntil=performance.now()+3000;await previewAudio();toast("Test alerts");$("callout").textContent="Demo alert test: four signal colours, sound and vibration indicators.";break;
       case "calibrate-kind": state.calibration={kind:state.signalKind,stage:"setup",result:null};open("calibration");break;
       case "exit-graph": state.fullGraph="";break;
-      case "wake": state.dark=false;break;
+      case "none": return;
+      case "battery-size": {const sizes=[100,150,200,250,300,350,400,450,500,600,700,800,1000,1200,1500,2000,2500,3000];parts.watch.mah=sizes.find(size=>size>parts.watch.mah)||sizes[0];break;}
+      case "battery-reset": toast("History reset");return;
       case "wallpaper": settings.wallpaper = { Main: "All", All: "Off", Off: "Main" }[settings.wallpaper]; persist(); break;
       case "startup": {
         const pages = Object.keys(startPages);
@@ -842,7 +879,7 @@
     if (state.page === "menu") updateMenuReadings();
     else if (state.page === "scan" && state.lock && !state.editor) render();
   });
-  function restartDevice() {cancelHardware();stopAudio();Object.assign(state,{dark:false,off:false,ignored:[],snoozeUntil:0,said:{},lastAlert:null,fullscreen:false,fullGraph:"",editor:"",logItem:null});$("toast").textContent="";open(profile().touch?settings.startup:"menu");$("button-feedback").textContent="Device restarted · saved settings kept";}
+  function restartDevice() {cancelHardware();stopAudio();Object.assign(state,{dark:false,off:false,zeroUntil:0,friendly:new Set(),said:{},fullscreen:false,fullGraph:"",editor:"",logItem:null});$("toast").textContent="";open(profile().touch?settings.startup:"menu");$("button-feedback").textContent="Device restarted · saved settings kept";}
   $("restart").addEventListener("click",restartDevice);
   $("reset-press").addEventListener("click",restartDevice);
   $("board").addEventListener("change",event=>{cancelHardware();stopAudio();settings.board=event.target.value;state.said={};persist();state.alertPage=0;state.dark=state.off=false;state.fullscreen=false;state.fullGraph="";open("menu");});
@@ -859,9 +896,9 @@
   function updateGuide() {
     const touch=profile().touch;
     $("guide-title").textContent=profile().name+" · controls";
-    $("guide-screen").textContent=state.off?"Powered off. Press PWR to start again, or press RST to restart.":state.dark?"Display asleep; scanning and alerts continue. Press PWR to wake.":!touch?"This display has no touch. Use BOOT to navigate; tapping the display does nothing.":state.fullscreen||state.fullGraph?"Full-screen view: tap the video/plot or swipe left to leave full screen.":state.page==="scan"?"Tap the video for full-screen landscape. Use the buttons below the video to scan or tune. Swipe left for Back.":state.page==="menu"?"Tap a signal card to open it, or swipe left to open the detected signal. Tap Settings for Display and Alerts. Swipe up/down to change pages.":state.page==="log"?"Tap an entry for details. Drag up/down to scroll the log. Swipe left for Back.":"Tap a control to change it. Swipe left for Back; swipe up/down to change pages. Hold the display still for 1.5 s to mute/unmute without tapping a control.";
+    $("guide-screen").textContent=state.off?"Powered off. Press PWR to start again, or press RST to restart.":state.dark?"Display asleep to save power; scanning and alerts continue. Press the main button to wake it.":!touch?"This display has no touch. BOOT changes pages and MAIN is the added button; tapping the display does nothing.":state.fullscreen||state.fullGraph?"Full-screen view: tap the video/plot or swipe left to leave full screen.":state.page==="scan"?"Tap the video for full-screen landscape. Use the buttons below the video to scan or tune. Swipe left for Back.":state.page==="menu"?"Tap a signal card to open it, or swipe left to open the detected signal. Tap Settings for Display and Alerts. Swipe up/down to change pages.":state.page==="log"?"Tap an entry for details. Drag up/down to scroll the log. Swipe left for Back.":"Tap a control to change it. Swipe left for Back; swipe up/down to change pages. Hold the display still for 1.5 s to mute/unmute without tapping a control.";
     const actions=state.page==="menu"?["open Analog Video","rotate the display"]:state.page==="spectrum"?[state.hold?"resume the plot":"hold the plot","change 2.4 / 5.8 GHz band"]:state.page==="scan"?[state.mode==="auto"?"switch to Manual":"switch to Autoscan",state.mode==="manual"?"step to the next channel":state.lock?"continue scanning":"rescan"]:state.page==="log"?["save CSV","clear the log"]:["no action on this page","no action on this page"];
-    $("guide-buttons").textContent=touch?"BOOT: tap = mute/unmute; double press within 0.4 s = dismiss for 5 min / reacknowledge; hold 0.8 s = ignore the last alert. A single tap waits for the double-press window.":`BOOT: tap = next page; hold 0.7–2 s then release = ${actions[0]}; hold 2 s = ${actions[1]}.`;
+    $("guide-buttons").textContent=touch?"BOOT is the main button: tap = screen off/on; double press within 0.4 s = mute/unmute; hold 0.8 s = Zero (what is on air becomes friendly). A single tap waits for the double-press window.":`MAIN (the added button): tap = screen off/on; double press = mute/unmute; hold 0.8 s = Zero. BOOT: tap = next page; hold 0.7–2 s then release = ${actions[0]}; hold 2 s = ${actions[1]}.`;
     $("guide-power").textContent=settings.board==="watch"?"PWR: tap = display off/on; hold 3 s = power off (release early to cancel); press while powered off = restart. RST restarts and keeps saved settings.":"RST restarts the device and keeps saved settings. BOOT and RST are the physical controls; no power key on this board.";
   }
   let pendingBoot=0;
@@ -881,20 +918,22 @@
       render();
     } else if(state.page==="log"&&!state.logItem){if(right){if(window.confirm("Clear the simulated signal log?")){log.length=0;persist();}}else saveLog();render();}
   }
+  const isMain=id=>id==="main-press"||id==="boot-press"&&profile().touch;
   function beginHardware(id) {
     if(hardwarePresses.has(id)||state.off&&id!=="power-press")return;
     if(id==="power-press"&&state.off){restartDevice();return;}
     const press={at:performance.now(),fired:false,timer:0};hardwarePresses.set(id,press);$(id).dataset.pressed="true";
-    if(id==="boot-press")$("button-feedback").textContent="BOOT held…";
+    if(id!=="power-press")$("button-feedback").textContent=$(id).textContent+" held…";
+    if(id==="boot-press"&&!isMain(id)&&state.dark){press.fired=true;setDark(false);$("button-feedback").textContent="BOOT · screen on";}
     press.timer=setInterval(()=>{
       const elapsed=performance.now()-press.at;
       if(press.fired)return;
       if(id==="power-press"){
         if(elapsed>=600){if(state.dark){state.dark=false;render();}$("power-countdown").hidden=false;$("power-count").textContent=`Release to cancel · ${Math.max(0,3-Math.floor(elapsed/1000))}`;$("power-progress").value=elapsed;$("button-feedback").textContent=`Powering off in ${Math.max(0,3-Math.floor(elapsed/1000))}… release to cancel`;}
         if(elapsed>=3000){press.fired=true;stopAudio();say(["POWER_OFF"]);state.off=true;state.dark=false;$("power-countdown").hidden=true;render();$("button-feedback").textContent="Powered off · press PWR to start again";}
-      }else if(profile().touch&&elapsed>=800){press.fired=true;clearTimeout(pendingBoot);pendingBoot=0;ignore();$("button-feedback").textContent="BOOT hold · ignore last alert";}
-      else if(!profile().touch&&elapsed>=2000){press.fired=true;bootAction(true);$("button-feedback").textContent="BOOT 2 s hold · right action";}
-      else if(!profile().touch&&elapsed>=700)$("button-feedback").textContent="Release for left action; keep holding to 2 s for right action";
+      }else if(isMain(id)){if(elapsed>=800){press.fired=true;clearTimeout(pendingBoot);pendingBoot=0;zero();$("button-feedback").textContent="Hold · Zero";}}
+      else if(elapsed>=2000){press.fired=true;bootAction(true);$("button-feedback").textContent="BOOT 2 s hold · right action";}
+      else if(elapsed>=700)$("button-feedback").textContent="Release for left action; keep holding to 2 s for right action";
     },25);
   }
   function endHardware(id,cancel=false) {
@@ -908,11 +947,11 @@
     if(id==="power-press"){
       if(elapsed<600){state.dark=!state.dark;render();$("button-feedback").textContent=state.dark?"Display off · scanning and alerts continue":"Display awake";}
       else $("button-feedback").textContent="Power off canceled · device still running";
-    }else if(!profile().touch){if(elapsed>=700)bootAction(false);else cyclePage();}
-    else if(pendingBoot){clearTimeout(pendingBoot);pendingBoot=0;dismiss();$("button-feedback").textContent="BOOT double press · dismiss / reacknowledge";}
-    else{pendingBoot=setTimeout(function finishTap(){if(hardwarePresses.has("boot-press")){pendingBoot=setTimeout(finishTap,25);return;}pendingBoot=0;mute();$("button-feedback").textContent="BOOT tap · "+(settings.muted?"alerts muted":"alerts on");},400);}
+    }else if(!isMain(id)){if(elapsed>=700)bootAction(false);else cyclePage();}
+    else if(pendingBoot){clearTimeout(pendingBoot);pendingBoot=0;mute();$("button-feedback").textContent="Double press · "+(settings.muted?"alerts muted":"alerts on");}
+    else{pendingBoot=setTimeout(function finishTap(){if(hardwarePresses.has(id)){pendingBoot=setTimeout(finishTap,25);return;}pendingBoot=0;setDark(!state.dark);$("button-feedback").textContent="Tap · screen "+(state.dark?"off":"on");},400);}
   }
-  for(const id of ["boot-press","power-press"]){
+  for(const id of ["boot-press","main-press","power-press"]){
     const key=$(id);
     key.addEventListener("pointerdown",e=>{if(e.button!==0)return;e.preventDefault();key.focus();key.setPointerCapture(e.pointerId);beginHardware(id);});
     key.addEventListener("pointerup",()=>endHardware(id));
@@ -960,15 +999,16 @@
   function updateAlerts(now) {
     if(state.toastUntil&&now>=state.toastUntil){$("toast").textContent="";state.toastUntil=0;}
     if(state.off)return;
-    let showing=null;
+    updateZero(now);
+    const active=[];
     for(const kind of phases){
       const id=activeId(kind),level=alertLevel(kind);
       if(!id || !alertAllowed(kind,level))continue;
-      if(!showing)showing={id,kind,level};
+      active.push({id,kind,level});
       const previous=state.said[kind],repeat=settings.alerts.repeat;
       const due=!previous||previous.id!==id||level>previous.level||repeat==="Continuous"&&now-previous.at>=10000||repeat==="Limited"&&now-previous.at>=settings.alerts.minutes*60000;
       if(due){
-        state.lastAlert={id,kind,level};state.said[kind]={id,level,at:now};
+        state.said[kind]={id,level,at:now};
         const confidence=["","POSSIBLE","LIKELY","CLOSE","IMMINENT"][level];
         const type={analog:"ANALOG",digital:"DIGITAL",control:"ELRS",rid:"REMOTE_ID"}[kind];
         const simple={analog:"SIMPLE_ANALOG",digital:"SIMPLE_DIGITAL",control:"SIMPLE_CONTROL",rid:"SIMPLE_REMOTE"}[kind];
@@ -977,6 +1017,7 @@
         if(!settings.muted&&settings.alerts.voice==="On")say(names);
       }
     }
+    const showing=active[Math.floor(now/600)%active.length];   /* several signals take turns */
     const test=now<state.ledUntil;
     const kind=test?phases[Math.floor((state.ledUntil-now)/750)%4]:showing?.kind;
     const pulse=test||showing&&(reducedMotion.matches||Math.floor(now/Math.max(100,1000/(showing.level*2)))%2===0);
@@ -1007,7 +1048,7 @@
       if (state.page === "menu") {
         state.phase = (state.phase + 1) % phases.length;
         const phaseLabel=$("menu-phase");
-        if(phaseLabel)phaseLabel.textContent = `Checking ${tools[phases[state.phase]].toLowerCase()}…`;
+        if(phaseLabel)phaseLabel.textContent = phaseText();
         updateMenuReadings();
       }
     }
@@ -1015,6 +1056,20 @@
     updateAlerts(now);
   }, 125);
   open(profile().touch?settings.startup:"menu");
+  /* Inside the installer page: its board picker and Configurator drive this one. */
+  if (window.parent !== window) {
+    document.body.classList.add("embedded");
+    const tell = message => window.parent.postMessage({ scout: message, height: document.querySelector("main").offsetHeight }, "*");
+    window.addEventListener("message", event => {
+      const choice = event.source === window.parent && event.data?.scoutConfig;
+      if (!choice || !Object.hasOwn(profiles, choice.board)) return;
+      Object.assign(parts[choice.board], choice.parts);
+      if (choice.board !== settings.board) { $("board").value = choice.board; $("board").dispatchEvent(new Event("change")); }
+      else { state.alertPage = 0; render(); }
+    });
+    new ResizeObserver(() => tell("size")).observe(document.querySelector("main"));
+    tell("ready");
+  }
 </script>
 </body>
 </html>

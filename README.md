@@ -32,9 +32,9 @@ Bluetooth names. [Release notes](docs/releases/v1.23.0.md).
 - Several signals at once take turns on the LED and screen edge, each in its own color
 - Power button (blank screen / power off)
 - Support for multiple ESP32-C5 boards (NM-CYD-C5, Waveshare 1.69, Waveshare 1.47, NiceMCU Mini)
-- Battery monitoring and low/critical warnings (on 1.69" board)
-- One-click browser installer (online + offline)
-- Browser simulator (online + offline)
+- Battery page on the 1.69" board: charge, time left, average draw and how long a full battery lasts, from your battery's mAh
+- Low and critical battery warnings (on 1.69" board)
+- One web page with a Simulator, a Configurator (speaker, buzzer, motor, battery size) and a Flasher, online or offline
 Source build instructions
 
 ## Pick your board
@@ -69,16 +69,16 @@ Buttons go straight across their two pins, with no GND wire. [Wiring details](do
 
 1. **Choose** the [online installer](https://vale-solutions.github.io/SignalScout/), or use its [Download offline installer](https://vale-solutions.github.io/SignalScout/SignalScout-1.23.0-Offline-Flasher.html) link for a self-contained copy with all four board packages.
 2. **Open** the online page or downloaded file in desktop **Chrome** or **Edge**. The online installer needs internet; the downloaded installer works offline.
-3. **Select your exact board model**, connect USB, then click **Connect board** and **Install**. Follow the selected board's download-mode instructions. Both installers check the chip, matching flash size, firmware integrity and write verification.
+3. **Select your exact board model.** Try it in the **Simulator** and choose your parts and battery size in the **Configurator** if you like. In the **Flasher**, connect USB, then click **Connect board** and **Install**. Follow the selected board's download-mode instructions. Both installers check the chip, matching flash size, firmware integrity and write verification.
 
 Both tools are available online and as self-contained offline downloads:
 
 | Tool | Open online | Download for offline use |
 |---|---|---|
-| Installer | [Select your board and install](https://vale-solutions.github.io/SignalScout/) | [Offline installer — all four C5 boards](https://vale-solutions.github.io/SignalScout/SignalScout-1.23.0-Offline-Flasher.html) |
-| Simulator | [Try the simulator](https://vale-solutions.github.io/SignalScout/simulator/) | [Offline simulator](https://vale-solutions.github.io/SignalScout/SignalScout-1.23.0-Offline-Simulator.html) |
+| Simulator, Configurator and Flasher | [Open the page](https://vale-solutions.github.io/SignalScout/) | [Offline page — all four C5 boards](https://vale-solutions.github.io/SignalScout/SignalScout-1.23.0-Offline-Flasher.html) |
+| Simulator only | [Try the simulator](https://vale-solutions.github.io/SignalScout/simulator/) | [Offline simulator](https://vale-solutions.github.io/SignalScout/SignalScout-1.23.0-Offline-Simulator.html) |
 
-Each online tool offers its own offline download. The simulator needs no hardware and uses demo signals; it now models the 1.21 Settings, Display and Alerts controls for all three display boards ([guide](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Offline-Simulator)).
+Each online tool offers its own offline download. The simulator needs no hardware and uses demo signals; it models the Settings, Display, Alerts, Battery and button controls for all three display boards ([guide](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Offline-Simulator)).
 
 > All three display boards use the stable personal-build line (user-reported), now firmware 1.23.0. Headless remains experimental and reports 1.21.0-headless. Every package records its source and configuration under [firmware](firmware). [Build SignalScout yourself](docs/build.md).
 
@@ -209,6 +209,19 @@ Plug a 3.7 V LiPo into the MX1.25 battery socket. The menu's top-right corner sh
 ```
 SignalScout        [███░] 76%     green above 50 %, yellow 21-50 %, red 20 % or less, teal while charging
 ```
+
+**Tap the charge** (or open Settings → Display → Battery) for the Battery page:
+
+| Row | Meaning |
+|---|---|
+| Charge | Percent and mAh left |
+| Time left | At the average draw of the last 10 minutes |
+| Right now | Battery voltage and current; minus means discharging |
+| This run | Time and mAh used since the last charge |
+| Average draw, Battery life | Over all tracked use: the draw, and how long a full battery lasts at it |
+| Battery size | Tap to change, or enter the exact mAh in the Configurator |
+
+The board counts the measured current against your battery size and corrects the count slowly with the voltage. Enter the battery size first: without it the board shows the gauge chip's own estimate, which does not know your battery. An old battery holds less than its printed mAh, so it will run out sooner than shown. The history is saved every 10 minutes and survives restarts.
 
 In landscape only the icon is shown. Without a battery the firmware version is shown there instead. Press **PWR** to blank the screen (alerts still sound; tap the screen to wake it during an alert), and hold it for **3 s** to power off.
 

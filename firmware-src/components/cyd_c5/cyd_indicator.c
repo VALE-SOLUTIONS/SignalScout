@@ -32,9 +32,17 @@ static atomic_bool led_on = true, sound_on, test_requested;
 #define FRAME_SYMBOLS 25
 static rmt_symbol_word_t (*frames)[FRAME_SYMBOLS];
 
-#if CONFIG_CYD_C5_BUZZER_GPIO >= 0
+static int buzzer_pin = CONFIG_CYD_C5_BUZZER_GPIO, vibration_pin = CONFIG_CYD_C5_VIBRATION_GPIO;
+static bool codec_speaker = CYD_HAS_CODEC;
+void cyd_set_parts(int buzzer, int vibration, bool speaker) {
+    buzzer_pin = buzzer;
+    vibration_pin = vibration;
+    codec_speaker = CYD_HAS_CODEC && speaker;
+}
+int cyd_buzzer_pin(void) { return buzzer_pin; }
+int cyd_vibration_pin(void) { return vibration_pin; }
+bool cyd_has_clicks(void) { return buzzer_pin >= 0 || codec_speaker; }
 static bool click_ready;
-#endif
 static atomic_uint click_ticks = FLASH_TICKS;   /* burst length: the buzzer's volume setting */
 static atomic_uint click_pack;                  /* CYD_CLICK_*: the sound of each click (the watch's packs) */
 void cyd_click_pack(unsigned pack) { atomic_store(&click_pack, pack < CYD_CLICK_PACKS ? pack : CYD_CLICK_CLASSIC); }
@@ -59,7 +67,6 @@ void cyd_vibrate_level(unsigned level) {
     static const unsigned duty[3] = {420, 700, 1024};   /* Low 41 %, Medium 68 %, High 100 % */
     atomic_store(&vib_duty, duty[level < 3 ? level : 2]);
 }
-#if CONFIG_CYD_C5_VIBRATION_GPIO >= 0
 static volatile bool vib_ready;
 static void vib_out(unsigned duty) {
     if (!vib_ready) return;
@@ -67,21 +74,17 @@ static void vib_out(unsigned duty) {
     ledc_update_duty(LEDC_LOW_SPEED_MODE, VIB_CHANNEL);
 }
 static void vib_attach(void) {
-    const ledc_channel_config_t vib_channel = {.gpio_num = CONFIG_CYD_C5_VIBRATION_GPIO, .speed_mode = LEDC_LOW_SPEED_MODE,
+    const ledc_channel_config_t vib_channel = {.gpio_num = vibration_pin, .speed_mode = LEDC_LOW_SPEED_MODE,
         .channel = VIB_CHANNEL, .timer_sel = VIB_TIMER, .duty = 0};
     vib_ready = ledc_channel_config(&vib_channel) == ESP_OK;
-    if (vib_ready) gpio_set_drive_capability(CONFIG_CYD_C5_VIBRATION_GPIO, GPIO_DRIVE_CAP_3);
+    if (vib_ready) gpio_set_drive_capability(vibration_pin, GPIO_DRIVE_CAP_3);
 }
-#endif
 void cyd_vibrate_pause(bool pause) {
-#if CONFIG_CYD_C5_VIBRATION_GPIO >= 0
+    if (vibration_pin < 0) return;
     if (!pause) { vib_attach(); return; }
     vib_ready = false;
-    gpio_set_direction(CONFIG_CYD_C5_VIBRATION_GPIO, GPIO_MODE_INPUT);   /* also unroutes the PWM signal */
-    gpio_set_pull_mode(CONFIG_CYD_C5_VIBRATION_GPIO, GPIO_PULLUP_ONLY);
-#else
-    (void)pause;
-#endif
+    gpio_set_direction(vibration_pin, GPIO_MODE_INPUT);   /* also unroutes the PWM signal */
+    gpio_set_pull_mode(vibration_pin, GPIO_PULLUP_ONLY);
 }
 void cyd_vibrate(unsigned pulses, unsigned on_ms) {
     unsigned ticks = on_ms * TICK_HZ / 1000;
@@ -90,7 +93,7 @@ void cyd_vibrate(unsigned pulses, unsigned on_ms) {
 }
 void cyd_vibrate_geiger(bool on) { atomic_store(&vib_geiger, on); }
 static void vib_step(bool geiger_flash) {
-#if CONFIG_CYD_C5_VIBRATION_GPIO >= 0
+    if (vibration_pin < 0) return;
     static unsigned pulses, on_ticks, count;
     static bool high;
     if (high && count == on_ticks - VIB_KICK_TICKS) vib_out(atomic_load(&vib_duty));   /* kick over */
@@ -110,15 +113,12 @@ static void vib_step(bool geiger_flash) {
         high = true; vib_out(1024);
         count = on_ticks;
     }
-#else
-    (void)geiger_flash;
-#endif
 }
 /* Click pitch per signal kind (cyd_signal_t), the base the sound packs vary around. */
-__attribute__((unused)) static const uint16_t click_base[CYD_SIGNAL_REMOTE_ID + 1] = {CLICK_HZ, 2500, 3300, 2000, 4000};
+static const uint16_t click_base[CYD_SIGNAL_REMOTE_ID + 1] = {CLICK_HZ, 2500, 3300, 2000, 4000};
 /* A click on the buzzer pin, one 8.3 ms tick at a time: its length in ticks, then the pitch of each
  * tick (0 = silent). Coarser than the codec's copy in cyd_audio.c, the same five characters. */
-__attribute__((unused)) static unsigned pack_ticks(unsigned pack, unsigned volume_ticks) {
+static unsigned pack_ticks(unsigned pack, unsigned volume_ticks) {
     switch (pack) {
     case CYD_CLICK_CRICKET: return 5;                                         /* three chirps */
     case CYD_CLICK_SCRITCH: return volume_ticks < 3 ? 3 : volume_ticks;
@@ -138,16 +138,11 @@ static unsigned pack_hz(unsigned pack, unsigned base, unsigned age) {
 }
 /* The buzzer pin: a square wave at hz (half duty), or silent at 0. */
 static void tone(unsigned hz) {
-#if CONFIG_CYD_C5_BUZZER_GPIO >= 0
     if (!click_ready) return;
     if (hz) ledc_set_freq(LEDC_LOW_SPEED_MODE, CLICK_TIMER, hz);
     ledc_set_duty(LEDC_LOW_SPEED_MODE, CLICK_CHANNEL, hz ? 512 : 0);
     ledc_update_duty(LEDC_LOW_SPEED_MODE, CLICK_CHANNEL);
-#else
-    (void)hz;
-#endif
 }
-#define HAS_CLICK (CONFIG_CYD_C5_BUZZER_GPIO >= 0 || CYD_HAS_CODEC)
 
 static atomic_uint last_kind;
 static _Atomic int64_t last_at;
@@ -182,16 +177,12 @@ static void tick(void *unused) {
         new_flash = true;
         atomic_store(&last_kind, kind);
         atomic_store(&last_at, now);
-        if (atomic_load(&sound_on)) {
-#if CONFIG_CYD_C5_BUZZER_GPIO >= 0
+        if (atomic_load(&sound_on) && buzzer_pin >= 0) {
             beep_pack = atomic_load(&click_pack);
             beep = pack_ticks(beep_pack, atomic_load(&click_ticks));
             beep_age = 0;
             beep_base = click_base[kind <= CYD_SIGNAL_REMOTE_ID ? kind : 0];
-#elif CYD_HAS_CODEC
-            cyd_audio_click(kind);   /* the codec plays the whole click itself, in the chosen pack */
-#endif
-        }
+        } else if (atomic_load(&sound_on)) cyd_audio_click(kind);   /* the codec plays the whole click itself, in the chosen pack */
     }
     if (beep) {   /* the click can outlast the LED flash (volume, pack) */
         if (beep_age < beep) tone(pack_hz(beep_pack, beep_base, beep_age++));
@@ -225,19 +216,19 @@ esp_err_t cyd_indicator_init(void) {
     if ((err = rmt_new_copy_encoder(&copy, &encoder)) != ESP_OK) goto fail;
     if ((err = rmt_enable(channel)) != ESP_OK) goto fail;
 #endif
-#if CONFIG_CYD_C5_BUZZER_GPIO >= 0
+    if (buzzer_pin >= 0) {
     const ledc_timer_config_t click_timer = {.speed_mode = LEDC_LOW_SPEED_MODE, .duty_resolution = LEDC_TIMER_10_BIT,
         .timer_num = CLICK_TIMER, .freq_hz = CLICK_HZ, .clk_cfg = LEDC_AUTO_CLK};
-    const ledc_channel_config_t click_channel = {.gpio_num = CONFIG_CYD_C5_BUZZER_GPIO, .speed_mode = LEDC_LOW_SPEED_MODE,
+    const ledc_channel_config_t click_channel = {.gpio_num = buzzer_pin, .speed_mode = LEDC_LOW_SPEED_MODE,
         .channel = CLICK_CHANNEL, .timer_sel = CLICK_TIMER, .duty = 0};
     click_ready = ledc_timer_config(&click_timer) == ESP_OK && ledc_channel_config(&click_channel) == ESP_OK;
-    if (click_ready) gpio_set_drive_capability(CONFIG_CYD_C5_BUZZER_GPIO, GPIO_DRIVE_CAP_3);   /* full drive: louder */
-#endif
-#if CONFIG_CYD_C5_VIBRATION_GPIO >= 0
+    if (click_ready) gpio_set_drive_capability(buzzer_pin, GPIO_DRIVE_CAP_3);   /* full drive: louder */
+    }
+    if (vibration_pin >= 0) {
     const ledc_timer_config_t vib_timer = {.speed_mode = LEDC_LOW_SPEED_MODE, .duty_resolution = LEDC_TIMER_10_BIT,
         .timer_num = VIB_TIMER, .freq_hz = 20000, .clk_cfg = LEDC_AUTO_CLK};
     if (ledc_timer_config(&vib_timer) == ESP_OK) vib_attach();
-#endif
+    }
     const esp_timer_create_args_t args = {.callback = tick, .name = "scout_led", .skip_unhandled_events = true};
     if ((err = esp_timer_create(&args, &timer)) != ESP_OK) goto disable;
     if ((err = esp_timer_start_periodic(timer, 1000000 / TICK_HZ)) == ESP_OK) return ESP_OK;
@@ -260,6 +251,6 @@ void cyd_indicator_signals(const unsigned *rate_hz) {
 }
 void cyd_indicator_enable(bool led, bool sound) {
     atomic_store(&led_on, led);
-    atomic_store(&sound_on, sound && HAS_CLICK);
+    atomic_store(&sound_on, sound && cyd_has_clicks());
 }
 void cyd_indicator_test(void) { if (timer) atomic_store(&test_requested, true); }

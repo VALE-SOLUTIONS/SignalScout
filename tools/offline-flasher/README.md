@@ -5,6 +5,14 @@ NM-CYD-C5, Waveshare 1.69 and Waveshare 1.47. The Mini (1.21.0-headless) package
 unchanged.
 Every package records its source and configuration.
 
+The page has three sections that share one board: **Simulator** (the self-contained
+demo from `tools/offline-simulator`, in a sandboxed frame), **Configurator** and
+**Flasher**. The Configurator's choices go into one 4 KB sector at `0x12000`, in the
+unused gap before the app: a 32-byte record with a board number and CRC-32, described
+in `firmware-src/main/common/device_options.h`. Firmware ignores a record that is
+damaged or made for another board. **Update configuration only** writes just that
+sector.
+
 Both installers offer a **Board model** selector with a separate firmware package
 for each supported C5 variant: **RockBase NM-CYD-C5**, **Waveshare C5 Touch LCD 1.69**,
 **Waveshare C5 LCD 1.47** and **NiceMCU C5 Mini (headless)**. The three display builds use the stable personal-build baseline (user-reported),

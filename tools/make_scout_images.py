@@ -57,6 +57,16 @@ def render(board='nm-cyd-c5', output=None, walkthrough=False):
 #include "scout_signal_cal.h"
 #include "scout_remote_id.h"
 #include "scout_zero.h"
+#include "battery_meter.h"
+#include "device_options.h"
+static device_options_t scout_options;
+static battery_meter_t scout_meter;
+static bool scout_battery_present;
+static bool scout_battery(int *percent,bool *charging) { *percent=battery_percent(&scout_meter);*charging=scout_meter.charging;return scout_battery_present; }
+int64_t esp_timer_get_time(void) { return 1000000; }
+int cyd_buzzer_pin(void) { return CONFIG_CYD_C5_BUZZER_GPIO; }
+int cyd_vibration_pin(void) { return CONFIG_CYD_C5_VIBRATION_GPIO; }
+bool cyd_has_clicks(void) { return CONFIG_CYD_C5_BUZZER_GPIO>=0 || CYD_HAS_CODEC; }
 #include "composite/bench.h"
 #define sv_FRAME_HOLD_US 3000000
 static struct {
@@ -90,7 +100,6 @@ static bool wallpaper;
 static cyd_wallpaper_mode_t wallpaper_mode;
 bool cyd_landscape(void) { return landscape; }
 bool cyd_flipped(void) { return false; }
-bool cyd_battery(int64_t now,int *percent,bool *charging) { (void)now;(void)percent;(void)charging;return false; }
 cyd_signal_t cyd_indicator_last_flash(int64_t *at) { *at=1000000;return CYD_SIGNAL_ANALOG; }
 bool cyd_wallpaper_active(void) { return wallpaper; }
 bool cyd_wallpaper_update(int64_t now) { (void)now; return wallpaper; }
@@ -180,6 +189,11 @@ int main(int argc,char **argv) {
         if(k==19 || k==26) scout.page=SCOUT_DISPLAY;
         if(k==27 || k==28) scout.page=SCOUT_ALERTS;
         if(k==29) scout.page=SCOUT_SIGNAL_SETTINGS;
+        /* The 1.69 can measure its battery: show the menu gauge and the Battery page with demo history. */
+        scout_battery_present=CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169 && (k==17 || k==26 || k==29);
+        scout_meter=(battery_meter_t){.kept={.version=1,.charge_uah=380000,.capacity_mah=500,.run_s=4320,.run_uah=171000,
+                    .total_s=52000,.total_mah=2010},.settled=true,.average_ua=142000,.mv=3920,.ma=-142};
+        if(k==29 && scout_battery_present) scout.page=SCOUT_BATTERY;
         if(k>=30) {scout.page=SCOUT_SCAN_PAGE;scout_full_view=k==30?SCOUT_FULL_WATERFALL:SCOUT_FULL_SWEEP;}
         if(k>=32) {
             scout_full_view=SCOUT_FULL_NONE;
@@ -238,7 +252,7 @@ int main(int argc,char **argv) {
             if(k==16) scout_log_lost(SCOUT_LOG_ANALOG,5769,19000000);
             scout_draw_signal_log(k==16?21000000:17000000);
         }
-        else if(scout.page==SCOUT_SETTINGS || scout.page==SCOUT_DISPLAY || scout.page==SCOUT_SIGNAL_SETTINGS) scout_draw_settings_page();
+        else if(scout.page==SCOUT_SETTINGS || scout.page==SCOUT_DISPLAY || scout.page==SCOUT_SIGNAL_SETTINGS || scout.page==SCOUT_BATTERY) scout_draw_settings_page();
         else if(scout.page==SCOUT_ALERTS) {
             scout_audio_ok=CYD_HAS_CODEC;
             scout_voice_on=scout_audio_ok;
@@ -464,7 +478,7 @@ int main(int argc,char **argv) {
             config+='#define '+key+' '+('1' if value=='y' else value)+'\n'
         (temp/'sdkconfig.h').write_text(config,encoding='utf-8')
         (temp/'preview.c').write_text(harness,encoding='utf-8')
-        includes=[temp,COMP/'include',FAMILY]
+        includes=[temp,COMP/'include',FAMILY,ROOT/'firmware-src/main/common']
         composite=[str(FAMILY/'composite'/name) for name in ('cvbs.c','patterns.c')]
         cl=shutil.which('cl')
         if cl:

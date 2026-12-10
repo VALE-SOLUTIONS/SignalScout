@@ -19,6 +19,7 @@
 #include "scout_remote_id.h"
 #include "scout_signal_cal.h"
 #include "scout_zero.h"
+#include "scout_battery.h"
 #include "smartaudio.h"
 #include "composite/bench.h"
 
@@ -363,7 +364,8 @@ static void scout_full_set(unsigned view) {
 }
 
 #define SCOUT_BACKGROUND_PAGE(p) ((p) == SCOUT_MENU || (p) == SCOUT_SETTINGS || (p) == SCOUT_ALERTS || \
-                                  (p) == SCOUT_SIGNAL_LOG || (p) == SCOUT_DISPLAY || (p) == SCOUT_SIGNAL_SETTINGS)
+                                  (p) == SCOUT_SIGNAL_LOG || (p) == SCOUT_DISPLAY || (p) == SCOUT_SIGNAL_SETTINGS || \
+                                  (p) == SCOUT_BATTERY)
 static bool scout_page_restart;   /* scout_reopen_page: restart the scan even between background pages */
 /* A touch starting this soon after a page opens is ignored: a resistive panel can bounce as the finger
  * lifts, and that bounce would tap whatever the new page has under the old button. */
@@ -469,10 +471,12 @@ static void scout_toggle_rescan(void) {
 
 static void scout_load_indicator(void) {
     nvs_handle_t nvs;
-    uint8_t led = 1, sound = CONFIG_CYD_C5_SOUND_DEFAULT;
+    /* A buzzer chosen in the Configurator clicks unless switched off (the 1.47 cannot open the Alerts page). */
+    const uint8_t sound_default = CONFIG_CYD_C5_SOUND_DEFAULT || scout_options.buzzer == PART_FITTED;
+    uint8_t led = 1, sound = sound_default;
     if (nvs_open("cyd", NVS_READONLY, &nvs) == ESP_OK) {
         if (nvs_get_u8(nvs, "led", &led) != ESP_OK) led = 1;
-        if (nvs_get_u8(nvs, "sound", &sound) != ESP_OK) sound = CONFIG_CYD_C5_SOUND_DEFAULT;
+        if (nvs_get_u8(nvs, "sound", &sound) != ESP_OK) sound = sound_default;
         nvs_close(nvs);
     }
     scout_led_on = led != 0;
@@ -1042,8 +1046,11 @@ static void scout_input(void) {
     } else if (down && !scout.touching && scout.page == SCOUT_ALERTS) {
         scout_alerts_input(x,y);
     } else if (down && !scout.touching && (scout.page == SCOUT_SETTINGS || scout.page == SCOUT_DISPLAY ||
-                                          scout.page == SCOUT_SIGNAL_SETTINGS)) {
+                                          scout.page == SCOUT_SIGNAL_SETTINGS || scout.page == SCOUT_BATTERY)) {
         scout_settings_input(x,y);   /* scout_alerts.h: the Settings hub and its pages */
+    } else if (down && !scout.touching && scout.page == SCOUT_MENU && scout_battery_present && y < 34 && x >= cyd_width() - 80) {
+        scout_open_page(SCOUT_BATTERY);   /* the charge in the corner */
+        scout.dirty = true;
     } else if (down && !scout.touching && scout.page == SCOUT_SIGNAL_LOG) {
         scout_log_input(x,y);
     } else if (down && !scout.touching && scout.page == SCOUT_SIGNAL_CAL) {
@@ -2155,7 +2162,7 @@ static void scout_draw_all(int64_t now) {
     /* LiPo boards: the charge replaces the version (portrait); short screens get the icon alone above the phase. */
     int battery = 0;
     bool charging = false;
-    const bool on_battery = cyd_battery(now, &battery, &charging);
+    const bool on_battery = scout_battery(&battery, &charging);
     char battery_text[8];
     snprintf(battery_text, sizeof(battery_text), "%d%%", battery);
     const char *corner = on_battery ? battery_text : SCOUT_VERSION_LABEL;
@@ -2420,11 +2427,13 @@ static void scout_draw_bench(int64_t now) {
 }
 #include "scout_alerts.h"
 static void cyd_ui_init(void) {
+    scout_load_options();
     if (cyd_init_with_bus_hook(cyd_wallpaper_init) != ESP_OK) return;
     esp_err_t led_error=cyd_indicator_init();
     if(led_error!=ESP_OK)printf("SCOUT LED init failed: %d\n",(int)led_error);
     scout_load_indicator();
     scout_load_alerts();
+    scout_battery_load();
     const char *title = "SignalScout", *subtitle = "RF receiver";
     cyd_label((cyd_width()-cyd_label_width(title,CYD_FONT_TITLE))/2,cyd_height()/2-57,
               title,CYD_RGB(238,243,250),CYD_BLACK,CYD_FONT_TITLE);
@@ -2649,12 +2658,16 @@ static bool cyd_ui_command(const char *line) {
         static const char *const phases[] = {"ANALOG", "DIGITAL", "CONTROL", "REMOTEID"};
         const int64_t now = esp_timer_get_time();
         const bool analog = scout.all.analog_at && now - scout.all.analog_at < SCOUT_ALL_ANALOG_AGE_US;
-        char status[230];
-        snprintf(status,sizeof(status),"FPV_SCOUT " SCOUT_BUILD_VERSION " ready=%u mode=ALL phase=%s analog_mhz=%u digital_mhz=%u elrs_hops=%u ctrl_passes=%u remote_reports=%u passes=%u errors=%u heap=%u\n",
+        char status[340];
+        int percent = 0;
+        bool charging = false;
+        const bool battery = scout_battery(&percent,&charging);
+        snprintf(status,sizeof(status),"FPV_SCOUT " SCOUT_BUILD_VERSION " ready=%u mode=ALL phase=%s analog_mhz=%u digital_mhz=%u elrs_hops=%u ctrl_passes=%u remote_reports=%u passes=%u errors=%u heap=%u options=%u battery=%u percent=%d mv=%d ma=%d mah=%lu\n",
                  scout.up,phases[scout.all.phase],analog ? scout_channels[scout.all.analog_channel].mhz : 0,
                  scout.all.digital.shown.mhz,scout.control.elrs_hops,scout.control.passes,scout_rid_recent(now),
                  scout.sweeps,scout.capture_errors,
-                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                 scout_options.crc != 0,battery,percent,scout_meter.mv,scout_meter.ma,(unsigned long)scout_meter.kept.capacity_mah);
         reply(status);
         return true;
     }
@@ -3343,6 +3356,7 @@ static void scout_page_step(int64_t now);
 static void cyd_ui_step(void) {
     if (!scout.up) return;
     if (scout_power_step(esp_timer_get_time())) { scout_smartaudio_active(false); vTaskDelay(pdMS_TO_TICKS(40)); return; }   /* powered down */
+    scout_battery_step(esp_timer_get_time());
     scout_page_step(esp_timer_get_time());
     const bool output = scout.page != SCOUT_SIGNAL_CAL && scout.page != SCOUT_BENCH;
     scout_smartaudio_active(output);
@@ -3422,7 +3436,8 @@ static void scout_page_step(int64_t now) {
         if (scout.dirty) scout_draw_alerts();
         return;
     }
-    if (scout.page == SCOUT_SETTINGS || scout.page == SCOUT_DISPLAY || scout.page == SCOUT_SIGNAL_SETTINGS) {
+    if (scout.page == SCOUT_BATTERY && now - scout.last_draw >= 5000000) scout.dirty = true;
+    if (scout.page == SCOUT_SETTINGS || scout.page == SCOUT_DISPLAY || scout.page == SCOUT_SIGNAL_SETTINGS || scout.page == SCOUT_BATTERY) {
         scout_all_background(now);
         if (scout.dirty) scout_draw_settings_page();
         return;

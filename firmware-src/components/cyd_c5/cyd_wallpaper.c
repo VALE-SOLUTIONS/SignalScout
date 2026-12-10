@@ -228,7 +228,7 @@ esp_err_t cyd_sd_access(esp_err_t (*action)(const char *, void *), void *context
     const esp_vfs_fat_mount_config_t config = { .max_files = 1 };
     esp_log_level_set("vfs_fat_sdmmc", ESP_LOG_WARN);
     esp_log_level_set("sdmmc_init", ESP_LOG_ERROR);
-    const bool shared = CYD_PIN_MISO == CONFIG_CYD_C5_VIBRATION_GPIO;
+    const bool shared = CYD_PIN_MISO == cyd_vibration_pin();
     if (shared) cyd_vibrate_pause(true);
     esp_err_t err = esp_vfs_fat_sdspi_mount(path, &host, &slot, &config, &card);
     esp_log_level_set("vfs_fat_sdmmc", ESP_LOG_NONE);

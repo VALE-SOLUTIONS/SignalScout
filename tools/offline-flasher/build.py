@@ -5,6 +5,7 @@ import argparse
 import base64
 import hashlib
 import html
+import importlib.util
 import json
 import struct
 import tarfile
@@ -43,6 +44,14 @@ FACTORY_PARTITIONS = [(0x50AA, 1, 2, 0x9000, 0x6000), (0x50AA, 1, 1, 0x11000, 0x
 OTA_PARTITIONS = [(0x50AA, 1, 2, 0x9000, 0x6000), (0x50AA, 1, 0, 0xF000, 0x2000),
                   (0x50AA, 1, 1, 0x11000, 0x1000), (0x50AA, 0, 0x10, 0x20000, 0x180000),
                   (0x50AA, 0, 0x11, 0x1A0000, 0x180000)]
+
+
+def simulator_page():
+    """The same self-contained simulator as the separate download."""
+    spec = importlib.util.spec_from_file_location("scout_simulator", HERE.parent / "offline-simulator" / "build.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.offline_page()[0]
 
 
 def digest(data):
@@ -163,7 +172,8 @@ def build(packages, app_path, output, online=False):
                 "default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; "
                 "connect-src 'none'; base-uri 'none'; form-action 'none'"),
         "INSTALLER_LABEL": ("Online Installer" if online else "Offline Installer") + f" v{INSTALLER_VERSION}",
-        "INSTALLER_SUBTITLE": "Choose your ESP32-C5 board and install its matching firmware",
+        "INSTALLER_SUBTITLE": "Try it, set it up and install it on your ESP32-C5 board",
+        "SIMULATOR": base64.b64encode(simulator_page().encode("utf-8")).decode("ascii"),
         "INSTALLER_RELEASE": (f'<p class="note" id="installer-version">Installer '
                               f'<a href="https://github.com/VALE-SOLUTIONS/SignalScout/releases/tag/v{INSTALLER_VERSION}">v{INSTALLER_VERSION}</a>'
                               ' · firmware versions shown per board</p>'),

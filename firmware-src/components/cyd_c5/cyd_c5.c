@@ -127,29 +127,21 @@ static bool gauge_u16(uint8_t reg, uint16_t *value) {
     *value = d[0] | d[1] << 8;
     return true;
 }
-bool cyd_battery(int64_t now, int *percent, bool *charging) {
-    static int64_t next;
-    static bool present, charge;
-    static int soc;
-    if (gauge_dev && now >= next) {
-        next = now + 5000000;
-        uint16_t status, mv, soc_raw, ma;   /* BatteryStatus 0x0A, Voltage 0x08, StateOfCharge 0x2C, Current 0x0C */
-        if (gauge_u16(0x0A, &status) && gauge_u16(0x08, &mv) && gauge_u16(0x2C, &soc_raw) && gauge_u16(0x0C, &ma)) {
-            present = (status & 0x0008) && mv > 2800 && soc_raw <= 100;   /* BATTPRES and a plausible cell */
-            soc = soc_raw;
-            charge = (int16_t)ma > 0;   /* signed mA: positive while charging */
-        } else present = false;
-    }
+bool cyd_battery_read(int *mv, int *ma, int *percent) {
+    uint16_t status, voltage, soc, current;   /* BatteryStatus 0x0A, Voltage 0x08, StateOfCharge 0x2C, Current 0x0C */
+    if (!gauge_dev || !gauge_u16(0x0A, &status) || !gauge_u16(0x08, &voltage) || !gauge_u16(0x2C, &soc) ||
+        !gauge_u16(0x0C, &current)) return false;
+    *mv = voltage;
+    *ma = (int16_t)current;
     *percent = soc;
-    *charging = charge;
-    return present;
+    return (status & 0x0008) && voltage > 2800 && soc <= 100;   /* BATTPRES and a plausible cell */
 }
 #elif CYD_PIN_TP_IRQ >= 0
-bool cyd_battery(int64_t now, int *percent, bool *charging) { return false; }
+bool cyd_battery_read(int *mv, int *ma, int *percent) { (void)mv; (void)ma; (void)percent; return false; }
 bool cyd_power_key(void) { return false; }
 bool cyd_touch_down(void) { return gpio_get_level(CYD_PIN_TP_IRQ) == 0; }
 #else
-bool cyd_battery(int64_t now, int *percent, bool *charging) { return false; }
+bool cyd_battery_read(int *mv, int *ma, int *percent) { (void)mv; (void)ma; (void)percent; return false; }
 bool cyd_power_key(void) { return false; }
 bool cyd_touch_down(void) { return false; }   /* board without a touch panel */
 #endif

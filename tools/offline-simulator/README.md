@@ -4,8 +4,11 @@
 **Download for offline use** on that page. The saved HTML includes all code and
 demo signals and works without a network connection or connected board.
 
-The simulator models **1.21.0**: the Settings hub, per-signal calibration, Display,
-Alerts, BOOT mute/dismiss/ignore controls, and fullscreen video/plots. Choose the
+It is also the Simulator section of the installer page, where the board picker and the
+Configurator drive it.
+
+The simulator models **1.23.0**: the Settings hub, per-signal calibration, Display,
+Alerts, Battery, the main button (screen, mute, Zero), and fullscreen video/plots. Choose the
 CYD, Waveshare 1.69 or Waveshare 1.47 profile; controls follow that board's display,
 buttons, speaker, LED and memory capabilities. Headless has no screen profile.
 
@@ -24,7 +27,7 @@ whether live alerts are muted. The LCD 1.47 profile has no speaker or buzzer.
 The board frame changes with the selected device and keeps its native display
 aspect ratio. BOOT and PWR are timed buttons: tap, double press or keep the same
 button held with a mouse, finger, Space or Enter. Touch boards use the firmware's
-0.4 s double-press window and 0.8 s ignore hold; LCD 1.47 uses a 0.7 s hold on
+0.4 s double-press window and 0.8 s Zero hold; on the LCD 1.47 the added MAIN button does the same and BOOT uses a 0.7 s hold on
 release for the left action and a 2 s hold for the right action. RST restarts while
 keeping saved preferences. PWR on the watch sleeps/wakes the display; a 3 s hold
 shows a cancelable shutdown countdown. Press PWR again to restart after shutdown.

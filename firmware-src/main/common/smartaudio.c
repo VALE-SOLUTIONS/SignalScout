@@ -19,7 +19,7 @@
 #define TX_GPIO CONFIG_SCOUT_SMARTAUDIO_TX_GPIO
 #define PIN_IS(pin) ((pin) >= 0 && TX_GPIO == (pin))
 _Static_assert(TX_GPIO >= 0 && TX_GPIO <= 28 && !(TX_GPIO >= 13 && TX_GPIO <= 22), "SmartAudio pin overlaps USB or flash/PSRAM");
-_Static_assert(!PIN_IS(CYD_PIN_SCK) && !PIN_IS(CYD_PIN_MOSI) && !PIN_IS(CYD_PIN_MISO) &&
+_Static_assert(!PIN_IS(CYD_PIN_SCK) && !PIN_IS(CYD_PIN_MOSI) && !PIN_IS(CYD_PIN_SD_MISO) &&
     !PIN_IS(CYD_PIN_LCD_CS) && !PIN_IS(CYD_PIN_LCD_DC) && !PIN_IS(CYD_PIN_LCD_RST) &&
     !PIN_IS(CYD_PIN_BL) && !PIN_IS(CYD_PIN_TP_CS) && !PIN_IS(CYD_PIN_TP_IRQ) &&
     !PIN_IS(CYD_PIN_SD_CS) && !PIN_IS(CYD_PIN_LED) && !PIN_IS(CYD_PIN_BOOT), "SmartAudio pin overlaps display, SD, touch or LED");

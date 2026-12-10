@@ -5,12 +5,15 @@ Requires Playwright and an installed Chrome browser.
 """
 import argparse
 from functools import partial
+import hashlib
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 import re
 import tempfile
+import struct
 import threading
+import zlib
 from playwright.sync_api import expect, sync_playwright
 
 MOCK_TOOLS = '''
@@ -26,7 +29,7 @@ export class ESPLoader {
   async detectFlashSize() { return window.__mockFlash; }
   async writeFlash(options) {
     window.__writes = await Promise.all(options.fileArray.map(async image => ({
-      address: image.address, size: image.data.length,
+      address: image.address, size: image.data.length, head: Array.from(image.data.subarray(0, 32)),
       sha256: Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', image.data)), b=>b.toString(16).padStart(2,'0')).join('')
     })));
     if (options.eraseAll !== false) throw new Error('Unexpected whole-flash erase');
@@ -47,6 +50,26 @@ const serial = new EventTarget();
 serial.requestPort = async () => new EventTarget();
 Object.defineProperty(navigator, 'serial', {value:serial, configurable:true});
 '''
+
+# Device number and the parts written when nothing is changed (device_options.h: 0 default, 1 none, 2 fitted).
+DEFAULT_PARTS = {'nm-cyd-c5': (1, 2, 0, 2, 0), 'waveshare-c5-touch169': (2, 2, 0, 0, 0), 'waveshare-c5-lcd147': (3, 0, 1, 2, 0)}
+
+
+def options_record(device, speaker, buzzer, motor, mah):
+    record = b'SSOP' + struct.pack('<6BH16x', 1, device, speaker, buzzer, motor, 0, mah)
+    return record + struct.pack('<I', zlib.crc32(record))
+
+
+def options_write(*parts):
+    record = options_record(*parts)
+    assert len(record) == 32
+    sector = record + b'\xff' * (4096 - 32)
+    return {'address': 0x12000, 'size': 4096, 'sha256': hashlib.sha256(sector).hexdigest()}
+
+
+def written(page):
+    return [{key: image[key] for key in ('address', 'size', 'sha256')} for image in page.evaluate('window.__writes')]
+
 
 class QuietHandler(SimpleHTTPRequestHandler):
     def log_message(self, *args):
@@ -78,10 +101,40 @@ def run(site, screenshots=None):
                 page.goto(url)
                 expect(page.locator('#installer-version')).to_contain_text('v'+manifest['installerVersion'])
                 expect(page.locator('#connect')).to_be_disabled()
+                # The simulator runs inside the page and follows the board and the Configurator.
+                expect(page.locator('#tab-simulator')).to_have_attribute('aria-selected', 'true')
+                simulator = page.frame_locator('#simulator-frame')
+                expect(simulator.locator('#screen[data-page=menu]')).to_be_visible()
+                expect(simulator.locator('header')).to_be_hidden()
+                page.locator('#board').select_option('waveshare-c5-touch169')
+                expect(simulator.locator('#frame')).to_have_attribute('data-board', 'watch')
+                page.locator('#tab-configurator').click()
+                page.locator('#option-battery').fill('20')
+                expect(page.locator('#config-status')).to_contain_text('50 to 20000')
+                page.locator('#option-battery').fill('800')
+                page.locator('#option-speaker').select_option('no')
+                expect(page.locator('#config-status')).to_contain_text('Saved')
+                page.locator('#tab-simulator').click()
+                simulator.locator('[data-action=open-battery]').click()
+                expect(simulator.locator('[data-action=battery-size]')).to_contain_text('800 mAh')
+                expect(simulator.locator('#audio-test')).to_be_disabled()
+                if screenshots:
+                    screenshots.mkdir(parents=True, exist_ok=True)
+                    page.locator('main').screenshot(path=str(screenshots/f'{mode}-simulator-section.png'))
+                page.locator('#tab-configurator').click()
+                if screenshots: page.locator('main').screenshot(path=str(screenshots/f'{mode}-configurator-section.png'))
+                page.locator('#option-battery').fill('')
+                page.locator('#option-speaker').select_option('yes')
+                # A board without a screen says so instead of showing the wrong one.
+                page.locator('#board').select_option('headless-c5-mini')
+                expect(page.locator('#config-status')).to_contain_text('no optional parts')
+                page.locator('#tab-simulator').click()
+                expect(page.locator('#simulator-frame')).to_be_hidden()
+                page.locator('#tab-flasher').click()
                 for board in boards:
                     page.locator('#board').select_option(board['id'])
                     expect(page.locator('#connect')).to_be_enabled(timeout=20000)
-                    expect(page.locator('#image-list tr')).to_have_count(len(board['images']))
+                    expect(page.locator('#image-list tr')).to_have_count(len(board['images']) + (board['id'] in DEFAULT_PARTS))
                     expect(page.locator('#build-status')).to_have_text(board['status'])
                     expect(page.locator('#backup')).to_have_text(f"Save {board['flashMB']} MB backup")
                     if screenshots and board['id'] == 'nm-cyd-c5':
@@ -94,7 +147,9 @@ def run(site, screenshots=None):
                     downloaded = Path(event.value.path()).read_bytes()
                     assert downloaded == (site/offline_name).read_bytes()
                 page.set_viewport_size({'width':390,'height':844})
-                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                for tab in ('simulator', 'configurator', 'flasher'):
+                    page.locator(f'#tab-{tab}').click()
+                    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), tab
                 context.close()
                 print(f'PASS: actual {mode} page verifies all four boards; no default board; mobile layout fits')
 
@@ -107,6 +162,7 @@ def run(site, screenshots=None):
                 if mode=='online': context.route('**/index.html',lambda route:route.fulfill(body=mock_page(source),content_type='text/html'))
                 page=context.new_page()
                 page.goto(url)
+                page.locator('#tab-flasher').click()
                 for board in boards:
                     page.locator('#board').select_option(board['id'])
                     expect(page.locator('#connect')).to_be_enabled(timeout=20000)
@@ -117,9 +173,29 @@ def run(site, screenshots=None):
                     assert page.evaluate('window.__connectMode')==board['connection']
                     page.locator('#install').click()
                     expect(page.locator('#status')).to_contain_text('SignalScout installed',timeout=20000)
-                    writes=page.evaluate('window.__writes')
-                    assert writes==[{key:image[key] for key in ('address','size','sha256')} for image in board['images']]
+                    expected=[{key:image[key] for key in ('address','size','sha256')} for image in board['images']]
+                    if board['id'] in DEFAULT_PARTS: expected.append(options_write(*DEFAULT_PARTS[board['id']]))
+                    assert written(page)==expected
                     expect(page.locator('#board')).to_be_enabled()
+                # Changed parts reach the board, alone, without rewriting the firmware.
+                for board_id, flash, option, value, parts in (
+                        ('waveshare-c5-lcd147', '4MB', 'addon', 'buzzer', (3, 0, 2, 1, 0)),
+                        ('waveshare-c5-touch169', '16MB', 'battery', '1200', (2, 2, 0, 0, 1200)),
+                        ('nm-cyd-c5', '16MB', 'motor', 'no', (1, 2, 0, 1, 0))):
+                    page.locator('#board').select_option(board_id)
+                    page.locator('#tab-configurator').click()
+                    field=page.locator(f'#option-{option}')
+                    field.fill(value) if option=='battery' else field.select_option(value)
+                    page.locator('#tab-flasher').click()
+                    expect(page.locator('#connect')).to_be_enabled(timeout=20000)
+                    page.evaluate('(size)=>window.__mockFlash=size',flash)
+                    page.locator('#connect').click()
+                    page.locator('#configure').click()
+                    expect(page.locator('#status')).to_contain_text('Configuration updated',timeout=20000)
+                    assert written(page)==[options_write(*parts)]
+                page.locator('#board').select_option('headless-c5-mini')
+                expect(page.locator('#connect')).to_be_enabled(timeout=20000)
+                expect(page.locator('#configure')).to_be_hidden()
                 # Wrong detected flash size must never enable installation.
                 page.evaluate("window.__mockFlash='16MB'")
                 page.locator('#connect').click()
@@ -136,13 +212,14 @@ def run(site, screenshots=None):
                 assert Path(download.path()).stat().st_size==4*1024*1024
                 assert len(page.evaluate('window.__reads'))==4
                 context.close()
-                print(f'PASS: {mode} mock USB writes correct bytes/offsets for all boards, locks selection, rejects wrong flash and verifies 4 MB backup')
+                print(f'PASS: {mode} mock USB writes correct bytes/offsets and configuration for all boards, locks selection, rejects wrong flash and verifies 4 MB backup')
 
             context=browser.new_context()
             page=context.new_page()
             delayed=[]
             page.route('**/firmware/waveshare-c5-touch169/**',lambda route:delayed.append(route))
             page.goto(base+'/index.html')
+            page.locator('#tab-flasher').click()
             with page.expect_request('**/firmware/waveshare-c5-touch169/signal_scout.bin'):
                 page.locator('#board').select_option('waveshare-c5-touch169')
             page.locator('#board').select_option('nm-cyd-c5')

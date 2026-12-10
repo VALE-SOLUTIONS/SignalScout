@@ -10,12 +10,12 @@
 
 static bool scout_voice_on, scout_flash_on = true, scout_audio_ok, scout_muted;
 static uint8_t scout_volume = 1, scout_sensitivity = 1;
-#define SCOUT_HAS_BUZZER (CONFIG_CYD_C5_BUZZER_GPIO >= 0)
+#define SCOUT_HAS_BUZZER (cyd_buzzer_pin() >= 0)
 /* Vibration motor: Off, buzz on alert callouts, or callouts plus a short buzz per Geiger flash. Mute
  * leaves it on (it is the silent alert); Zero stops it like the other alerts. */
 enum { SCOUT_VIBE_OFF, SCOUT_VIBE_ALERTS, SCOUT_VIBE_GEIGER };
 static uint8_t scout_vibe = SCOUT_VIBE_ALERTS, scout_vibe_level = 2;
-#define SCOUT_HAS_VIBE (CONFIG_CYD_C5_VIBRATION_GPIO >= 0)
+#define SCOUT_HAS_VIBE (cyd_vibration_pin() >= 0)
 /* From the AMOLED watch: the Geiger click sound pack, and the callout style - Detailed (type and
  * confidence, "Analog F P V. Likely.") or Simple (the watch's plain lines, "Analog video signal detected."). */
 static const char *const scout_pack_names[CYD_CLICK_PACKS] = {"Classic", "Cricket", "Scritch", "Warble", "Ticking"};
@@ -27,7 +27,7 @@ static uint8_t scout_repeat, scout_repeat_min = 1;
 static const uint8_t scout_repeat_minutes[] = {1, 2, 5, 10, 15};
 #define SCOUT_REPEAT_MINUTES_COUNT (sizeof(scout_repeat_minutes) / sizeof(scout_repeat_minutes[0]))
 #define SCOUT_CONTINUOUS_US 10000000LL
-#define SCOUT_HAS_CLICK (CONFIG_CYD_C5_BUZZER_GPIO >= 0 || CYD_HAS_CODEC)
+#define SCOUT_HAS_CLICK cyd_has_clicks()
 #define SCOUT_ALERT_FORGET_US 10000000LL   /* gone this long: the next detection is announced again */
 #define SCOUT_TOAST_US 1500000LL
 #define SCOUT_KINDS (CYD_SIGNAL_REMOTE_ID + 1)
@@ -59,7 +59,7 @@ static void scout_cycle_opacity(void) {
 }
 
 static void scout_load_alerts(void) {
-    scout_audio_ok = cyd_audio_init();
+    scout_audio_ok = scout_options.speaker != PART_NONE && cyd_audio_init();
     uint8_t voice = 1, flash = 1, volume = CONFIG_CYD_C5_VOLUME_DEFAULT, sensitivity = 1, muted = 0, repeat = 0, repeat_min = 1, opacity = 0, vibe = CONFIG_CYD_C5_VIBRATION_DEFAULT, vibe_level = 2, pack = 0, simple = 0;
     nvs_handle_t nvs;
     if (nvs_open("cyd", NVS_READONLY, &nvs) == ESP_OK) {
@@ -342,6 +342,7 @@ static void scout_power_down(void) {
     scout_overlay("Powering down", NULL, CYD_RGB(255,120,0), 1000);
     vTaskDelay(pdMS_TO_TICKS(1100));   /* let the callout finish */
     cyd_audio_stop();
+    scout_battery_save();
     scout_rid_stop();
     cyd_indicator_signals(NULL);
     cyd_display_sleep(true);
@@ -478,7 +479,7 @@ static void scout_battery_warn(int64_t now) {
     static unsigned last_level;
     int percent;
     bool charging;
-    if (!cyd_battery(now, &percent, &charging) || charging) { last_level = 0; return; }
+    if (!scout_battery(&percent, &charging) || charging) { last_level = 0; return; }
     const unsigned level = percent <= 5 ? 2 : percent <= 15 ? 1 : 0;
     if (level == last_level && now < next_at) return;
     last_level = level;
@@ -710,7 +711,7 @@ static int scout_row_hit(int x, int y, unsigned count) {
 
 /* Display rows; the list depends on the board (SD wallpapers, touch calibration). */
 enum { SCOUT_DISP_ORIENTATION, SCOUT_DISP_FLIP, SCOUT_DISP_WALLPAPER, SCOUT_DISP_NEXT_IMAGE, SCOUT_DISP_OPACITY,
-       SCOUT_DISP_START, SCOUT_DISP_TOUCH_CAL, SCOUT_DISP_ROWS };
+       SCOUT_DISP_START, SCOUT_DISP_TOUCH_CAL, SCOUT_DISP_BATTERY, SCOUT_DISP_ROWS };
 static unsigned scout_display_rows(uint8_t rows[SCOUT_DISP_ROWS]) {
     unsigned n = 0;
     rows[n++] = SCOUT_DISP_ORIENTATION;
@@ -720,10 +721,48 @@ static unsigned scout_display_rows(uint8_t rows[SCOUT_DISP_ROWS]) {
     if (cyd_frame_ready()) rows[n++] = SCOUT_DISP_OPACITY;
     rows[n++] = SCOUT_DISP_START;
     if (CONFIG_CYD_C5_TOUCH && !CYD_TOUCH_I2C) rows[n++] = SCOUT_DISP_TOUCH_CAL;
+    if (scout_battery_present) rows[n++] = SCOUT_DISP_BATTERY;
     return n;
 }
 
+/* Battery page: what the meter knows. The last two rows are buttons. */
+enum { SCOUT_BATT_CHARGE, SCOUT_BATT_LEFT, SCOUT_BATT_NOW, SCOUT_BATT_RUN, SCOUT_BATT_DRAW, SCOUT_BATT_LIFE,
+       SCOUT_BATT_SIZE, SCOUT_BATT_RESET, SCOUT_BATT_ROWS };
+static void scout_minutes_text(char out[16], int minutes) {
+    if (minutes < 0) strcpy(out, "--");
+    else if (minutes < 60) snprintf(out, 16, "%u min", (unsigned)minutes % 60);
+    else snprintf(out, 16, "%u h %02u m", (unsigned)minutes / 60 % 1000, (unsigned)minutes % 60);
+}
+static void scout_draw_battery(void) {
+    static const char *const names[SCOUT_BATT_ROWS] = {"Charge", "Time left", "Right now", "This run", "Average draw",
+                                                       "Battery life", "Battery size", "Reset history"};
+    const battery_meter_t *b = &scout_meter;
+    char text[SCOUT_BATT_ROWS][48] = {0}, run[24];
+    int percent;
+    bool charging;
+    if (scout_battery(&percent, &charging)) {
+        if (battery_known(b)) snprintf(text[SCOUT_BATT_CHARGE], sizeof(text[0]), "%d%%  %ld mAh", percent, (long)b->kept.charge_uah / 1000);
+        else snprintf(text[SCOUT_BATT_CHARGE], sizeof(text[0]), "%d%%", percent);
+        snprintf(text[SCOUT_BATT_NOW], sizeof(text[0]), "%d.%02d V  %d mA", b->mv / 1000, b->mv / 10 % 100, b->ma);
+    } else strcpy(text[SCOUT_BATT_CHARGE], "No battery");
+    if (charging) strcpy(text[SCOUT_BATT_LEFT], "Charging");
+    else scout_minutes_text(text[SCOUT_BATT_LEFT], battery_minutes_left(b));
+    snprintf(run, sizeof(run), "%lu:%02lu", (unsigned long)b->kept.run_s / 3600, (unsigned long)b->kept.run_s / 60 % 60);
+    snprintf(text[SCOUT_BATT_RUN], sizeof(text[0]), "%s h  %lu mAh", run, (unsigned long)b->kept.run_uah / 1000);
+    if (battery_average_ma(b) >= 0) snprintf(text[SCOUT_BATT_DRAW], sizeof(text[0]), "%d mA", battery_average_ma(b));
+    else strcpy(text[SCOUT_BATT_DRAW], "--");
+    scout_minutes_text(text[SCOUT_BATT_LIFE], battery_life_minutes(b));
+    if (b->kept.capacity_mah) snprintf(text[SCOUT_BATT_SIZE], sizeof(text[0]), "%lu mAh", (unsigned long)b->kept.capacity_mah);
+    else strcpy(text[SCOUT_BATT_SIZE], "Tap to set");
+    scout_row_t rows[SCOUT_BATT_ROWS];
+    for (unsigned i = 0; i < SCOUT_BATT_ROWS; i++)
+        rows[i] = (scout_row_t){names[i], i == SCOUT_BATT_RESET ? NULL : text[i], true};
+    scout_draw_rows("Battery", rows, SCOUT_BATT_ROWS);
+    scout.last_draw = esp_timer_get_time();
+}
+
 static void scout_draw_settings_page(void) {
+    if (scout.page == SCOUT_BATTERY) { scout_draw_battery(); return; }
     if (scout.page == SCOUT_DISPLAY) {
         static const char *const modes[] = {"Main", "All", "Off"};
         char opacity[8];
@@ -740,6 +779,7 @@ static void scout_draw_settings_page(void) {
             case SCOUT_DISP_OPACITY: rows[i] = (scout_row_t){"Button opacity", opacity, true}; break;
             case SCOUT_DISP_START: rows[i] = (scout_row_t){"Start page", scout_start_pages[scout.start_page].label, true}; break;
             case SCOUT_DISP_TOUCH_CAL: rows[i] = (scout_row_t){"Calibrate touch", NULL, false}; break;
+            case SCOUT_DISP_BATTERY: rows[i] = (scout_row_t){"Battery", NULL, false}; break;
             }
         }
         scout_draw_rows("Display", rows, count);
@@ -785,6 +825,18 @@ static void scout_settings_input(int x, int y) {
         scout.dirty = true;
         return;
     }
+    if (scout.page == SCOUT_BATTERY) {
+        const int row = scout_row_hit(x, y, SCOUT_BATT_ROWS);
+        if (row == SCOUT_BATT_SIZE) scout_battery_next_size();
+        else if (row == SCOUT_BATT_RESET) {
+            battery_reset_history(&scout_meter);
+            scout_battery_save();
+            scout_toast("History reset", CYD_RGB(64,218,190), esp_timer_get_time());
+            return;
+        }
+        scout.dirty = true;
+        return;
+    }
     if (scout.page == SCOUT_DISPLAY) {
         uint8_t ids[SCOUT_DISP_ROWS];
         const unsigned count = scout_display_rows(ids);
@@ -798,6 +850,7 @@ static void scout_settings_input(int x, int y) {
         case SCOUT_DISP_OPACITY: scout_cycle_opacity(); break;
         case SCOUT_DISP_START: scout_navigation_action(SCOUT_NAV_START_PAGE); break;
         case SCOUT_DISP_TOUCH_CAL: scout_navigation_action(SCOUT_NAV_CALIBRATE); break;
+        case SCOUT_DISP_BATTERY: scout_open_page(SCOUT_BATTERY); break;
         }
         scout.dirty = true;
         return;

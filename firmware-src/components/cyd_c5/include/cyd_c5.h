@@ -47,7 +47,8 @@ static inline int cyd_height(void) { return cyd_landscape() ? CYD_W : CYD_H; }
 #define CYD_PIN_MOSI   6
 /* TF card only (the LCD has no MISO). A buzzer on this pin takes the card's place; a vibration motor
  * lends it to the card during each access (cyd_vibrate_pause). */
-#define CYD_PIN_MISO   (CONFIG_CYD_C5_BUZZER_GPIO == 5 ? -1 : 5)
+#define CYD_PIN_SD_MISO 5
+#define CYD_PIN_MISO   (cyd_buzzer_pin() == 5 ? -1 : 5)
 #define CYD_PIN_LCD_CS 23
 #define CYD_PIN_LCD_DC 24
 #define CYD_PIN_LCD_RST 26
@@ -66,6 +67,7 @@ static inline int cyd_height(void) { return cyd_landscape() ? CYD_W : CYD_H; }
 #define CYD_PIN_SCK    23
 #define CYD_PIN_MOSI   7
 #define CYD_PIN_MISO   (-1)
+#define CYD_PIN_SD_MISO CYD_PIN_MISO
 #define CYD_PIN_LCD_CS 27
 #define CYD_PIN_LCD_DC 24
 #define CYD_PIN_LCD_RST (-1)
@@ -86,6 +88,7 @@ static inline int cyd_height(void) { return cyd_landscape() ? CYD_W : CYD_H; }
 #define CYD_PIN_SCK   6
 #define CYD_PIN_MOSI  7
 #define CYD_PIN_MISO  2
+#define CYD_PIN_SD_MISO CYD_PIN_MISO
 #define CYD_PIN_LCD_CS 23
 #define CYD_PIN_LCD_DC 24
 #define CYD_PIN_LCD_RST (-1)  /* tied to EN */
@@ -111,7 +114,13 @@ static inline int cyd_height(void) { return cyd_landscape() ? CYD_W : CYD_H; }
  * signal kind (cyd_signal_t); a phrase queues behind the one playing. */
 #define CYD_AUDIO_TONE(kind) (0xF0 + (kind))
 bool cyd_audio_init(void);
-/* Buzzer clicks (CONFIG_CYD_C5_BUZZER_GPIO): volume 0..2 lengthens each click. A no-op without a buzzer pin. */
+/* The parts fitted: pins of the buzzer or small speaker and of the vibration motor (-1 = none), and whether
+ * the codec board has its speaker. The build options are the defaults; call before cyd_init. */
+void cyd_set_parts(int buzzer_pin, int vibration_pin, bool codec_speaker);
+int cyd_buzzer_pin(void);
+int cyd_vibration_pin(void);
+bool cyd_has_clicks(void);   /* a buzzer, or the codec with a speaker */
+/* Buzzer clicks: volume 0..2 lengthens each click. A no-op without a buzzer pin. */
 void cyd_indicator_sound(unsigned volume);
 /* Geiger click sound packs (from the AMOLED watch), on the buzzer pin and the codec alike. */
 enum { CYD_CLICK_CLASSIC, CYD_CLICK_CRICKET, CYD_CLICK_SCRITCH, CYD_CLICK_WARBLE, CYD_CLICK_TICKING, CYD_CLICK_PACKS };
@@ -130,10 +139,10 @@ void cyd_audio_stop(void);               /* drop every queued phrase (the clip p
 
 /* PWR key (Waveshare 1.69: TCA9554 P4, read over I2C): true while pressed; false on other boards. */
 bool cyd_power_key(void);
-/* LiPo battery (Waveshare 1.69: BQ27220 fuel gauge at I2C 0x55). True with a battery fitted:
- * state of charge 0..100 % and whether it is charging. Cached; the gauge is read at most every 5 s.
- * False on boards without a battery input. */
-bool cyd_battery(int64_t now, int *percent, bool *charging);
+/* LiPo battery (Waveshare 1.69: BQ27220 fuel gauge at I2C 0x55). Reads it now; true with a battery fitted:
+ * cell voltage, signed current (negative = discharging) and the gauge's own charge 0..100 %, which does
+ * not know the cell's capacity. False on boards that cannot measure a battery. */
+bool cyd_battery_read(int *mv, int *ma, int *percent);
 /* Panel sleep with the backlight off (SLPIN), or awake again (SLPOUT, backlight on). Drawing is not
  * sent to a sleeping panel: redraw the page after waking it. */
 void cyd_display_sleep(bool sleep);

@@ -6,7 +6,7 @@ if(scout_dual)
         message(FATAL_ERROR "SCOUT_DUAL builds the headless C5 Mini: ESP32-C5 with sdkconfig.defaults.scout-headless")
     endif()
     set(dual_sources "scout_dual/headless.c" "scout_dual/radio.c" "scout_dual/scan.c" "scout_dual/battery.c")
-    set(dual_deps esp_phy esp_wifi nvs_flash esp_timer esp_driver_uart esp-dsp mbedtls esp_partition app_update esp_driver_gpio esp_adc esp_driver_rmt)
+    set(dual_deps esp_phy esp_wifi nvs_flash esp_timer esp_driver_uart esp-dsp mbedtls esp_partition app_update esp_driver_gpio esp_adc esp_driver_rmt spi_flash)
     idf_component_register(SRCS ${dual_sources}
         PRIV_INCLUDE_DIRS "scout_dual" "common" "../components/cyd_c5" "../components/cyd_c5/include" "families/c5_c6_c61"
         REQUIRES ${dual_deps})
@@ -32,7 +32,7 @@ set(sources "families/c5_c6_c61/receiver.c" "common/burst_serial.c" "common/spec
 # ESPsoup extensions: on-chip temperature sensor, PARLIO RX + GPIO for the gap-free capture path, GDMA
 # (async memcpy) for the gap diagnostics; RockBase NM-CYD-C5 touch-screen UI (CONFIG_ESPSOUP_CYD_UI).
 set(dependencies esp_phy esp_wifi nvs_flash esp_timer esp_driver_uart esp-dsp esp_driver_usb_serial_jtag
-                 esp_driver_tsens esp_driver_parlio esp_driver_gpio esp_driver_dma esp_driver_pcnt cyd_c5 bt)
+                 esp_driver_tsens esp_driver_parlio esp_driver_gpio esp_driver_dma esp_driver_pcnt cyd_c5 bt spi_flash)
 if(NOT DEFINED SCOUT_RUST_CORE AND CONFIG_ESPSOUP_CYD_UI)
     set(SCOUT_RUST_CORE ON)
 endif()

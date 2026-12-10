@@ -25,6 +25,25 @@ def digest(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
+def offline_page():
+    """The self-contained simulator, with the firmware's voice clips."""
+    offline = SOURCE.read_text(encoding='utf-8')
+    assert offline.count('<!-- ONLINE_DOWNLOAD -->') == 1
+    voice = ROOT/'firmware-src/components/cyd_c5'
+    data = (voice/'voice/voice.bin').read_bytes()
+    names = re.findall(r'CYD_VOICE_([A-Z0-9_]+),', (voice/'include/cyd_voice.h').read_text(encoding='utf-8'))
+    count, = struct.unpack_from('<H', data)
+    assert count == len(names)
+    for i in range(count):
+        offset, samples = struct.unpack_from('<II', data, 2+i*8)
+        assert offset >= 2+8*count and offset+(samples+1)//2 <= len(data)
+    texts = dict(line.split('|',1) for line in (ROOT/'tools/voice/phrases.txt').read_text(encoding='utf-8').splitlines() if '|' in line and not line.lstrip().startswith('#'))
+    pack = json.dumps({'names':names,'texts':texts,'data':base64.b64encode(data).decode('ascii')},separators=(',',':'))
+    assert '</script' not in pack.lower() and offline.count('<!-- VOICE_PACK -->') == 1
+    offline = offline.replace('<!-- VOICE_PACK -->','<script id="voice-pack" type="application/json">'+pack+'</script>')
+    return offline, data
+
+
 def build(site):
     installer = json.loads((site/'installer-manifest.json').read_text(encoding='utf-8'))
     installer_name, simulator_name = versioned_names(installer['installerVersion'])
@@ -48,20 +67,7 @@ def build(site):
     if count or not original_index.exists():
         original_index.write_text(release_page, encoding='utf-8', newline='\n')
     online_installer.write_text(page, encoding='utf-8', newline='\n')
-    offline = SOURCE.read_text(encoding='utf-8')
-    assert offline.count('<!-- ONLINE_DOWNLOAD -->') == 1
-    voice = ROOT/'firmware-src/components/cyd_c5'
-    data = (voice/'voice/voice.bin').read_bytes()
-    names = re.findall(r'CYD_VOICE_([A-Z0-9_]+),', (voice/'include/cyd_voice.h').read_text(encoding='utf-8'))
-    count, = struct.unpack_from('<H', data)
-    assert count == len(names)
-    for i in range(count):
-        offset, samples = struct.unpack_from('<II', data, 2+i*8)
-        assert offset >= 2+8*count and offset+(samples+1)//2 <= len(data)
-    texts = dict(line.split('|',1) for line in (ROOT/'tools/voice/phrases.txt').read_text(encoding='utf-8').splitlines() if '|' in line and not line.lstrip().startswith('#'))
-    pack = json.dumps({'names':names,'texts':texts,'data':base64.b64encode(data).decode('ascii')},separators=(',',':'))
-    assert '</script' not in pack.lower() and offline.count('<!-- VOICE_PACK -->') == 1
-    offline = offline.replace('<!-- VOICE_PACK -->','<script id="voice-pack" type="application/json">'+pack+'</script>')
+    offline, data = offline_page()
     online = offline.replace('SignalScout Offline Simulator', 'SignalScout Online Simulator')
     online = online.replace('<!-- ONLINE_DOWNLOAD -->', f'<a id="offline-download" class="download" href="../{simulator_name}" download="{simulator_name}">Download for offline use</a>')
     (site/'simulator').mkdir(parents=True, exist_ok=True)
@@ -69,7 +75,7 @@ def build(site):
     (site/files[0]).write_text(online, encoding='utf-8', newline='\n')
     (site/files[1]).write_text(offline, encoding='utf-8', newline='\n')
     (site/files[2]).write_text(offline, encoding='utf-8', newline='\n')
-    manifest = {'uiVersion':'1.21.0', 'description':'Interactive demo; no RF or hardware connection.',
+    manifest = {'uiVersion':'1.23.0', 'description':'Interactive demo; no RF or hardware connection.',
                 'voiceSha256':digest(data),
                 'releaseIndexSha256':digest(original_index.read_bytes()),
                 'sourceRef':subprocess.check_output(['git','rev-parse','HEAD'], cwd=ROOT, text=True).strip(),

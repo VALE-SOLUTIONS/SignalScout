@@ -50,6 +50,20 @@
     summary { cursor: pointer; font-weight: 600; }
     pre { color: #b4c8dc; margin: 12px 0 0; max-height: 235px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
     footer { padding-top: 4px; font-size: 13px; }
+    .board-bar { margin-bottom: 16px; }
+    .board-bar select { margin-bottom: 8px; }
+    .board-bar .note { margin: 0; }
+    .tabs { display: flex; gap: 6px; margin-bottom: 16px; flex-wrap: wrap; }
+    .tabs button { flex: 1 1 120px; background: #111923; color: #a7b6c8; border: 1px solid #293748; }
+    .tabs button[aria-selected=true] { background: #16302f; color: #76edd8; border-color: #66e1c8; }
+    #simulator-frame { display: block; width: 100%; height: 900px; border: 0; border-radius: 14px; background: #0a0e14; }
+    .option { border-top: 1px solid #293748; padding: 14px 0; }
+    .option:first-child { border-top: 0; padding-top: 0; }
+    .option label { font-weight: 650; }
+    .option .note { margin: 4px 0 0; }
+    .option input[type=number] { display: block; width: 100%; max-width: 220px; min-height: 46px; margin: 8px 0; padding: 8px; color: #eef3fa; background: #192738; border: 1px solid #36495d; border-radius: 8px; font: inherit; }
+    .option input:invalid { border-color: #ffa47d; }
+    .option select { max-width: 420px; margin-bottom: 4px; }
     @media (max-width: 680px) { .layout { grid-template-columns: 1fr; } }
   </style>
 </head>
@@ -61,12 +75,30 @@
       @@INSTALLER_RELEASE@@
       @@OFFLINE_DOWNLOAD@@
     </header>
-    <div class="layout">
+    <section class="panel board-bar" aria-labelledby="board-heading">
+      <h2 id="board-heading">Your board</h2>
+      <label for="board">Board model, used by all three sections</label>
+      <select id="board"><option value="">Choose your C5 board…</option></select>
+      <p class="note" id="board-note">Match the model printed on your board. Each selection uses its own firmware and flash layout.</p>
+    </section>
+    <div class="tabs" role="tablist" aria-label="SignalScout tools">
+      <button id="tab-simulator" role="tab" aria-controls="panel-simulator" aria-selected="true">Simulator</button>
+      <button id="tab-configurator" role="tab" aria-controls="panel-configurator" aria-selected="false" tabindex="-1">Configurator</button>
+      <button id="tab-flasher" role="tab" aria-controls="panel-flasher" aria-selected="false" tabindex="-1">Flasher</button>
+    </div>
+    <section id="panel-simulator" role="tabpanel" aria-labelledby="tab-simulator">
+      <p class="note" id="simulator-note">Try the controls with demo signals. It follows the board above and your Configurator choices. No hardware needed.</p>
+      <iframe id="simulator-frame" title="SignalScout simulator" sandbox="allow-scripts allow-downloads allow-modals"></iframe>
+    </section>
+    <section id="panel-configurator" class="panel" role="tabpanel" aria-labelledby="tab-configurator" hidden>
+      <h2>What is fitted to your board</h2>
+      <div id="options"></div>
+      <p class="status" id="config-status" role="status" aria-live="polite">Choose a board above to see its options.</p>
+    </section>
+    <div class="layout" id="panel-flasher" role="tabpanel" aria-labelledby="tab-flasher" hidden>
       <section class="panel" aria-labelledby="install-heading">
-        <h2 id="install-heading">Select and connect your board</h2>
-        <label for="board">Board model</label>
-        <select id="board"><option value="">Choose your C5 board…</option></select>
-        <p class="note" id="board-note">Match the model printed on your board. Each selection uses its own firmware and flash layout.</p>
+        <h2 id="install-heading">Connect and install</h2>
+        <p class="note" id="config-summary"></p>
         <ol>
           <li>Connect your board’s USB port with a data cable. Close any open serial monitor.</li>
           <li id="connection-help">Choose a board above to see its connection instructions.</li>
@@ -86,6 +118,7 @@
           <div class="actions">
             <button id="backup" class="secondary" disabled>Save board backup</button>
             <button id="install" class="primary" disabled>Install SignalScout</button>
+            <button id="configure" class="secondary" disabled>Update configuration only</button>
           </div>
         </div>
         <div id="progress-wrap" class="progress" hidden>
@@ -125,6 +158,7 @@
       </details>
     </footer>
   </main>
+  <script id="simulator-source" type="text/plain">@@SIMULATOR@@</script>
   <script id="manifest" type="application/json">@@MANIFEST@@</script>
   <script id="esptool-bundle" type="text/plain">@@ESPTOOL@@</script>
   <script>@@MD5@@</script>
@@ -141,6 +175,145 @@
     let workingWithFlash = false;
     let loading = false;
     let selectionRevision = 0;
+
+    // Sections: one board and one set of choices shared by the simulator, Configurator and Flasher.
+    const tabs = ["simulator", "configurator", "flasher"];
+    function showTab(name, focus = false) {
+      for (const tab of tabs) {
+        const selected = tab === name;
+        get(`tab-${tab}`).setAttribute("aria-selected", selected);
+        get(`tab-${tab}`).tabIndex = selected ? 0 : -1;
+        get(`panel-${tab}`).hidden = !selected;
+        if (selected && focus) get(`tab-${tab}`).focus();
+      }
+    }
+    for (const [index, tab] of tabs.entries()) {
+      get(`tab-${tab}`).addEventListener("click", () => showTab(tab));
+      get(`tab-${tab}`).addEventListener("keydown", event => {
+        const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+        if (step) { event.preventDefault(); showTab(tabs[(index + step + tabs.length) % tabs.length], true); }
+      });
+    }
+
+    // Parts each board can have. "code" is the board number in the record (device_options.h).
+    const optionBoards = {
+      "nm-cyd-c5": { code: 1, simulator: "cyd", fields: [
+        { id: "speaker", label: "Speaker", choices: { yes: "Fitted", no: "Not fitted" }, note: "The small speaker on the board's speaker socket. It plays clicks, not voice." },
+        { id: "motor", label: "Vibration motor", choices: { yes: "Fitted on IO4", no: "Not fitted" }, note: "Drive it through a MOSFET or transistor module, not straight from the pin." },
+      ], note: "This board cannot measure a battery, so it has no battery settings." },
+      "waveshare-c5-touch169": { code: 2, simulator: "watch", fields: [
+        { id: "speaker", label: "Speaker", choices: { yes: "Fitted", no: "Not fitted" }, note: "Plays voice, tones and clicks." },
+        { id: "battery", label: "Battery size (mAh)", number: true, note: "Printed on the battery. Leave empty if you run on USB only. With it, the board combines measured current and voltage to show what is left, and tracks how long a full battery lasts." },
+      ] },
+      "waveshare-c5-lcd147": { code: 3, simulator: "lcd147", fields: [
+        { id: "addon", label: "Added part on IO5", choices: { motor: "Vibration motor", buzzer: "Passive buzzer", none: "Nothing" }, note: "Drive a motor through a MOSFET or transistor module. With a buzzer on IO5 the microSD card cannot be used." },
+      ], note: "This board cannot measure a battery, so it has no battery settings." },
+    };
+    const choices = {};
+    for (const [id, board] of Object.entries(optionBoards)) {
+      let saved = {};
+      try { saved = JSON.parse(localStorage.getItem(`signalscout-parts-${id}`)) || {}; } catch { /* Storage can be blocked. */ }
+      choices[id] = {};
+      for (const field of board.fields) {
+        if (field.number) choices[id][field.id] = validCapacity(saved[field.id]) ? saved[field.id] : "";
+        else choices[id][field.id] = Object.hasOwn(field.choices, saved[field.id] ?? "") ? saved[field.id] : Object.keys(field.choices)[0];
+      }
+    }
+    function validCapacity(value) { return /^\d+$/.test(value ?? "") && Number(value) >= 50 && Number(value) <= 20000; }
+
+    function crc32(bytes) {
+      let crc = 0xffffffff;
+      for (const byte of bytes) {
+        crc ^= byte;
+        for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+      }
+      return (crc ^ 0xffffffff) >>> 0;
+    }
+
+    // One flash sector holding the 32-byte record the firmware reads (firmware-src/main/common/device_options.h).
+    const optionsAddress = 0x12000;
+    function optionsImage(id) {
+      const choice = choices[id], part = value => value === undefined ? 0 : value ? 2 : 1;
+      const sector = new Uint8Array(4096).fill(0xff), record = new Uint8Array(32), view = new DataView(record.buffer);
+      record.set(new TextEncoder().encode("SSOP"));
+      record.set([1, optionBoards[id].code,
+        part(choice.speaker && choice.speaker === "yes"),
+        part(choice.addon && choice.addon === "buzzer"),
+        part(choice.addon ? choice.addon === "motor" : choice.motor && choice.motor === "yes")], 4);
+      view.setUint16(10, validCapacity(choice.battery) ? Number(choice.battery) : 0, true);
+      view.setUint32(28, crc32(record.subarray(0, 28)), true);
+      sector.set(record);
+      return sector;
+    }
+
+    function describeOptions(id) {
+      return optionBoards[id].fields.map(field => {
+        const value = choices[id][field.id];
+        return `${field.label}: ${field.number ? value || "not set" : field.choices[value]}`;
+      }).join(" · ");
+    }
+
+    let simulatorReady = false;
+    function updateSimulator() {
+      const id = get("board").value, board = optionBoards[id];
+      get("simulator-frame").hidden = Boolean(id && !board);
+      get("simulator-note").textContent = id && !board
+        ? "This board has no screen to simulate. Use the Flasher section to install it."
+        : "Try the controls with demo signals. It follows the board above and your Configurator choices. No hardware needed.";
+      if (!simulatorReady || !board) return;
+      const choice = choices[id], parts = {};
+      if (choice.speaker) parts.speaker = choice.speaker === "yes";
+      if (choice.motor) parts.motor = choice.motor === "yes";
+      if (choice.addon) parts.addon = choice.addon;
+      if (validCapacity(choice.battery)) parts.mah = Number(choice.battery);
+      get("simulator-frame").contentWindow.postMessage({ scoutConfig: { board: board.simulator, parts } }, "*");
+    }
+    window.addEventListener("message", event => {
+      if (event.source !== get("simulator-frame").contentWindow || !event.data?.scout) return;
+      const height = Number(event.data.height);
+      if (height > 0 && height < 5000) get("simulator-frame").style.height = `${Math.ceil(height) + 8}px`;
+      if (event.data.scout === "ready") { simulatorReady = true; updateSimulator(); }
+    });
+
+    function optionsChanged(id) {
+      const unfinished = optionBoards[id].fields.some(field => field.number && choices[id][field.id] && !validCapacity(choices[id][field.id]));
+      get("config-status").textContent = unfinished ? "Enter a battery size from 50 to 20000 mAh, or leave it empty." : "Saved in this browser. The Flasher writes it to the board when you install.";
+      get("config-status").dataset.kind = unfinished ? "error" : "info";
+      get("config-summary").textContent = `Configuration: ${describeOptions(id)}.`;
+      try { localStorage.setItem(`signalscout-parts-${id}`, JSON.stringify(choices[id])); } catch { /* Still used for this visit. */ }
+      updateSimulator();
+    }
+
+    function renderOptions() {
+      const id = get("board").value, board = optionBoards[id];
+      get("options").replaceChildren();
+      for (const field of board?.fields ?? []) {
+        const box = document.createElement("div"), label = document.createElement("label"), note = document.createElement("p");
+        const input = document.createElement(field.number ? "input" : "select");
+        box.className = "option";
+        label.htmlFor = input.id = `option-${field.id}`;
+        label.textContent = field.label;
+        if (field.number) Object.assign(input, { type: "number", min: 50, max: 20000, step: 1, inputMode: "numeric", placeholder: "for example 500" });
+        else for (const [value, text] of Object.entries(field.choices)) input.append(new Option(text, value));
+        input.value = choices[id][field.id];
+        input.addEventListener("input", () => { choices[id][field.id] = input.value; optionsChanged(id); });
+        note.className = "note";
+        note.textContent = field.note;
+        box.append(label, input, note);
+        get("options").append(box);
+      }
+      if (board?.note) {
+        const note = document.createElement("p");
+        note.className = "note";
+        note.textContent = board.note;
+        get("options").append(note);
+      }
+      if (board) { optionsChanged(id); return; }
+      get("config-summary").textContent = "";
+      get("config-status").dataset.kind = "info";
+      get("config-status").textContent = id ? "This board has no optional parts to set." : "Choose a board above to see its options.";
+      updateSimulator();
+    }
 
     function status(message, error = false) {
       get("status").textContent = message;
@@ -162,6 +335,9 @@
       get("operations").hidden = !session;
       get("backup").disabled = busy || !session;
       get("install").disabled = busy || !session;
+      get("configure").hidden = !optionBoards[manifest?.id];
+      get("configure").disabled = busy || !session;
+      for (const field of get("options").querySelectorAll("select, input")) field.disabled = workingWithFlash;
     }
 
     function progress(message, fraction) {
@@ -230,6 +406,7 @@
     async function selectBoard() {
       if (busy || session) return;
       const revision = ++selectionRevision;
+      renderOptions();
       const board = config.boards.find(board => board.id === get("board").value);
       firmwareImages = [];
       manifest = undefined;
@@ -272,6 +449,13 @@
         for (const image of fetched) {
           const row = document.createElement("tr");
           for (const value of [image.name, `0x${image.address.toString(16).toUpperCase()}`]) {
+            const cell = document.createElement("td"); cell.textContent = value; row.append(cell);
+          }
+          get("image-list").append(row);
+        }
+        if (optionBoards[board.id]) {
+          const row = document.createElement("tr");
+          for (const value of ["Your configuration", `0x${optionsAddress.toString(16).toUpperCase()}`]) {
             const cell = document.createElement("td"); cell.textContent = value; row.append(cell);
           }
           get("image-list").append(row);
@@ -353,21 +537,35 @@
         if (data.length !== image.size || checksum !== image.sha256) {
           throw new Error(`The ${image.name} firmware image failed its integrity check.`);
         }
-        images.push({ data, address: image.address });
+        images.push({ data, address: image.address, name: image.name });
       }
+      if (optionBoards[boardId]) images.push({ data: optionsImage(boardId), address: optionsAddress, name: "your configuration" });
       status("Installing and verifying firmware. Keep the USB cable connected.");
-      await loader.writeFlash({
-        fileArray: images,
-        flashSize: "keep", flashMode: "keep", flashFreq: "keep",
-        compress: true, eraseAll: false, calculateMD5Hash: md5,
-        reportProgress(index, written, total) {
-          progress(`Writing ${manifest.images[index].name} · ${index + 1} of ${images.length}`,
-            (index + written / total) / images.length);
-        },
-      });
+      await writeImages(loader, images);
       progress(`All ${images.length} images verified`, 1);
       await close();
       status(`SignalScout installed for ${manifest.name}. Press RESET on the board to start it.`);
+    }
+
+    async function writeConfiguration({ loader, boardId }) {
+      if (boardId !== manifest.id) throw new Error("Board selection changed. Reconnect before writing.");
+      status("Writing your configuration. Keep the USB cable connected.");
+      await writeImages(loader, [{ data: optionsImage(boardId), address: optionsAddress, name: "your configuration" }]);
+      progress("Configuration verified", 1);
+      await close();
+      status(`Configuration updated for ${manifest.name}. Press RESET on the board to use it. It needs SignalScout 1.23.0 or newer.`);
+    }
+
+    async function writeImages(loader, images) {
+      await loader.writeFlash({
+        fileArray: images.map(({ data, address }) => ({ data, address })),
+        flashSize: "keep", flashMode: "keep", flashFreq: "keep",
+        compress: true, eraseAll: false, calculateMD5Hash: md5,
+        reportProgress(index, written, total) {
+          progress(`Writing ${images[index].name} · ${index + 1} of ${images.length}`,
+            (index + written / total) / images.length);
+        },
+      });
     }
 
     async function saveBackup({ loader, transport }) {
@@ -434,6 +632,9 @@
     });
     get("backup").addEventListener("click", () => flashOperation(saveBackup, "Backup"));
     get("install").addEventListener("click", () => flashOperation(writeFirmware, "Installation"));
+    get("configure").addEventListener("click", () => flashOperation(writeConfiguration, "Configuration"));
+    get("simulator-frame").srcdoc = new TextDecoder().decode(Uint8Array.from(atob(get("simulator-source").textContent), byte => byte.charCodeAt(0)));
+    renderOptions();
     window.addEventListener("beforeunload", event => {
       if (workingWithFlash) {
         event.preventDefault();
