@@ -1,10 +1,10 @@
 {
   "board": "waveshare-c5-lcd147",
-  "sourceRef": "852a84ef8df1832108d6f3f300fa71d20dedb0d3",
+  "sourceRef": "5618ea7afe9a5b4ca0d063edb2e6a86b4360dae6",
   "idfVersion": "v6.0.2",
-  "version": "1.22.0",
+  "version": "1.23.0",
   "sdkconfigSha256": "be1a6375d7fa2ba470be71517640c1bc430422a08ca6bbc1f2ac2dbac26f5c61",
-  "baseline": "Default add-on wiring (docs/releases/v1.22.0.md); custom wallpaper embedding excluded.",
+  "baseline": "Remote ID details and drone names (docs/releases/v1.23.0.md); custom wallpaper embedding excluded.",
   "validation": "Stable personal-build line, user-reported; exact hardware verification is separate.",
   "embeddedPersonalWallpaper": false
 }

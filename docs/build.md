@@ -2,7 +2,7 @@
 
 To install without compiling, use the [online installer](https://vale-solutions.github.io/SignalScout/)
 and select your exact C5 board, or download its universal offline HTML. Both
-contain packages for all four C5 variants. The NM-CYD-C5 and Waveshare 1.47 packages are firmware 1.22.0 and the Waveshare 1.69 is 1.21.0, all from the stable personal-build
+contain packages for all four C5 variants. The three display-board packages are firmware 1.23.0, from the stable personal-build
 line (user-reported). Headless is 1.21.0-headless and remains experimental.
 Every package records source, configuration and checksums under [`firmware`](../firmware).
 

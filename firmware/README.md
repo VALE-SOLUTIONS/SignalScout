@@ -1,15 +1,16 @@
 # Firmware images
 
-**SignalScout 1.22.0** rebuilds the NM-CYD-C5 and Waveshare 1.47 packages with the
-default add-on wiring. The Waveshare 1.69 and headless packages are unchanged from
-1.21.0. No package embeds a private wallpaper. [Release notes](../docs/releases/v1.22.0.md).
+**SignalScout 1.23.0** rebuilds the three display-board packages with full Remote ID
+details, drone name matches and the DJI-like link check. The headless package is
+unchanged from 1.21.0. No package embeds a private wallpaper.
+[Release notes](../docs/releases/v1.23.0.md).
 
 The three display boards are labeled Stable (user-reported).
 Headless reports 1.21.0-headless and remains Experimental. Hardware verification
 of each exact rebuild is separate from the user's stable-build designation.
 
 Use the [online installer](https://vale-solutions.github.io/SignalScout/) or its
-[offline download](https://vale-solutions.github.io/SignalScout/SignalScout-1.22.0-Offline-Flasher.html)
+[offline download](https://vale-solutions.github.io/SignalScout/SignalScout-1.23.0-Offline-Flasher.html)
 and select the exact board. Both modes contain these same packages.
 
 | Board | Directory | Flash |

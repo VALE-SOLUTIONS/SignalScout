@@ -1,16 +1,17 @@
 # SignalScout
 
-[SignalScout 1.22.0](https://github.com/VALE-SOLUTIONS/SignalScout/releases/tag/v1.22.0)
-sets up the Waveshare 1.47 and NM-CYD-C5 firmware for added buttons and a vibration
-motor. [Wiring and release notes](docs/releases/v1.22.0.md).
+[SignalScout 1.23.0](https://github.com/VALE-SOLUTIONS/SignalScout/releases/tag/v1.23.0)
+shows full Remote ID flight details and recognises drones by their Wi-Fi and
+Bluetooth names. [Release notes](docs/releases/v1.23.0.md).
 
 **A pocket, receive-only drone signal scanner for the ESP32-C5.** SignalScout listens on 2.4 and 5.8 GHz and tells you, on screen and out loud, when analog FPV video, digital video (DJI / Walksnail), control links (ExpressLRS, DJI) or Remote ID broadcasts are nearby. It never transmits.
 
 ## Features
 - Analog FPV video detection (all 48 A/B/E/F/R/L channels on 2.4/5.8 GHz)
-- Digital video detection (wideband; likely DJI O4 / Avatar based on timing)
+- Digital video detection (wideband; likely DJI O4 / Avatar or a DJI-like link based on timing)
 - Control link detection (ExpressLRS and DJI-style 2.4 GHz)
-- Remote ID detection (Wi-Fi and Bluetooth broadcasts)
+- Remote ID detection (Wi-Fi and Bluetooth broadcasts) with position, altitude, speed, heading, pilot location and maker
+- Drone name matches (Wi-Fi and Bluetooth names of common drones that send no Remote ID)
 - Color-coded signal cards (yellow analog, orange digital, green control, blue Remote ID)
 - Voice alerts with confidence levels (“Possible”, “Likely”, “In close proximity”, “Contact imminent”)
 - Customizable voice (on/off, single/continuous/limited repeat, detailed/simple callout style)
@@ -65,7 +66,7 @@ Buttons go straight across their two pins, with no GND wire. [Wiring details](do
 
 ## Install in 3 steps
 
-1. **Choose** the [online installer](https://vale-solutions.github.io/SignalScout/), or use its [Download offline installer](https://vale-solutions.github.io/SignalScout/SignalScout-1.22.0-Offline-Flasher.html) link for a self-contained copy with all four board packages.
+1. **Choose** the [online installer](https://vale-solutions.github.io/SignalScout/), or use its [Download offline installer](https://vale-solutions.github.io/SignalScout/SignalScout-1.23.0-Offline-Flasher.html) link for a self-contained copy with all four board packages.
 2. **Open** the online page or downloaded file in desktop **Chrome** or **Edge**. The online installer needs internet; the downloaded installer works offline.
 3. **Select your exact board model**, connect USB, then click **Connect board** and **Install**. Follow the selected board's download-mode instructions. Both installers check the chip, matching flash size, firmware integrity and write verification.
 
@@ -73,12 +74,12 @@ Both tools are available online and as self-contained offline downloads:
 
 | Tool | Open online | Download for offline use |
 |---|---|---|
-| Installer | [Select your board and install](https://vale-solutions.github.io/SignalScout/) | [Offline installer — all four C5 boards](https://vale-solutions.github.io/SignalScout/SignalScout-1.22.0-Offline-Flasher.html) |
-| Simulator | [Try the simulator](https://vale-solutions.github.io/SignalScout/simulator/) | [Offline simulator](https://vale-solutions.github.io/SignalScout/SignalScout-1.22.0-Offline-Simulator.html) |
+| Installer | [Select your board and install](https://vale-solutions.github.io/SignalScout/) | [Offline installer — all four C5 boards](https://vale-solutions.github.io/SignalScout/SignalScout-1.23.0-Offline-Flasher.html) |
+| Simulator | [Try the simulator](https://vale-solutions.github.io/SignalScout/simulator/) | [Offline simulator](https://vale-solutions.github.io/SignalScout/SignalScout-1.23.0-Offline-Simulator.html) |
 
 Each online tool offers its own offline download. The simulator needs no hardware and uses demo signals; it now models the 1.21 Settings, Display and Alerts controls for all three display boards ([guide](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Offline-Simulator)).
 
-> All three display boards use the stable personal-build line (user-reported), now firmware 1.22.0 on the NM-CYD-C5 and Waveshare 1.47, and 1.21.0 on the Waveshare 1.69. Headless remains experimental and reports 1.21.0-headless. Every package records its source and configuration under [firmware](firmware). [Build SignalScout yourself](docs/build.md).
+> All three display boards use the stable personal-build line (user-reported), now firmware 1.23.0. Headless remains experimental and reports 1.21.0-headless. Every package records its source and configuration under [firmware](firmware). [Build SignalScout yourself](docs/build.md).
 
 ## How to use it
 
@@ -87,9 +88,9 @@ Turn it on. The **main menu** scans everything in a loop, and each card lights i
 | Card | Colour | Finds |
 |---|---|---|
 | Analog Video | 🟨 yellow | Analog FPV video on all 48 A/B/E/F/R/L channels |
-| Digital Video | 🟧 orange | Wideband digital video; *Likely DJI O4* / *Likely Avatar* when the timing fits |
+| Digital Video | 🟧 orange | Wideband digital video; *Likely DJI O4* / *Likely Avatar* / *DJI-like link* when the timing fits |
 | Control Links | 🟩 green | ExpressLRS and DJI-style 2.4 GHz control links |
-| Remote ID | 🟦 blue | Wi-Fi and Bluetooth Remote ID broadcasts |
+| Remote ID | 🟦 blue | Wi-Fi and Bluetooth Remote ID broadcasts, and drone names |
 
 Tap a card to open its scanner for detail; leaving it puts the menu back to scanning everything.
 
@@ -218,6 +219,10 @@ Auto-sweep, manual band/channel or a frequency from 5362 to 5945 MHz, **Continue
 <p align="center">
   <img src="docs/img/1.21.0/nm-cyd-c5/scout-waterfall.png" width="240" alt="Video scanner with a waterfall above full-width analog video">
 </p>
+
+### RemoteID Check
+
+Each aircraft gets a card with its ID, maker, flight status, altitude, speed, heading, position and pilot or takeoff point, as far as it broadcasts them. **Closer** / **Further** follows the signal strength. Cards marked **Not Remote ID** are Wi-Fi or Bluetooth name matches: a lead, not proof. [Details](docs/scanner.md#remoteid-check).
 
 ### Signal Log
 
