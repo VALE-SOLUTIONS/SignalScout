@@ -139,6 +139,12 @@
           <label id="progress-label" for="progress"></label>
           <progress id="progress" max="100" value="0"></progress>
         </div>
+        <div class="separator">
+          <h2>Set the clock</h2>
+          <p class="note">Gives the Signal Log real dates and times, including what it logged since it was switched on. The board must be running SignalScout, not in download mode. The Waveshare 1.69 has a clock chip, which keeps time while switched off only with a cell on its RTC connector. The other boards forget the time when they lose power. Touch boards can also be set under Settings, Display, Clock.</p>
+          <button id="set-clock" class="secondary" disabled>Set clock from this computer</button>
+          <p class="status" id="clock-status" role="status" aria-live="polite" hidden></p>
+        </div>
       </section>
       <section class="panel" aria-labelledby="firmware-heading">
         <h2 id="firmware-heading">@@FIRMWARE_HEADING@@</h2>
@@ -349,6 +355,7 @@
       get("operations").hidden = !session;
       get("backup").disabled = busy || !session;
       get("install").disabled = busy || !session;
+      get("set-clock").disabled = !serial || !window.isSecureContext || busy || Boolean(session);
       get("configure").hidden = !optionBoards[manifest?.id];
       get("configure").disabled = busy || !session;
       for (const field of get("options").querySelectorAll("select, input")) field.disabled = workingWithFlash;
@@ -608,6 +615,55 @@
       status("Verified backup sent to your browser’s downloads. Keep the file private.");
     }
 
+    // Talks to the running firmware, not the bootloader: "TIME <UTC seconds> <zone minutes>".
+    async function setClock() {
+      if (busy || session) return;
+      const note = (message, error = false) => {
+        get("clock-status").hidden = false;
+        get("clock-status").textContent = message;
+        get("clock-status").dataset.kind = error ? "error" : "info";
+      };
+      let port, reader;
+      busy = true;
+      controls();
+      note("Select the board's USB serial device.");
+      try {
+        port = await serial.requestPort();
+        await port.open({ baudRate: 115200 });
+        await port.setSignals({ dataTerminalReady: true, requestToSend: false });
+        note("Waiting for SignalScout to answer…");
+        reader = port.readable.getReader();
+        let received = "", reply;
+        const decoder = new TextDecoder();
+        const reading = (async () => {
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) return;
+            received = (received + decoder.decode(value, { stream: true })).slice(-2000);
+            reply = /SCOUT TIME (\d{4}-\d\d-\d\dT[\d:]+[+-][\d:]+)/.exec(received) ?? reply;
+          }
+        })().catch(() => {});
+        // Opening the port can restart the board, so ask again until it answers.
+        for (let attempt = 0; attempt < 15 && !reply; attempt++) {
+          const now = new Date(), writer = port.writable.getWriter();
+          try { await writer.write(new TextEncoder().encode(`TIME ${Math.round(now / 1000)} ${-now.getTimezoneOffset()}\n`)); }
+          finally { writer.releaseLock(); }
+          for (let wait = 0; wait < 10 && !reply; wait++) await new Promise(done => setTimeout(done, 100));
+        }
+        await reader.cancel();
+        await reading;
+        if (!reply) throw new Error("No answer. Press RESET and let SignalScout start. It needs version 1.24.0 or newer.");
+        note(`Clock set: ${reply[1].slice(0, 19).replace("T", " ")}.`);
+      } catch (error) {
+        note(error.name === "NotFoundError" ? "No serial port selected." : `The clock was not set. ${error.message}`, error.name !== "NotFoundError");
+      } finally {
+        try { reader?.releaseLock(); } catch { /* Already released. */ }
+        try { await port?.close(); } catch { /* Already closed or unplugged. */ }
+        busy = false;
+        controls();
+      }
+    }
+
     async function flashOperation(operation, name) {
       if (!session || busy) return;
       busy = workingWithFlash = true;
@@ -644,6 +700,7 @@
       get("progress-wrap").hidden = true;
       status("Disconnected. Press RESET on the board to boot its firmware.");
     });
+    get("set-clock").addEventListener("click", setClock);
     get("backup").addEventListener("click", () => flashOperation(saveBackup, "Backup"));
     get("install").addEventListener("click", () => flashOperation(writeFirmware, "Installation"));
     get("configure").addEventListener("click", () => flashOperation(writeConfiguration, "Configuration"));

@@ -13,6 +13,7 @@ import re
 import tempfile
 import struct
 import threading
+import time
 import zlib
 from playwright.sync_api import expect, sync_playwright
 
@@ -196,6 +197,23 @@ def run(site, screenshots=None):
                 page.locator('#board').select_option('headless-c5-mini')
                 expect(page.locator('#connect')).to_be_enabled(timeout=20000)
                 expect(page.locator('#configure')).to_be_hidden()
+                # Setting the clock talks to the running firmware and retries until it answers.
+                page.evaluate('''() => {
+                  window.__clockLines = []; window.__signals = null; let push;
+                  navigator.serial.requestPort = async () => ({
+                    async open(options) { window.__baud = options.baudRate;
+                      this.readable = new ReadableStream({start(c) { push = text => c.enqueue(new TextEncoder().encode(text)); }});
+                      this.writable = new WritableStream({write(bytes) { const line = new TextDecoder().decode(bytes); window.__clockLines.push(line);
+                        if (window.__clockLines.length === 2) { push("noise\\nSCOUT TIME 2026-12-"); push("10T17:28:37-05:00\\n"); } }}); },
+                    async setSignals(signals) { window.__signals = signals; }, async close() { window.__closed = true; } });
+                }''')
+                page.locator('#set-clock').click()
+                expect(page.locator('#clock-status')).to_have_text('Clock set: 2026-12-10 17:28:37.', timeout=10000)
+                lines = page.evaluate('window.__clockLines')
+                assert len(lines) == 2 and all(re.fullmatch(r'TIME \d{10} -?\d+\n', line) for line in lines)
+                assert abs(int(lines[-1].split()[1]) - time.time()) < 5
+                assert page.evaluate('window.__baud === 115200 && window.__closed && window.__signals.dataTerminalReady && !window.__signals.requestToSend')
+                page.evaluate('navigator.serial.requestPort = async () => new EventTarget()')
                 # Wrong detected flash size must never enable installation.
                 page.evaluate("window.__mockFlash='16MB'")
                 page.locator('#connect').click()

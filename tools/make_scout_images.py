@@ -58,6 +58,10 @@ def render(board='nm-cyd-c5', output=None, walkthrough=False):
 #include "scout_remote_id.h"
 #include "scout_zero.h"
 #include "battery_meter.h"
+static uint32_t scout_clock_last;
+static uint32_t scout_clock_now(int64_t now) { return clock_at(&scout_clock,scout_clock.run,(uint32_t)(now/1000000)); }
+enum { SCOUT_CLOCK_TIME, SCOUT_CLOCK_HOUR, SCOUT_CLOCK_MINUTE, SCOUT_CLOCK_DAY, SCOUT_CLOCK_MONTH, SCOUT_CLOCK_YEAR, SCOUT_CLOCK_ROWS };
+static clock_date_t scout_clock_shown(int64_t now) { (void)scout_clock_last;return clock_date(clock_local(&scout_clock,scout_clock_now(now))); }
 #include "device_options.h"
 static device_options_t scout_options;
 static battery_meter_t scout_meter;
@@ -170,6 +174,9 @@ int main(int argc,char **argv) {
     static uint8_t composite[49920];
     static uint8_t history[SCOUT_SPEC_W*SCOUT_WATERFALL_ROWS];
     static scout_rid_state_t sample_rid;
+    /* A demo time: 10 December 2026, 14:32. */
+    clock_boot(&scout_clock,scout_log.run);
+    clock_set(&scout_clock,1796913125u,0);
     for(int i=0;i<2*SCREENS;i++) {
         int k=i%SCREENS;
         if(walkthrough ? k<32 : k>=32) continue;
@@ -194,6 +201,7 @@ int main(int argc,char **argv) {
         scout_meter=(battery_meter_t){.kept={.version=1,.charge_uah=380000,.capacity_mah=500,.run_s=4320,.run_uah=171000,
                     .total_s=52000,.total_mah=2010},.settled=true,.average_ua=142000,.mv=3920,.ma=-142};
         if(k==29 && scout_battery_present) scout.page=SCOUT_BATTERY;
+        if(k==29 && CONFIG_CYD_C5_TOUCH) scout.page=SCOUT_CLOCK;
         if(k>=30) {scout.page=SCOUT_SCAN_PAGE;scout_full_view=k==30?SCOUT_FULL_WATERFALL:SCOUT_FULL_SWEEP;}
         if(k>=32) {
             scout_full_view=SCOUT_FULL_NONE;
@@ -252,7 +260,7 @@ int main(int argc,char **argv) {
             if(k==16) scout_log_lost(SCOUT_LOG_ANALOG,5769,19000000);
             scout_draw_signal_log(k==16?21000000:17000000);
         }
-        else if(scout.page==SCOUT_SETTINGS || scout.page==SCOUT_DISPLAY || scout.page==SCOUT_SIGNAL_SETTINGS || scout.page==SCOUT_BATTERY) scout_draw_settings_page();
+        else if(scout.page==SCOUT_SETTINGS || scout.page==SCOUT_DISPLAY || scout.page==SCOUT_SIGNAL_SETTINGS || scout.page==SCOUT_BATTERY || scout.page==SCOUT_CLOCK) scout_draw_settings_page();
         else if(scout.page==SCOUT_ALERTS) {
             scout_audio_ok=CYD_HAS_CODEC;
             scout_voice_on=scout_audio_ok;

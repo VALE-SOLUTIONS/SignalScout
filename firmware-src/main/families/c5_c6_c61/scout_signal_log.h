@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "scout_digital.h"
+#include "../../common/wall_clock.h"
 
 enum { SCOUT_LOG_CAPACITY = 32 };
 #define SCOUT_LOG_NO_LEVEL INT32_MIN
@@ -37,6 +38,7 @@ typedef struct {
 #endif
 static SCOUT_LOG_RAM scout_log_t scout_log = { .run = 1 };
 static bool scout_log_dirty, scout_log_urgent;
+static SCOUT_LOG_RAM wall_clock_t scout_clock;   /* turns the log's boot numbers into real times */
 
 static const char *const scout_log_names[] = {
     "Analog video", "Digital signal", "Likely DJI O4", "Likely Avatar",

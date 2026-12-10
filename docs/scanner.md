@@ -9,8 +9,30 @@ multiple pages.
 The log records confirmed analog video, reported digital video, likely control
 links, and Remote ID activity from their respective scanner pages. Tap an
 entry for frequency, band, measured strength, first logged time, last seen
-time, and the most recent loss the receiver observed. Times use the boot number
-and elapsed time. Remote ID entries are grouped by transport.
+time, and the most recent loss the receiver observed. Remote ID entries are grouped
+by transport.
+
+Once the clock is set, entries show real dates and times, including what the board
+logged earlier since it was switched on. Entries from a session whose clock was never
+set keep the boot number and elapsed time. The CSV export adds local times with their
+UTC offset.
+
+### Setting the clock
+
+SignalScout never goes online, so it has to be told the time:
+
+- **From a computer:** connect the running board by USB, open the **Flasher** section of
+  the [web page](https://vale-solutions.github.io/SignalScout/) and choose **Set clock
+  from this computer**. This works on all three display boards and sets the time zone.
+- **On a touch board:** open **Settings → Display → Clock** and tap a row to add one.
+
+| Board | Keeps the time |
+| --- | --- |
+| Waveshare 1.69 | Through a reset. While switched off only with a cell on its RTC connector |
+| NM-CYD-C5, Waveshare 1.47 | Until it loses power or is reset |
+
+The main menu shows the time while it is known. Daylight saving changes are not
+applied automatically: set the clock again afterwards.
 
 The active log survives restarts. At 32 entries it keeps updating existing
 signals and prompts you to save or clear before adding new ones. New entries

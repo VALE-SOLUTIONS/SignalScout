@@ -75,7 +75,7 @@ static esp_err_t bus_open(void) {
 
 #if CYD_TOUCH_I2C
 /* CST816S: its INT only pulses, so "down" is the finger count read over I2C. */
-static i2c_master_dev_handle_t cst_dev, exio_dev, gauge_dev;
+static i2c_master_dev_handle_t cst_dev, exio_dev, gauge_dev, rtc_dev;
 i2c_master_bus_handle_t cyd_i2c_bus;
 void cyd_speaker_amp(bool on) {
     const uint8_t out[2] = {0x01, on ? 0x03 : 0x02};   /* output register: P1 touch reset high, P0 amp */
@@ -109,6 +109,8 @@ static void touch_i2c_init(void) {
     cfg.device_address = 0x55;   /* BQ27220 fuel gauge (only the 1.69 has CYD_TOUCH_I2C) */
     cfg.scl_speed_hz = 100000;
     if (i2c_master_bus_add_device(h, &cfg, &gauge_dev) != ESP_OK) gauge_dev = NULL;
+    cfg.device_address = 0x51;   /* PCF85063 clock */
+    if (i2c_master_bus_add_device(h, &cfg, &rtc_dev) != ESP_OK) rtc_dev = NULL;
     cfg.scl_speed_hz = 400000;
     cfg.device_address = 0x15;
     if (i2c_master_bus_add_device(h, &cfg, &cst_dev) != ESP_OK) { cst_dev = NULL; return; }
@@ -120,6 +122,15 @@ bool cyd_power_key(void) {
     uint8_t reg = 0x00, in = 0xFF;   /* TCA9554 input port; PWR_KEY (P4) is pulled up, pressed = low */
     if (!exio_dev || i2c_master_transmit_receive(exio_dev, &reg, 1, &in, 1, 20) != ESP_OK) return false;
     return !(in & 0x10);
+}
+bool cyd_rtc_read(uint8_t time[7]) {
+    const uint8_t reg = 0x04;
+    return rtc_dev && i2c_master_transmit_receive(rtc_dev, &reg, 1, time, 7, 20) == ESP_OK;
+}
+bool cyd_rtc_write(const uint8_t time[7]) {
+    uint8_t d[8] = {0x04};   /* writing the seconds also clears the "clock stopped" flag */
+    memcpy(d + 1, time, 7);
+    return rtc_dev && i2c_master_transmit(rtc_dev, d, sizeof(d), 20) == ESP_OK;
 }
 static bool gauge_u16(uint8_t reg, uint16_t *value) {
     uint8_t d[2];
@@ -136,6 +147,11 @@ bool cyd_battery_read(int *mv, int *ma, int *percent) {
     *percent = soc;
     return (status & 0x0008) && voltage > 2800 && soc <= 100;   /* BATTPRES and a plausible cell */
 }
+#else
+bool cyd_rtc_read(uint8_t time[7]) { (void)time; return false; }
+bool cyd_rtc_write(const uint8_t time[7]) { (void)time; return false; }
+#endif
+#if CYD_TOUCH_I2C
 #elif CYD_PIN_TP_IRQ >= 0
 bool cyd_battery_read(int *mv, int *ma, int *percent) { (void)mv; (void)ma; (void)percent; return false; }
 bool cyd_power_key(void) { return false; }

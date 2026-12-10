@@ -42,14 +42,19 @@ esp_err_t nvs_get_blob(nvs_handle_t h,const char *key,void *value,size_t *len){
 esp_err_t nvs_commit(nvs_handle_t h){assert(h==1);if(!nvs_ok)return ESP_FAIL;stored=pending;present=true;return ESP_OK;}
 esp_err_t cyd_sd_access(esp_err_t (*action)(const char *,void *),void *ctx){return sd_ok?action(".",ctx):ESP_FAIL;}
 int main(void){
-    char status[40], line[180];
+    char status[40], line[280];
     scout_log_record(SCOUT_LOG_ANALOG,5769,44,1000000);
     scout_log_checkpoint(1000000);
+    /* The clock is set after the detection: its real time still comes out. */
+    clock_boot(&scout_clock,scout_log.run);
+    scout_clock.zone_minutes=-300;
+    clock_set(&scout_clock,1796941717u,10);
     scout_log_record(SCOUT_LOG_ANALOG,5769,45,2000000);
     scout_log_lost(SCOUT_LOG_ANALOG,5769,5000000);
     scout_log_checkpoint(5000000);
     scout_log=(scout_log_t){.run=1};
     scout_log_load();
+    clock_boot(&scout_clock,scout_log.run);
     assert(scout_log.run==2 && scout_log.count==1);
     assert(scout_log.entries[0].first_seconds==1 && scout_log.entries[0].seen_seconds==2);
     assert(scout_log.entries[0].lost_seconds==5 && scout_log.entries[0].strength==45);
@@ -67,7 +72,7 @@ int main(void){
     assert(!strcmp(status,"Saved SC000003.CSV") && !scout_log.count && !stored.count);
     file=fopen("SC000001.CSV","rb");assert(file && fgets(line,sizeof(line),file) && !strcmp(line,"keep me"));fclose(file);
     file=fopen("SC000003.CSV","rb");assert(file && fgets(line,sizeof(line),file));
-    assert(fgets(line,sizeof(line),file) && !strcmp(line,"Analog video,5.8 GHz,5769,45,dB above floor,1,1,1,2,1,5\r\n"));
+    assert(fgets(line,sizeof(line),file) && !strcmp(line,"Analog video,5.8 GHz,5769,45,dB above floor,1,1,1,2,1,5,2026-12-10T17:28:28-05:00,2026-12-10T17:28:29-05:00,2026-12-10T17:28:32-05:00\r\n"));
     assert(fgetc(file)==EOF);fclose(file);
     puts("PASS: reboot persistence, first/last/lost times, SD failure, archive collision, and clear only after verified export");
 }

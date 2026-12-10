@@ -26,7 +26,7 @@ Bluetooth names. [Release notes](docs/releases/v1.23.0.md).
 - Volume control
 - Spectrum analyzer (live FFT + waterfall for 2.4/5.8 GHz, freeze on hold)
 - Video scanner (auto-sweep, manual band/channel, frequency entry, RSSI/LQ readouts)
-- Signal log (up to 32 detections, scrollable, export to microSD as CSV)
+- Signal log with real dates and times once the clock is set (up to 32 detections, scrollable, export to microSD as CSV)
 - Tap cards to open detailed scanners
 - One main button on every board: press = screen on / off, double press = mute, hold = Zero (mark what is on air as friendly)
 - Several signals at once take turns on the LED and screen edge, each in its own color
@@ -249,7 +249,7 @@ Each aircraft gets a card with its ID, maker, flight status, altitude, speed, he
 
 ### Signal Log
 
-Up to 32 detections kept across restarts. Drag to scroll, tap for details, save to microSD as CSV.
+Up to 32 detections kept across restarts, each with the time it was first logged, last seen and lost. [Set the clock](docs/scanner.md#setting-the-clock) to get real dates and times. Drag to scroll, tap for details, save to microSD as CSV.
 
 ## Docs
 

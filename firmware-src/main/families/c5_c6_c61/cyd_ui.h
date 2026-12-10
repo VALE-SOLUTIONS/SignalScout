@@ -20,6 +20,7 @@
 #include "scout_signal_cal.h"
 #include "scout_zero.h"
 #include "scout_battery.h"
+#include "scout_clock.h"
 #include "smartaudio.h"
 #include "composite/bench.h"
 
@@ -365,7 +366,7 @@ static void scout_full_set(unsigned view) {
 
 #define SCOUT_BACKGROUND_PAGE(p) ((p) == SCOUT_MENU || (p) == SCOUT_SETTINGS || (p) == SCOUT_ALERTS || \
                                   (p) == SCOUT_SIGNAL_LOG || (p) == SCOUT_DISPLAY || (p) == SCOUT_SIGNAL_SETTINGS || \
-                                  (p) == SCOUT_BATTERY)
+                                  (p) == SCOUT_BATTERY || (p) == SCOUT_CLOCK)
 static bool scout_page_restart;   /* scout_reopen_page: restart the scan even between background pages */
 /* A touch starting this soon after a page opens is ignored: a resistive panel can bounce as the finger
  * lifts, and that bounce would tap whatever the new page has under the old button. */
@@ -1046,7 +1047,7 @@ static void scout_input(void) {
     } else if (down && !scout.touching && scout.page == SCOUT_ALERTS) {
         scout_alerts_input(x,y);
     } else if (down && !scout.touching && (scout.page == SCOUT_SETTINGS || scout.page == SCOUT_DISPLAY ||
-                                          scout.page == SCOUT_SIGNAL_SETTINGS || scout.page == SCOUT_BATTERY)) {
+                                          scout.page == SCOUT_SIGNAL_SETTINGS || scout.page == SCOUT_BATTERY || scout.page == SCOUT_CLOCK)) {
         scout_settings_input(x,y);   /* scout_alerts.h: the Settings hub and its pages */
     } else if (down && !scout.touching && scout.page == SCOUT_MENU && scout_battery_present && y < 34 && x >= cyd_width() - 80) {
         scout_open_page(SCOUT_BATTERY);   /* the charge in the corner */
@@ -1668,6 +1669,8 @@ static void scout_draw_tuner(void) {
 
 static void scout_log_time(char text[32], uint32_t boot, uint32_t seconds) {
     if (!boot) { strcpy(text,"Unknown"); return; }
+    const uint32_t utc = clock_at(&scout_clock,boot,seconds);
+    if (utc) { clock_text(&scout_clock,utc,text); return; }
     snprintf(text,32,"Boot %lu / %02lu:%02lu:%02lu",(unsigned long)boot,
              (unsigned long)(seconds / 3600),(unsigned long)(seconds / 60 % 60),
              (unsigned long)(seconds % 60));
@@ -1722,10 +1725,12 @@ static void scout_draw_signal_log(int64_t now) {
                 const scout_log_entry_t *e = &scout_log.entries[start + i];
                 const int y = SCOUT_LOG_ROW_Y + i * SCOUT_LOG_ROW_H;
                 const unsigned age = (uint32_t)(now / 1000000) - e->seen_seconds;
-                char frequency[24], last_seen[22];
+                char frequency[24], last_seen[24];
                 if (e->mhz) snprintf(frequency,sizeof(frequency),"%u MHz",e->mhz);
                 else snprintf(frequency,sizeof(frequency),"%s",scout_log_band(e->kind,0));
-                if (e->seen_run != scout_log.run) snprintf(last_seen,sizeof(last_seen),"Boot %lu",(unsigned long)e->seen_run);
+                const uint32_t seen_utc = clock_at(&scout_clock,e->seen_run,e->seen_seconds);
+                if (seen_utc) clock_short_text(&scout_clock,seen_utc,scout_clock_now(now),last_seen);
+                else if (e->seen_run != scout_log.run) snprintf(last_seen,sizeof(last_seen),"Boot %lu",(unsigned long)e->seen_run);
                 else if (age < 2) strcpy(last_seen,"Just now");
                 else if (age < 60) snprintf(last_seen,sizeof(last_seen),"%u s ago",age);
                 else if (age < 3600) snprintf(last_seen,sizeof(last_seen),"%u min ago",age / 60);
@@ -2165,7 +2170,10 @@ static void scout_draw_all(int64_t now) {
     const bool on_battery = scout_battery(&battery, &charging);
     char battery_text[8];
     snprintf(battery_text, sizeof(battery_text), "%d%%", battery);
-    const char *corner = on_battery ? battery_text : SCOUT_VERSION_LABEL;
+    /* The time, once set: beside the phase, or in place of the version on a narrow panel. */
+    char clock[24] = "";
+    if (scout_clock_now(now)) { clock_short_text(&scout_clock,scout_clock_now(now),scout_clock_now(now),clock); clock[5] = '\0'; }
+    const char *corner = on_battery ? battery_text : SCOUT_NARROW && *clock ? clock : SCOUT_VERSION_LABEL;
     const uint16_t battery_color = charging ? teal : battery > 50 ? CYD_RGB(0,230,90) :
                                    battery > 20 ? CYD_RGB(255,210,0) : CYD_RGB(255,70,60);
     const int corner_x = width-(SCOUT_NARROW ? 8 : 16)-cyd_label_width(corner,CYD_FONT_SMALL);
@@ -2175,6 +2183,8 @@ static void scout_draw_all(int64_t now) {
             /* Narrow (172 px): an 8 px margin keeps the version clear of the 106-px "SignalScout" title. */
             (scout_bg_label_t){corner_x,14,corner,on_battery ? battery_color : muted,CYD_FONT_SMALL},
         {16,35,SCOUT_SHORT ? "" : phase,muted,CYD_FONT_SMALL},
+        SCOUT_SHORT ? (scout_bg_label_t){127,14,clock,white,CYD_FONT_SMALL} :
+            (scout_bg_label_t){width-16-cyd_label_width(clock,CYD_FONT_SMALL),35,SCOUT_NARROW ? "" : clock,white,CYD_FONT_SMALL},
     };
     /* Narrow panels split each result over two lines instead of "label / MHz". */
     char analog[24] = "", digital[40] = "", digital_mhz[16] = "", remote[28] = "";
@@ -2451,6 +2461,7 @@ static void cyd_ui_init(void) {
     scout_wheel_init();
 #endif
     scout_log_load();
+    scout_clock_load(esp_timer_get_time());
     scout_load_rescan();
     scout_load_start_page();
     scout_reopen_page(scout_start_pages[scout.start_page].page);
@@ -2611,6 +2622,21 @@ static bool cyd_ui_command(const char *line) {
         char message[96];
         snprintf(message, sizeof(message), "WALLPAPER %s mode=%s\n", cyd_wallpaper_status(),
                  scout_wallpaper_modes[cyd_wallpaper_mode()]);
+        reply(message);
+        return true;
+    }
+    uint32_t utc;
+    int32_t zone;
+    if (clock_command(line, &utc, &zone)) {
+        scout_clock.zone_minutes = zone;
+        scout_clock_adjust(utc, esp_timer_get_time());
+        scout_redraw_page();
+    }
+    if (!strncmp(line, "TIME", 4)) {
+        char text[32] = "not set", message[56];
+        utc = scout_clock_now(esp_timer_get_time());
+        if (utc) clock_iso(&scout_clock, utc, text);
+        snprintf(message, sizeof(message), "SCOUT TIME %s\n", text);
         reply(message);
         return true;
     }
@@ -3357,6 +3383,7 @@ static void cyd_ui_step(void) {
     if (!scout.up) return;
     if (scout_power_step(esp_timer_get_time())) { scout_smartaudio_active(false); vTaskDelay(pdMS_TO_TICKS(40)); return; }   /* powered down */
     scout_battery_step(esp_timer_get_time());
+    scout_clock_step(esp_timer_get_time());
     scout_page_step(esp_timer_get_time());
     const bool output = scout.page != SCOUT_SIGNAL_CAL && scout.page != SCOUT_BENCH;
     scout_smartaudio_active(output);
@@ -3436,8 +3463,9 @@ static void scout_page_step(int64_t now) {
         if (scout.dirty) scout_draw_alerts();
         return;
     }
-    if (scout.page == SCOUT_BATTERY && now - scout.last_draw >= 5000000) scout.dirty = true;
-    if (scout.page == SCOUT_SETTINGS || scout.page == SCOUT_DISPLAY || scout.page == SCOUT_SIGNAL_SETTINGS || scout.page == SCOUT_BATTERY) {
+    if ((scout.page == SCOUT_BATTERY && now - scout.last_draw >= 5000000) ||
+        (scout.page == SCOUT_CLOCK && now - scout.last_draw >= 1000000)) scout.dirty = true;
+    if (scout.page == SCOUT_SETTINGS || scout.page == SCOUT_DISPLAY || scout.page == SCOUT_SIGNAL_SETTINGS || scout.page == SCOUT_BATTERY || scout.page == SCOUT_CLOCK) {
         scout_all_background(now);
         if (scout.dirty) scout_draw_settings_page();
         return;

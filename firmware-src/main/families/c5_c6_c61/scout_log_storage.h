@@ -66,14 +66,18 @@ static int scout_log_csv_row(char *line, size_t capacity, const scout_log_entry_
     if (entry->mhz) snprintf(mhz,sizeof(mhz),"%u",entry->mhz);
     if (entry->strength != SCOUT_LOG_NO_LEVEL) snprintf(level,sizeof(level),"%ld",(long)entry->strength);
     if (entry->lost_run) snprintf(loss,sizeof(loss),"%lu,%lu",(unsigned long)entry->lost_run,(unsigned long)entry->lost_seconds);
-    return snprintf(line,capacity,"%s,%s,%s,%s,%s,%lu,%lu,%lu,%lu,%s\r\n",
+    char first[32], seen[32], lost[32];
+    clock_iso(&scout_clock,clock_at(&scout_clock,entry->first_run,entry->first_seconds),first);
+    clock_iso(&scout_clock,clock_at(&scout_clock,entry->seen_run,entry->seen_seconds),seen);
+    clock_iso(&scout_clock,clock_at(&scout_clock,entry->lost_run,entry->lost_seconds),lost);
+    return snprintf(line,capacity,"%s,%s,%s,%s,%s,%lu,%lu,%lu,%lu,%s,%s,%s,%s\r\n",
         scout_log_names[entry->kind],scout_log_band(entry->kind,entry->mhz),mhz,level,
         level[0] ? scout_log_strength_unit(entry->kind) : "",(unsigned long)entry->first_run,
-        (unsigned long)entry->first_seconds,(unsigned long)entry->seen_run,(unsigned long)entry->seen_seconds,loss);
+        (unsigned long)entry->first_seconds,(unsigned long)entry->seen_run,(unsigned long)entry->seen_seconds,loss,first,seen,lost);
 }
 
 static esp_err_t scout_log_export(const char *root, void *context) {
-    static const char header[] = "Signal,Band,MHz,Strength,Unit,First boot,First seconds,Last boot,Last seconds,Lost boot,Lost seconds\r\n";
+    static const char header[] = "Signal,Band,MHz,Strength,Unit,First boot,First seconds,Last boot,Last seconds,Lost boot,Lost seconds,First time,Last time,Lost time\r\n";
     char *name = context;
     char archive[40], temporary[40];
     unsigned file_number;
@@ -88,7 +92,7 @@ static esp_err_t scout_log_export(const char *root, void *context) {
     if (fd < 0) return ESP_FAIL;
     FILE *file = fdopen(fd,"wb");
     bool ok = file && fputs(header,file) >= 0;
-    char line[180], readback[180];
+    char line[280], readback[280];
     for (unsigned i = 0; ok && i < scout_log.count; ++i) {
         const int len = scout_log_csv_row(line,sizeof(line),&scout_log.entries[i]);
         ok = len > 0 && len < sizeof(line) && fputs(line,file) >= 0;

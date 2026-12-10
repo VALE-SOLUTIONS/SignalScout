@@ -143,6 +143,10 @@ bool cyd_power_key(void);
  * cell voltage, signed current (negative = discharging) and the gauge's own charge 0..100 %, which does
  * not know the cell's capacity. False on boards that cannot measure a battery. */
 bool cyd_battery_read(int *mv, int *ma, int *percent);
+/* Clock chip (Waveshare 1.69: PCF85063 at I2C 0x51): its seven time registers from 0x04, seconds first.
+ * It keeps time without the board only with a cell on its RTC battery connector. False on other boards. */
+bool cyd_rtc_read(uint8_t time[7]);
+bool cyd_rtc_write(const uint8_t time[7]);
 /* Panel sleep with the backlight off (SLPIN), or awake again (SLPOUT, backlight on). Drawing is not
  * sent to a sleeping panel: redraw the page after waking it. */
 void cyd_display_sleep(bool sleep);

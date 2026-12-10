@@ -343,6 +343,7 @@ static void scout_power_down(void) {
     vTaskDelay(pdMS_TO_TICKS(1100));   /* let the callout finish */
     cyd_audio_stop();
     scout_battery_save();
+    if (scout_clock_now(esp_timer_get_time())) scout_clock_save(scout_clock_now(esp_timer_get_time()), false);
     scout_rid_stop();
     cyd_indicator_signals(NULL);
     cyd_display_sleep(true);
@@ -711,7 +712,7 @@ static int scout_row_hit(int x, int y, unsigned count) {
 
 /* Display rows; the list depends on the board (SD wallpapers, touch calibration). */
 enum { SCOUT_DISP_ORIENTATION, SCOUT_DISP_FLIP, SCOUT_DISP_WALLPAPER, SCOUT_DISP_NEXT_IMAGE, SCOUT_DISP_OPACITY,
-       SCOUT_DISP_START, SCOUT_DISP_TOUCH_CAL, SCOUT_DISP_BATTERY, SCOUT_DISP_ROWS };
+       SCOUT_DISP_START, SCOUT_DISP_TOUCH_CAL, SCOUT_DISP_BATTERY, SCOUT_DISP_CLOCK, SCOUT_DISP_ROWS };
 static unsigned scout_display_rows(uint8_t rows[SCOUT_DISP_ROWS]) {
     unsigned n = 0;
     rows[n++] = SCOUT_DISP_ORIENTATION;
@@ -722,7 +723,25 @@ static unsigned scout_display_rows(uint8_t rows[SCOUT_DISP_ROWS]) {
     rows[n++] = SCOUT_DISP_START;
     if (CONFIG_CYD_C5_TOUCH && !CYD_TOUCH_I2C) rows[n++] = SCOUT_DISP_TOUCH_CAL;
     if (scout_battery_present) rows[n++] = SCOUT_DISP_BATTERY;
+    rows[n++] = SCOUT_DISP_CLOCK;
     return n;
+}
+
+static void scout_draw_clock(void) {
+    static const char *const names[SCOUT_CLOCK_ROWS] = {"Now", "Hour  +", "Minute  +", "Day  +", "Month  +", "Year  +"};
+    const int64_t now = esp_timer_get_time();
+    const clock_date_t d = scout_clock_shown(now);
+    const int parts[SCOUT_CLOCK_ROWS] = {0, d.hour, d.minute, d.day, d.month, d.year};
+    char text[SCOUT_CLOCK_ROWS][32];
+    scout_row_t rows[SCOUT_CLOCK_ROWS];
+    if (scout_clock_now(now)) clock_text(&scout_clock, scout_clock_now(now), text[0]);
+    else strcpy(text[0], "Not set");
+    for (unsigned i = 0; i < SCOUT_CLOCK_ROWS; i++) {
+        if (i) snprintf(text[i], sizeof(text[i]), "%02d", parts[i]);
+        rows[i] = (scout_row_t){names[i], text[i], scout_clock_now(now) != 0};
+    }
+    scout_draw_rows("Clock", rows, SCOUT_CLOCK_ROWS);
+    scout.last_draw = now;
 }
 
 /* Battery page: what the meter knows. The last two rows are buttons. */
@@ -763,6 +782,7 @@ static void scout_draw_battery(void) {
 
 static void scout_draw_settings_page(void) {
     if (scout.page == SCOUT_BATTERY) { scout_draw_battery(); return; }
+    if (scout.page == SCOUT_CLOCK) { scout_draw_clock(); return; }
     if (scout.page == SCOUT_DISPLAY) {
         static const char *const modes[] = {"Main", "All", "Off"};
         char opacity[8];
@@ -780,6 +800,7 @@ static void scout_draw_settings_page(void) {
             case SCOUT_DISP_START: rows[i] = (scout_row_t){"Start page", scout_start_pages[scout.start_page].label, true}; break;
             case SCOUT_DISP_TOUCH_CAL: rows[i] = (scout_row_t){"Calibrate touch", NULL, false}; break;
             case SCOUT_DISP_BATTERY: rows[i] = (scout_row_t){"Battery", NULL, false}; break;
+            case SCOUT_DISP_CLOCK: rows[i] = (scout_row_t){"Clock", NULL, false}; break;
             }
         }
         scout_draw_rows("Display", rows, count);
@@ -825,6 +846,12 @@ static void scout_settings_input(int x, int y) {
         scout.dirty = true;
         return;
     }
+    if (scout.page == SCOUT_CLOCK) {
+        const int row = scout_row_hit(x, y, SCOUT_CLOCK_ROWS);
+        if (row > 0) scout_clock_bump((unsigned)row, esp_timer_get_time());
+        scout.dirty = true;
+        return;
+    }
     if (scout.page == SCOUT_BATTERY) {
         const int row = scout_row_hit(x, y, SCOUT_BATT_ROWS);
         if (row == SCOUT_BATT_SIZE) scout_battery_next_size();
@@ -851,6 +878,7 @@ static void scout_settings_input(int x, int y) {
         case SCOUT_DISP_START: scout_navigation_action(SCOUT_NAV_START_PAGE); break;
         case SCOUT_DISP_TOUCH_CAL: scout_navigation_action(SCOUT_NAV_CALIBRATE); break;
         case SCOUT_DISP_BATTERY: scout_open_page(SCOUT_BATTERY); break;
+        case SCOUT_DISP_CLOCK: scout_open_page(SCOUT_CLOCK); break;
         }
         scout.dirty = true;
         return;
