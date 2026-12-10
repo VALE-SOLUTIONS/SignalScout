@@ -4,7 +4,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum { SCOUT_RF_NONE, SCOUT_RF_UNKNOWN, SCOUT_RF_O4, SCOUT_RF_AVATAR };
+/* SCOUT_RF_DJI: the 15 kHz OFDM of OcuSync before O4. LTE in the same band has the same timing, hence "-like". */
+enum { SCOUT_RF_NONE, SCOUT_RF_UNKNOWN, SCOUT_RF_O4, SCOUT_RF_AVATAR, SCOUT_RF_DJI };
+static inline const char *scout_rf_name(unsigned kind) {
+    static const char *const names[] = {"", "Digital signal", "Likely DJI O4", "Likely Avatar", "DJI-like link"};
+    return names[kind];
+}
 enum { SCOUT_TIMING_O4 = 1, SCOUT_TIMING_AVATAR = 2, SCOUT_TIMING_DJI_15 = 4 };
 
 typedef struct {

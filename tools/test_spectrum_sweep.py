@@ -20,6 +20,7 @@ static unsigned frequency_mhz=5658,rx_channel_mode=20,prepares,captures;
 static int rx_analog_filter=77;
 static bool rx_ready=true,fail_all;
 static int16_t spec_bins[1024];
+static uint32_t scout_occupancy_digital_pass;
 static void prepare_rx(void){prepares++;rx_ready=true;}
 static unsigned rx_bandwidth_phy_mode(unsigned n){return n;}
 static int rx_bandwidth_dcap(unsigned n){return n+100;}
@@ -70,6 +71,18 @@ int main(void) {
     scout.spectrum_step=SCOUT_SWEEP_STEPS-1;
     scout_spectrum_step(4000000);
     assert(scout_log.entries[0].seen_seconds==3);
+    /* An older DJI link: its own log kind, with the 5.8 GHz band and units of the other video links. */
+    memset(&scout,0,sizeof(scout));
+    scout.page=SCOUT_SCAN_PAGE;
+    for(unsigned sweep=1;sweep<=3;sweep++) {
+        scout.spectrum_step=SCOUT_SWEEP_STEPS-1;
+        scout.digital.best=(scout_rf_hit_t){5745,18000,2100,SCOUT_RF_DJI};
+        scout_spectrum_step(10000000+sweep*1000000);
+    }
+    assert(scout.digital.shown.kind==SCOUT_RF_DJI && scout_log.count==2);
+    assert(scout_log.entries[0].kind==SCOUT_LOG_DJI_LINK && scout_log.entries[0].mhz==5745);
+    assert(!strcmp(scout_log_band(SCOUT_LOG_DJI_LINK,5745),"5.8 GHz") && !strcmp(scout_log_strength_unit(SCOUT_LOG_DJI_LINK),"dB above floor"));
+    assert(!strcmp(scout_log_names[SCOUT_LOG_DJI_LINK],scout_rf_name(SCOUT_RF_DJI)));
     memset(&scout,0,sizeof(scout));
     scout.page=SCOUT_SIGNAL_CAL;
     scout.cal.tool=SCOUT_CAL_CONTROL;

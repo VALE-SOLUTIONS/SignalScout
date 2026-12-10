@@ -41,6 +41,7 @@ def render(board='nm-cyd-c5', output=None, walkthrough=False):
     video+=video_source[video_source.index('static int sv_next_row('):video_source.index('static void scout_video_invalidate(')]
     harness=r'''
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -82,6 +83,8 @@ static void *heap_caps_malloc(size_t size,unsigned caps) {
     return no_psram ? NULL : composed;
 }
 static bool landscape;
+/* The Rust core is not linked here. */
+const char *rust_scout_rid_maker(const scout_rid_report_t *r) { return r->serial && !strncmp(r->id,"1581F",5) ? "DJI" : NULL; }
 static bool wallpaper;
 static cyd_wallpaper_mode_t wallpaper_mode;
 bool cyd_landscape(void) { return landscape; }
@@ -256,8 +259,13 @@ int main(int argc,char **argv) {
         else if(scout.page==SCOUT_MENU || scout.page==SCOUT_REMOTE_ID) {
             if(k==17 || k==21) {
                 sample_rid=(scout_rid_state_t){.ble_enabled=true,.ble_window=true};
-                sample_rid.aircraft[0].packet=(scout_rid_packet_t){.transport=3,.rssi=-59,.id="TEST-RECEIVER-01"};
+                sample_rid.aircraft[0].packet=(scout_rid_packet_t){.transport=3,.rssi=-59,.report={
+                    .id="1581FTEST0000000001",.serial=true,.status=2,.lat=515007000,.lon=-1246000,.pilot_lat=514990000,.pilot_lon=-1270000,
+                    .altitude_m=120,.height_m=85,.speed_cms=1250,.heading=270,.fields=SCOUT_RID_POSITION|SCOUT_RID_ALTITUDE|
+                    SCOUT_RID_HEIGHT|SCOUT_RID_SPEED|SCOUT_RID_HEADING|SCOUT_RID_PILOT}};
                 sample_rid.aircraft[0].seen=1000000;
+                sample_rid.names[0].packet=(scout_rid_packet_t){.transport=1,.rssi=-71,.title="Possible Tello",.report={.id="TELLO-DEMO01"}};
+                sample_rid.names[0].seen=1000000;
                 scout_rid=&sample_rid;
             }
             if(scout.page==SCOUT_MENU) {
@@ -465,7 +473,7 @@ int main(int argc,char **argv) {
             cc=shutil.which('cc') or shutil.which('gcc') or shutil.which('clang')
             if not cc: raise SystemExit('Activate a host C compiler before rendering previews')
             exe=temp/'preview'
-            command=[cc,'-std=c11','-O2']+['-I'+str(p) for p in includes]+[str(temp/'preview.c'),str(COMP/'cyd_font_smooth.c'),*composite,'-o',str(exe)]
+            command=[cc,'-std=c11','-O2']+['-I'+str(p) for p in includes]+[str(temp/'preview.c'),str(COMP/'cyd_font_smooth.c'),*composite,'-o',str(exe),'-lm']
         subprocess.run(command,check=True)
         subprocess.run([str(exe),str(temp)]+(['walkthrough'] if walkthrough else []),check=True)
         for path in temp.glob('*.ppm'):

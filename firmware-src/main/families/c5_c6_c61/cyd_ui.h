@@ -3,6 +3,7 @@
  * Reuses ESPsoup's receive-only RF engine and RockBase display driver.
  */
 #pragma once
+#include <math.h>
 #include "cyd_c5.h"
 #include "nvs.h"
 #include "cyd_wallpaper.h"
@@ -104,7 +105,7 @@ static struct {
     bool log_clear_confirm;
     int log_selection;
     char log_status[40];
-    int64_t rid_log_seen[2];
+    int64_t rid_log_seen[3];
     scout_candidate_t candidates[SCOUT_CONTENDERS + 1];
     unsigned candidate_count, compare_index, compare_round, last_compared;
     bool comparing, rechecking;
@@ -424,13 +425,13 @@ static void scout_open_page(unsigned page) {
     if (!to_background) scout_clear_signal();
     if (page == SCOUT_BENCH) scout_bench_open();
     if (page == SCOUT_REMOTE_ID) {
-        if (!from_menu) scout.rid_log_seen[0] = scout.rid_log_seen[1] = 0;
+        if (!from_menu) memset(scout.rid_log_seen,0,sizeof(scout.rid_log_seen));
         scout_rid_start();
     }
     if (to_background) {   /* back from a detail page: the all-signal cycle starts over */
         scout_menu_stale = true;
         scout.all = (scout_all_t){0};
-        scout.rid_log_seen[0] = scout.rid_log_seen[1] = 0;
+        memset(scout.rid_log_seen,0,sizeof(scout.rid_log_seen));
         scout_start_auto(false);
     }
 }
@@ -1008,7 +1009,7 @@ static void scout_input(void) {
             else if (scout.all.digital.shown.kind && scout.all.digital.shown.mhz) scout_open_video_result(true);
             else if ((c->elrs_hops >= 2 && now - c->elrs_at < 8000000) || (c->dji_matches >= 2 && now - c->dji_at < 8000000))
                 scout_open_page(SCOUT_CONTROL);
-            else if (scout_rid_recent(now)) scout_open_page(SCOUT_REMOTE_ID);
+            else if (scout_rid_recent(now) || scout_rid_names(now)) scout_open_page(SCOUT_REMOTE_ID);
             scout.dirty = true;
         } else if (swipe == SCOUT_SWIPE_LEFT && scout.page != SCOUT_MENU) {
             /* Back swipe = a tap on the Back button, so each page's own back handling applies. */
@@ -1329,7 +1330,7 @@ static void scout_rf_probe(unsigned centre) {
     if (!check.width_khz || abs(estimate - confirmed) > 2500) return;
 
     uint32_t profiles = 0;
-    if (mhz >= 5725 && mhz <= 5850 && shape.width_khz >= 6250) profiles |= SCOUT_TIMING_O4;
+    if (mhz >= 5725 && mhz <= 5850 && shape.width_khz >= 6250) profiles |= SCOUT_TIMING_O4 | SCOUT_TIMING_DJI_15;
     if (mhz >= 5650 && mhz <= 5925 && shape.width_khz >= 14000 && shape.width_khz <= 24000)
         profiles |= SCOUT_TIMING_AVATAR;
 
@@ -1338,9 +1339,10 @@ static void scout_rf_probe(unsigned centre) {
         const uint32_t match = scout_rf_timing(DUMP_BUF, FPV_SAMPLES, profiles, NULL);
         if (match == SCOUT_TIMING_O4) kind = SCOUT_RF_O4;
         if (match == SCOUT_TIMING_AVATAR) kind = SCOUT_RF_AVATAR;
+        if (match == SCOUT_TIMING_DJI_15) kind = SCOUT_RF_DJI;
     }
     /* An analog FPV transmitter is wide enough to pass for a digital one: drop a hit on top of a known
-     * analog channel, and an unconfirmed one (no O4 / Avatar timing) that carries analog sync. */
+     * analog channel, and an unconfirmed one (no known timing) that carries analog sync. */
     if (scout.all.analog_at && esp_timer_get_time() - scout.all.analog_at < SCOUT_ALL_ANALOG_AGE_US &&
         abs((int)scout_channels[scout.all.analog_channel].mhz - (int)mhz) <= 25) return;
     if (kind == SCOUT_RF_UNKNOWN && scout_cal_analog_sync(mhz)) return;
@@ -1404,9 +1406,9 @@ static void scout_spectrum_step(int64_t now) {
             if (scout_rf_finish_sweep(track)) scout.dirty = true;
             const scout_rf_hit_t shown = track->shown;
             if (observed.kind && track->seen >= 2 && shown.kind)
-                scout_log_record(SCOUT_LOG_DIGITAL + shown.kind - SCOUT_RF_UNKNOWN, shown.mhz, observed.contrast / 100, now);
+                scout_log_record(scout_log_rf_kind(shown.kind), shown.mhz, observed.contrast / 100, now);
             if (!observed.kind && !shown.kind && before.kind)
-                scout_log_lost(SCOUT_LOG_DIGITAL + before.kind - SCOUT_RF_UNKNOWN, before.mhz, now);
+                scout_log_lost(scout_log_rf_kind(before.kind), before.mhz, now);
         }
     }
 }
@@ -1514,9 +1516,8 @@ static void scout_draw(int64_t now) {
     char rf_detail[48];
     const char *hint2 = "";   /* narrow panels: the confidence gets its own line */
     if (scout.digital.shown.kind && mode == FPV_SCAN && !scout.comparing && !error) {
-        static const char *const labels[] = {"", "Digital signal", "Likely DJI O4", "Likely Avatar"};
         const char *confidence = scout.digital.shown.kind == SCOUT_RF_UNKNOWN ? "Type unconfirmed" : "Medium confidence";
-        label = labels[scout.digital.shown.kind];
+        label = scout_rf_name(scout.digital.shown.kind);
         if (SCOUT_NARROW) {
             snprintf(rf_detail, sizeof(rf_detail), "~%u MHz", scout.digital.shown.mhz);
             hint2 = confidence;
@@ -1805,8 +1806,8 @@ static void scout_cal_result_lines(unsigned tool, const scout_cal_reference_t *r
         snprintf(secondary,48,"LQ %u%%   Picture %d%%",r->quality,r->level);
         break;
     case SCOUT_CAL_DIGITAL:
-        snprintf(primary,48,"%s   %u MHz",r->signal == SCOUT_RF_O4 ? "Likely DJI O4" :
-                 r->signal == SCOUT_RF_AVATAR ? "Likely Avatar" : "Unclassified RF",r->mhz);
+        snprintf(primary,48,"%s   %u MHz",r->signal > SCOUT_RF_UNKNOWN && r->signal <= SCOUT_RF_DJI ?
+                 scout_rf_name(r->signal) : "Unclassified RF",r->mhz);
         snprintf(secondary,48,"Contrast %d dB",r->level / 100);
         break;
     case SCOUT_CAL_CONTROL:
@@ -1927,10 +1928,90 @@ static void scout_draw_calibration(int64_t now) {
     scout.dirty = false;
 }
 
+static void scout_rid_place(char *out, size_t size, int32_t lat, int32_t lon) {
+    const unsigned unit = SCOUT_NARROW ? 1000 : 100;   /* 4 or 5 decimals: about 11 m or 1 m */
+    const unsigned a = lat < 0 ? 0u - (unsigned)lat : (unsigned)lat, b = lon < 0 ? 0u - (unsigned)lon : (unsigned)lon;
+    const int digits = SCOUT_NARROW ? 4 : 5;
+    snprintf(out,size,"%s%u.%0*u, %s%u.%0*u",lat < 0 ? "-" : "",a/10000000,digits,a%10000000/unit,
+             lon < 0 ? "-" : "",b/10000000,digits,b%10000000/unit);
+}
+
+static void scout_rid_distance(char *out, size_t size, const scout_rid_report_t *r) {
+    int64_t dlon = (int64_t)r->lon - r->pilot_lon;
+    if (dlon > 1800000000) dlon -= 3600000000LL;
+    if (dlon < -1800000000) dlon += 3600000000LL;
+    /* 10^-7 degree of latitude is 0.01113 m. Flat-earth: fine at drone range. */
+    const float y = ((int64_t)r->lat - r->pilot_lat) * 0.01113195f;
+    const float x = dlon * 0.01113195f * cosf(r->lat * 1.7453293e-9f);
+    const unsigned metres = (unsigned)sqrtf(x * x + y * y);
+    if (metres < 10000) snprintf(out,size,"%u m",metres);
+    else snprintf(out,size,"%u km",metres / 1000);
+}
+
+enum { SCOUT_RID_LINES = 8 };
+/* What a card says under its heading, as small text lines; returns how many were filled. */
+static unsigned scout_rid_details(const scout_rid_entry_t *entry, int64_t now, char lines[SCOUT_RID_LINES][48]) {
+    static const char *const states[] = {"","On ground","Airborne","EMERGENCY","Remote ID fault"};
+    const scout_rid_report_t *r = &entry->packet.report;
+    const int trend = scout_rid_trend(entry,now);
+    const char *moving = trend > 0 ? "Closer" : trend < 0 ? "Further" : "";
+    static const char *const compass[] = {"N","NE","E","SE","S","SW","W","NW"};
+    const bool wide = cyd_width() >= 320;
+    char alt[20] = "", height[20] = "", motion[28] = "", place[32], distance[12] = "";
+    unsigned n = 0;
+    int used = 0;
+    if (entry->packet.title) {
+        snprintf(lines[n++],48,"%s",r->id);
+        snprintf(lines[n++],48,"Not Remote ID%s%s",*moving ? "  " : "",moving);
+        return n;
+    }
+    /* Narrow cards name the maker beside the transport instead. */
+    const char *maker = SCOUT_NARROW ? NULL : rust_scout_rid_maker(r);
+    const char *state = r->status < sizeof(states)/sizeof(states[0]) ? states[r->status] : "";
+    if (maker || *state || *moving)
+        snprintf(lines[n++],48,"%s%s%s%s%s",maker ? maker : "",maker && *state ? "   " : "",state,
+                 (maker || *state) && *moving ? "   " : "",moving);
+    if (r->fields & SCOUT_RID_ALTITUDE) snprintf(alt,sizeof(alt),"Alt %d m",r->altitude_m);
+    if (r->fields & SCOUT_RID_HEIGHT) snprintf(height,sizeof(height),SCOUT_NARROW ? "H %d m" : "Height %d m",r->height_m);
+    if (r->fields & SCOUT_RID_SPEED)
+        used = snprintf(motion,sizeof(motion),"%u.%u m/s",r->speed_cms/100,r->speed_cms/10%10);
+    if (r->fields & SCOUT_RID_HEADING)
+        snprintf(motion+used,sizeof(motion)-used,"%s%s %u",used ? "  " : "",compass[(r->heading+22)/45%8],r->heading);
+    if (SCOUT_NARROW) {
+        if (*alt || *height) snprintf(lines[n++],48,"%s%s%s",alt,*alt && *height ? "  " : "",height);
+        if (*motion) strcpy(lines[n++],motion);
+    } else {
+        if (*alt || *height || (wide && *motion))
+            snprintf(lines[n++],48,"%s%s%s%s%s",alt,*alt && *height ? "   " : "",height,
+                     wide && *motion && (*alt || *height) ? "   " : "",wide ? motion : "");
+        if (!wide && *motion) strcpy(lines[n++],motion);
+    }
+    if (r->fields & SCOUT_RID_POSITION) {
+        scout_rid_place(place,sizeof(place),r->lat,r->lon);
+        if (SCOUT_NARROW) strcpy(lines[n++],"Drone");
+        snprintf(lines[n++],48,"%s%s",SCOUT_NARROW ? "" : "Drone  ",place);
+    }
+    if (r->fields & SCOUT_RID_PILOT) {
+        const char *who = r->takeoff ? "Takeoff" : "Pilot";
+        if (r->fields & SCOUT_RID_POSITION) scout_rid_distance(distance,sizeof(distance),r);
+        scout_rid_place(place,sizeof(place),r->pilot_lat,r->pilot_lon);
+        if (SCOUT_NARROW) {
+            snprintf(lines[n++],48,"%s%s%s",who,*distance ? "  /  " : "",distance);
+            strcpy(lines[n++],place);
+        } else if (wide) {
+            snprintf(lines[n++],48,"%s  %s%s%s",who,place,*distance ? "  /  " : "",distance);
+        } else {
+            snprintf(lines[n++],48,"%s  %s",who,place);
+            if (*distance) snprintf(lines[n++],48,"%s from %s",distance,r->takeoff ? "takeoff" : "pilot");
+        }
+    }
+    return n;
+}
+
 static void scout_draw_remote_id(int64_t now) {
     const int width = cyd_width(), height = cyd_height();
     const int top = 64, pitch = SCOUT_NARROW ? 70 : cyd_landscape() ? 42 : 54;
-    const unsigned max_shown = CYD_W < 200 ? (unsigned)((height - top) / pitch) : SCOUT_RID_CAPACITY;
+    const unsigned max_shown = (unsigned)((height - top) / pitch);
     const uint16_t bg = CYD_RGB(10,14,20), button = CYD_RGB(27,38,54), card = CYD_RGB(17,24,35);
     const uint16_t white = CYD_RGB(238,243,250), muted = CYD_RGB(145,161,182);
     const bool buffered = scout.dirty && cyd_frame_begin();
@@ -1949,34 +2030,61 @@ static void scout_draw_remote_id(int64_t now) {
         snprintf(status,sizeof(status),"Radio unavailable");
     const scout_bg_label_t sub[] = {{16,44,status,muted,CYD_FONT_SMALL}};
     scout_background(41,top,bg,sub,1);
-    unsigned shown = 0;
-    for (unsigned i = 0; scout_rid && i < SCOUT_RID_CAPACITY && shown < max_shown; ++i) {
-        const int64_t seen = scout_rid->aircraft[i].seen;
-        if (!seen || now - seen >= SCOUT_RID_EXPIRY_US) continue;
-        const scout_rid_packet_t *p = &scout_rid->aircraft[i].packet;
-        const int y = top + (int)shown++ * pitch;
+    unsigned shown = 0, waiting = scout_rid_recent(now) + scout_rid_names(now), layout = 0;
+    if (waiting > max_shown) waiting = max_shown;
+    int y = top, next;
+    /* Remote ID first, then name matches. */
+    for (unsigned i = 0; scout_rid && i < 2 * SCOUT_RID_CAPACITY && waiting; ++i, y = next) {
+        next = y;
+        const scout_rid_entry_t *entry = i < SCOUT_RID_CAPACITY ? &scout_rid->aircraft[i] :
+                                                                 &scout_rid->names[i - SCOUT_RID_CAPACITY];
+        if (!scout_rid_fresh(entry,now)) continue;
+        const scout_rid_packet_t *p = &entry->packet;
+        shown++;
+        waiting--;
+        /* Flight details open under the card while every aircraft still fits on the page. */
+        char extra[SCOUT_RID_LINES][48];
+        const int base = SCOUT_NARROW ? 58 : 40, line_h = SCOUT_SHORT ? 15 : 16;
+        unsigned lines_shown = scout_rid_details(entry,now,extra);
+        if (lines_shown && y + base + (int)lines_shown * line_h + 8 + (int)waiting * pitch > height) lines_shown = 0;
+        const int card_h = lines_shown ? base + (int)lines_shown * line_h + 4 : pitch - 4;
+        next = y + card_h + 4;
+        layout = layout * 16 + lines_shown + 1;
         char details[48], signal[32];
-        const char *transport = p->transport == 3 ? "Bluetooth" : p->transport == 2 ? "Wi-Fi NAN" : "Wi-Fi Beacon";
-        const unsigned age = (unsigned)((now-seen)/1000000);
+        const char *transport = p->title ? (p->transport == 3 ? "Bluetooth match" : "Wi-Fi match") :
+                                p->transport == 3 ? "Bluetooth" : p->transport == 2 ? "Wi-Fi NAN" : "Wi-Fi Beacon";
+        const char *maker = SCOUT_NARROW ? rust_scout_rid_maker(&p->report) : NULL;
+        const unsigned age = (unsigned)((now-entry->seen)/1000000);
         /* Narrow: ID, transport and signal / age on three lines; IDs too wide for the UI font use the small one. */
-        const char *id = p->id[0] ? p->id : SCOUT_NARROW ? "Waiting for ID" : "Waiting for aircraft ID";
+        const char *id = p->title ? p->title : p->report.id[0] ? p->report.id : SCOUT_NARROW ? "Waiting for ID" : "Waiting for aircraft ID";
         if (SCOUT_NARROW) {
-            snprintf(details,sizeof(details),"%s",transport);
+            snprintf(details,sizeof(details),"%s%s%s",maker ? maker : "",maker ? "  /  " : "",transport);
             snprintf(signal,sizeof(signal),"%d dBm  /  %u s",p->rssi,age);
         } else {
             snprintf(details,sizeof(details),"%s  /  %d dBm  /  %u s",transport,p->rssi,age);
             signal[0] = '\0';
         }
-        const scout_bg_label_t lines[] = {
-            {20,y+3,id,white,SCOUT_NARROW ? scout_fit_font(id,width-40) : CYD_FONT_UI},
+        /* Red on the ID too: it stays visible when the details are closed. */
+        const uint16_t alarm = !p->title && p->report.status == SCOUT_RID_EMERGENCY ? CYD_RGB(255,70,60) : white;
+        const cyd_font_t id_font = SCOUT_NARROW ? scout_fit_font(id,width-40) : CYD_FONT_UI;
+        const int id_x = cyd_label_width(id,id_font) > width-40 ? 14 : 20;   /* a full serial needs the margin */
+        scout_bg_label_t lines[3+SCOUT_RID_LINES] = {
+            {id_x,y+3,id,alarm,id_font},
             {20,y+22,details,muted,CYD_FONT_SMALL},
             {20,y+40,signal,muted,CYD_FONT_SMALL},
         };
-        scout_pill(12,y,width-24,pitch-4,card,lines,3);
-        scout_background(y+pitch-4,y+pitch,bg,NULL,0);
+        for (unsigned line = 0; line < lines_shown; ++line)
+            lines[3+line] = (scout_bg_label_t){20,y+base+(int)line*line_h,extra[line],line ? white : alarm,CYD_FONT_SMALL};
+        static uint32_t last_layout[2 * SCOUT_RID_CAPACITY];
+        if (scout.dirty || last_layout[i] != layout) {   /* new page or moved cards: clear around them */
+            last_layout[i] = layout;
+            scout_background(y,height,bg,NULL,0);
+        }
+        scout_pill(12,y,width-24,card_h,card,lines,3+lines_shown);
+        scout_background(next-4,next,bg,NULL,0);
     }
-    const int clear_from = top + (int)shown * pitch;
-    const scout_bg_label_t idle[] = {{16,top+11,SCOUT_NARROW ? "No broadcasts yet" : "No Remote ID broadcasts",muted,CYD_FONT_UI}};
+    const int clear_from = y;
+    const scout_bg_label_t idle[] = {{16,top+11,SCOUT_NARROW ? "No drones yet" : "No Remote ID or drone names",muted,CYD_FONT_UI}};
     scout_background(clear_from,height,bg,idle,shown || !scout_rid ? 0 : 1);
     if (buffered) cyd_frame_end(0,0);
     scout.last_draw = now;
@@ -2050,8 +2158,7 @@ static void scout_draw_all(int64_t now) {
         snprintf(analog,sizeof(analog),"%s / %u MHz",ch.name,ch.mhz);
     }
     if (rf.kind && rf.mhz) {
-        const char *label = rf.kind == SCOUT_RF_O4 ? "Likely DJI O4" :
-                            rf.kind == SCOUT_RF_AVATAR ? "Likely Avatar" : "Digital signal";
+        const char *label = scout_rf_name(rf.kind);
         if (SCOUT_NARROW) {
             snprintf(digital,sizeof(digital),"%s",label);
             snprintf(digital_mhz,sizeof(digital_mhz),"%u MHz",rf.mhz);
@@ -2060,7 +2167,9 @@ static void scout_draw_all(int64_t now) {
     const bool elrs = scout.control.elrs_hops >= 2 && now - scout.control.elrs_at < 8000000;
     const bool dji = scout.control.dji_matches >= 2 && now - scout.control.dji_at < 8000000;
     const unsigned remote_count = scout_rid_recent(now);
+    const unsigned name_count = scout_rid_names(now);
     if (remote_count) snprintf(remote,sizeof(remote),"%u recent %s",remote_count,remote_count == 1 ? "report" : "reports");
+    else if (name_count) snprintf(remote,sizeof(remote),"%u drone %s",name_count,name_count == 1 ? "name" : "names");
     const char *const results[] = {analog, digital,
         elrs && dji ? (SCOUT_NARROW ? "Likely ELRS" : "ELRS and DJI-like activity") :
         elrs ? "Likely ELRS" : dji ? "DJI-like activity" : "",
@@ -2536,12 +2645,13 @@ static bool cyd_ui_command(const char *line) {
         return true;
     }
     if (scout.page == SCOUT_REMOTE_ID) {
-        char status[230];
-        snprintf(status,sizeof(status),"FPV_SCOUT " SCOUT_BUILD_VERSION " ready=%u mode=REMOTEID active=%u failed=%u channel=%u frames=%u matches=%u ble=%u ble_active=%u ble_frames=%u ble_matches=%u\n",
+        char status[250];
+        snprintf(status,sizeof(status),"FPV_SCOUT " SCOUT_BUILD_VERSION " ready=%u mode=REMOTEID active=%u failed=%u channel=%u frames=%u matches=%u ble=%u ble_active=%u ble_frames=%u ble_matches=%u names=%u\n",
                  scout.up,scout_rid != NULL,scout_rid == NULL,scout_rid ? scout_rid->channel : 0,
                  scout_rid_frames(),scout_rid ? scout_rid->matches : 0,
                  scout_rid && scout_rid->ble_enabled,scout_rid && scout_rid->ble_window,
-                 scout_rid_ble_frames(),scout_rid ? scout_rid->ble_matches : 0);
+                 scout_rid_ble_frames(),scout_rid ? scout_rid->ble_matches : 0,
+                 scout_rid ? scout_rid->name_matches : 0);
         reply(status);
         return true;
     }
@@ -2562,7 +2672,7 @@ static bool cyd_ui_command(const char *line) {
     if (scout.scan.mode == FPV_LOCK) scout_signal_labels(now, rssi, lq);
     const char *mode = scout.tuner_open ? "TUNE" : scout.page == SCOUT_SPECTRUM ? (scout.spectrum_held ? "HOLD" : "SPECTRUM") :
         scout.rechecking ? "RECHECK" : scout.comparing ? "COMPARE" : modes[scout.scan.mode];
-    static const char *const rf_kinds[] = {"NONE", "UNKNOWN", "O4_LIKE", "AVATAR_LIKE"};
+    static const char *const rf_kinds[] = {"NONE", "UNKNOWN", "O4_LIKE", "AVATAR_LIKE", "DJI_LIKE"};
     const scout_rf_hit_t rf = scout.digital.shown;
     snprintf(status, sizeof(status), "FPV_SCOUT " SCOUT_BUILD_VERSION " ready=%u mode=%s freq=%u passes=%u pass_ms=%u captures=%u errors=%u heap=%u control=%s channel=%s rows=%u hsync=%u vsync=%u rescan=%s contenders=%u compare_ms=%u lock_ms=%u rssi=%s lq=%s rf=%s rf_mhz=%u rf_width_khz=%u sync_age_ms=%lld video_age_ms=%lld\n",
              scout.up, mode, channel.mhz, scout.sweeps,
@@ -2987,7 +3097,13 @@ static void scout_control_step(int64_t now) {
         scout_draw_control(updated);
 }
 
+static unsigned scout_wifi_mhz(unsigned ch) {
+    return !ch ? 0 : ch < 14 ? 2407 + ch * 5 : ch == 14 ? 2484 : 5000 + ch * 5;
+}
+
 static void scout_remote_id_step(int64_t now) {
+    static const uint8_t kinds[] = {SCOUT_LOG_RID_WIFI, SCOUT_LOG_RID_BLE, SCOUT_LOG_DRONE_NAME};
+    const unsigned names = scout_rid ? scout_rid->name_matches : 0;
     const unsigned matches = scout_rid ? scout_rid->matches : 0;
     const unsigned ble = scout_rid ? scout_rid->ble_matches : 0;
     scout_rid_poll(now);
@@ -2996,14 +3112,16 @@ static void scout_remote_id_step(int64_t now) {
         scout.rid_log_seen[1] = now;
     }
     if (scout_rid && scout_rid->matches - scout_rid->ble_matches != matches - ble) {
-        const unsigned ch = scout_rid->latest_wifi_channel;
-        const unsigned mhz = !ch ? 0 : ch < 14 ? 2407 + ch * 5 : ch == 14 ? 2484 : 5000 + ch * 5;
-        scout_log_record(SCOUT_LOG_RID_WIFI,mhz,scout_rid->latest_wifi_rssi,now);
+        scout_log_record(SCOUT_LOG_RID_WIFI,scout_wifi_mhz(scout_rid->latest_wifi_channel),scout_rid->latest_wifi_rssi,now);
         scout.rid_log_seen[0] = now;
     }
-    for (unsigned i = 0; i < 2; ++i) {
+    if (scout_rid && scout_rid->name_matches != names) {
+        scout_log_record(SCOUT_LOG_DRONE_NAME,scout_wifi_mhz(scout_rid->latest_name_channel),scout_rid->latest_name_rssi,now);
+        scout.rid_log_seen[2] = now;
+    }
+    for (unsigned i = 0; i < 3; ++i) {
         if (scout.rid_log_seen[i] && now - scout.rid_log_seen[i] >= SCOUT_RID_EXPIRY_US) {
-            scout_log_lost(SCOUT_LOG_RID_WIFI+i,0,now);
+            scout_log_lost(kinds[i],0,now);
             scout.rid_log_seen[i] = 0;
         }
     }
@@ -3147,9 +3265,9 @@ static void scout_all_step(int64_t now) {
             scout_start_auto(false);
             all->phase = SCOUT_ALL_ANALOG;
         } else {
-            const unsigned reports = scout_rid_recent(scout.last_draw);
+            const unsigned reports = scout_rid_recent(scout.last_draw), names = scout_rid_names(scout.last_draw);
             scout_remote_id_step(now);
-            if (scout_rid_recent(now) != reports) scout.dirty = true;
+            if (scout_rid_recent(now) != reports || scout_rid_names(now) != names) scout.dirty = true;
         }
         break;
     }
@@ -3223,7 +3341,7 @@ static void scout_page_step(int64_t now) {
         scout.video_live = false;
         cyd_reclaim_pins();
         if (scout.page == SCOUT_REMOTE_ID) {
-            scout.rid_log_seen[0] = scout.rid_log_seen[1] = 0;
+            memset(scout.rid_log_seen,0,sizeof(scout.rid_log_seen));
             scout_rid_start();
         }
         if (SCOUT_BACKGROUND_PAGE(scout.page)) scout_reopen_page(scout.page);

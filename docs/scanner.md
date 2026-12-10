@@ -99,8 +99,8 @@ receiver's band-sweep reference floor. **LQ** is the percentage of the last
 
 ## Digital RF alerts in 1.12.9
 
-SCAN can show **Likely DJI O4**, **Likely Avatar**, or **Digital signal**
-in the video pane. The frequency is an estimate from the spectrum. Confirmed
+SCAN can show **Likely DJI O4**, **Likely Avatar**, **DJI-like link** or
+**Digital signal** in the video pane. The frequency is an estimate from the spectrum. Confirmed
 analog video takes priority. The alert leaves the scanner in its current
 mode. In Manual, the receiver only reports activity overlapping the tuned
 frequency.
@@ -115,6 +115,11 @@ currently have no family label. The digital checks cover 5.650–5.925 GHz
 inside the existing scan. They can miss signals whose bandwidth extends
 beyond the capture window. The alert
 reports activity without decoding digital video.
+
+**DJI-like link** marks the 15 kHz OFDM timing of DJI OcuSync links before O4,
+checked from 5.725 to 5.850 GHz. LTE equipment in the same band uses the same
+timing and can trigger it. This check has passed synthetic tests only and still
+needs a real older DJI drone.
 
 The O4 timing check uses the 30 kHz spacing reported by
 [ESPsoup](https://github.com/pit711/ESPsoup).
@@ -331,6 +336,22 @@ The ESP32-C5 alternates passive Wi-Fi and Bluetooth listening windows on its sha
 radio. Wi-Fi visits 2.4 GHz and available non-DFS 5 GHz channels, with extra dwell
 on channels 6 and 149. The page shows four recent aircraft reports with their
 broadcast ID when available, transport, received signal strength and age.
+When the aircraft broadcasts them, its card also shows altitude, height, speed,
+heading, position, and the pilot position or takeoff point with its distance
+from the aircraft. Details close up when more aircraft need the room. Positions
+are shown only while the report is recent; they are not saved in the Signal Log.
+
+Cards also show the maker when the ID is a serial number with a known prefix, the
+declared flight status (an emergency is red), and **Closer** or **Further** when
+the signal has been rising or falling by about 3 dB. That is a hint about signal
+strength, not a measured distance.
+
+The page also lists nearby Wi-Fi and Bluetooth names used by common drone
+families and by ExpressLRS and TBS Crossfire setup networks, plus the older DJI
+DroneID beacon. These cards say **Not Remote ID**. Names can be changed or copied,
+and pilots can rename theirs, so treat a match as a lead. Name matches are logged
+but do not sound an alert. The name list comes from
+[Fieldwatch](https://github.com/OffGridPete/Fieldwatch).
 Reports expire after 30 seconds. **Back** releases the radio so the other
 scanner pages can use it.
 

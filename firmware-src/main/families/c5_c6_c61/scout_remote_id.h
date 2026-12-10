@@ -1,36 +1,150 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #pragma once
+#include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
 
 #define SCOUT_RID_CAPACITY 4
 #define SCOUT_RID_EXPIRY_US 30000000LL
 
+/* Which fields a report holds; the last two mark that the message carrying them arrived. */
+enum {
+    SCOUT_RID_POSITION = 1, SCOUT_RID_ALTITUDE = 2, SCOUT_RID_HEIGHT = 4, SCOUT_RID_SPEED = 8,
+    SCOUT_RID_HEADING = 16, SCOUT_RID_PILOT = 32, SCOUT_RID_LOCATION_MSG = 64, SCOUT_RID_SYSTEM_MSG = 128
+};
+
+/* Filled by rust-scout/src/remote_id.rs. Coordinates are degrees times 10^7. */
 typedef struct {
-    uint8_t source[6], transport, channel;
-    int8_t rssi;
+    int32_t lat, lon, pilot_lat, pilot_lon;
+    int16_t altitude_m, height_m;
+    uint16_t speed_cms, heading;
+    uint8_t fields;
     char id[21];
+    bool takeoff;   /* the pilot position is the takeoff point, not a live fix */
+    uint8_t status;
+    bool serial;    /* the ID is a serial number, so its prefix names the maker */
+} scout_rid_report_t;
+_Static_assert(sizeof(scout_rid_report_t) == 52, "must match the Rust Report");
+enum { SCOUT_RID_EMERGENCY = 3 };   /* scout_rid_report_t.status */
+extern const char *rust_scout_rid_maker(const scout_rid_report_t *);
+
+typedef struct {
+    uint8_t source[6], transport, channel;   /* transport: 1 beacon, 2 NAN, 3 Bluetooth */
+    int8_t rssi;
+    const char *title;   /* set for a name match, which is not Remote ID; the name is report.id */
+    scout_rid_report_t report;
 } scout_rid_packet_t;
 
 typedef struct {
-    unsigned matches, ble_matches;
+    scout_rid_packet_t packet;
+    int64_t seen;
+    int64_t trend_from, trend_at;
+    int32_t fast, slow;   /* signal strength averages, 1/256 dB */
+    bool trend_ble;
+} scout_rid_entry_t;
+
+/* Bluetooth sends one message per packet: keep what an earlier one said until its kind repeats. */
+static inline void scout_rid_merge(scout_rid_report_t *report, const scout_rid_report_t *old) {
+    if (!report->id[0]) {
+        memcpy(report->id, old->id, sizeof(report->id));
+        report->serial = old->serial;
+    }
+    if (!(report->fields & SCOUT_RID_LOCATION_MSG)) {
+        report->status = old->status;
+        report->lat = old->lat;
+        report->lon = old->lon;
+        report->altitude_m = old->altitude_m;
+        report->height_m = old->height_m;
+        report->speed_cms = old->speed_cms;
+        report->heading = old->heading;
+        report->fields |= old->fields & (SCOUT_RID_POSITION | SCOUT_RID_ALTITUDE | SCOUT_RID_HEIGHT |
+                                         SCOUT_RID_SPEED | SCOUT_RID_HEADING);
+    }
+    if (!(report->fields & SCOUT_RID_SYSTEM_MSG)) {
+        report->pilot_lat = old->pilot_lat;
+        report->pilot_lon = old->pilot_lon;
+        report->takeoff = old->takeoff;
+        report->fields |= old->fields & SCOUT_RID_PILOT;
+    }
+}
+
+/* Two running averages: the signal is approaching while the quick one is 3 dB above the slow one.
+ * Wi-Fi and Bluetooth levels differ, so only one of them is followed at a time. */
+static inline void scout_rid_trend_add(scout_rid_entry_t *e, int64_t now) {
+    const bool ble = e->packet.transport == 3;
+    const int32_t level = e->packet.rssi * 256;
+    const int64_t gap = now - e->trend_at;
+    if (!e->trend_at || gap > 15000000 || (ble != e->trend_ble && gap > 8000000)) {
+        e->fast = e->slow = level;
+        e->trend_from = e->trend_at = now;
+        e->trend_ble = ble;
+    } else if (ble == e->trend_ble) {
+        /* One packet after a listening gap must not swing the average: count at most a second. */
+        const int32_t ms = gap > 1000000 ? 1000 : (int32_t)(gap / 1000);
+        e->fast += (level - e->fast) * ms / (3000 + ms);
+        e->slow += (level - e->slow) * ms / (12000 + ms);
+        e->trend_at = now;
+    }
+}
+
+/* 1 closer, -1 further, 0 steady or not enough packets yet. */
+static inline int scout_rid_trend(const scout_rid_entry_t *e, int64_t now) {
+    if (e->trend_at - e->trend_from < 6000000 || now - e->trend_at > 10000000) return 0;
+    const int32_t change = e->fast - e->slow;
+    return change >= 3 * 256 ? 1 : change <= -3 * 256 ? -1 : 0;
+}
+
+static inline bool scout_rid_fresh(const scout_rid_entry_t *e, int64_t now) {
+    return e->seen && now - e->seen < SCOUT_RID_EXPIRY_US;
+}
+
+static inline bool scout_rid_same_radio(const scout_rid_packet_t *a, const scout_rid_packet_t *b) {
+    return (a->transport == 3) == (b->transport == 3) && !memcmp(a->source, b->source, sizeof(a->source));
+}
+
+/* Update the matching entry, or replace the oldest one. */
+static inline void scout_rid_store(scout_rid_entry_t list[SCOUT_RID_CAPACITY], scout_rid_packet_t packet, int64_t now) {
+    unsigned slot = 0;
+    bool known = false;
+    for (unsigned i = 0; i < SCOUT_RID_CAPACITY && !known; ++i) {
+        const scout_rid_packet_t *previous = &list[i].packet;
+        if (scout_rid_fresh(&list[i], now) && (scout_rid_same_radio(previous, &packet) ||
+            (previous->report.id[0] && !strcmp(previous->report.id, packet.report.id)))) {
+            slot = i;
+            known = true;
+            scout_rid_merge(&packet.report, &previous->report);
+        } else if (list[i].seen < list[slot].seen) slot = i;
+    }
+    if (!known) list[slot] = (scout_rid_entry_t){0};
+    list[slot].packet = packet;
+    list[slot].seen = now;
+    scout_rid_trend_add(&list[slot], now);
+}
+
+typedef struct {
+    unsigned matches, ble_matches, name_matches;
     uint8_t next_channel, channel;
-    uint8_t latest_wifi_channel;
-    int8_t latest_wifi_rssi, latest_ble_rssi;
+    uint8_t latest_wifi_channel, latest_name_channel;
+    int8_t latest_wifi_rssi, latest_ble_rssi, latest_name_rssi;
     bool ble_enabled, ble_window;
     int64_t channel_until, window_until;
-    struct {
-        scout_rid_packet_t packet;
-        int64_t seen;
-    } aircraft[SCOUT_RID_CAPACITY];
+    /* Remote ID reports, and separately radios whose name looks like a drone. */
+    scout_rid_entry_t aircraft[SCOUT_RID_CAPACITY], names[SCOUT_RID_CAPACITY];
 } scout_rid_state_t;
 /* Static data must stay below the RF capture bank. */
 static scout_rid_state_t *scout_rid;
 
 static unsigned scout_rid_recent(int64_t now) {
     unsigned count = 0;
-    for (unsigned i = 0; scout_rid && i < SCOUT_RID_CAPACITY; ++i) {
-        const int64_t seen = scout_rid->aircraft[i].seen;
-        if (seen && now - seen < SCOUT_RID_EXPIRY_US) ++count;
-    }
+    for (unsigned i = 0; scout_rid && i < SCOUT_RID_CAPACITY; ++i)
+        if (scout_rid_fresh(&scout_rid->aircraft[i], now)) ++count;
+    return count;
+}
+
+static unsigned scout_rid_names(int64_t now) {
+    unsigned count = 0;
+    for (unsigned i = 0; scout_rid && i < SCOUT_RID_CAPACITY; ++i)
+        if (scout_rid_fresh(&scout_rid->names[i], now)) ++count;
     return count;
 }
 
@@ -43,7 +157,8 @@ static unsigned scout_rid_recent(int64_t now) {
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
 #endif
-extern uint8_t rust_scout_rid_wifi(const uint8_t *, size_t, char *);
+extern uint8_t rust_scout_rid_wifi(const uint8_t *, size_t, scout_rid_report_t *);
+extern const char *rust_scout_name_wifi(const uint8_t *, size_t, scout_rid_report_t *);
 static QueueHandle_t scout_rid_inbox;
 static atomic_uint scout_rid_wifi_frames;
 static wifi_promiscuous_filter_t scout_rid_saved_filter;
@@ -51,7 +166,8 @@ static wifi_band_mode_t scout_rid_saved_band;
 static bool scout_rid_wifi_saved;
 
 #if CONFIG_BT_NIMBLE_ENABLED
-extern bool rust_scout_rid_ble(const uint8_t *, size_t, char *);
+extern bool rust_scout_rid_ble(const uint8_t *, size_t, scout_rid_report_t *);
+extern const char *rust_scout_name_ble(const uint8_t *, size_t, scout_rid_report_t *);
 static atomic_bool scout_rid_ble_ready;
 static atomic_uint scout_rid_ble_reports;
 
@@ -76,7 +192,8 @@ static int scout_rid_ble_receive(struct ble_gap_event *event, void *arg) {
     } else return 0;
     atomic_fetch_add_explicit(&scout_rid_ble_reports, 1, memory_order_relaxed);
     scout_rid_packet_t packet = {.transport = 3, .rssi = rssi};
-    if (rust_scout_rid_ble(data, size, packet.id)) {
+    if (rust_scout_rid_ble(data, size, &packet.report) ||
+        (packet.title = rust_scout_name_ble(data, size, &packet.report))) {
         memcpy(packet.source, address, sizeof(packet.source));
         (void)xQueueSend(scout_rid_inbox, &packet, 0);
     }
@@ -135,8 +252,13 @@ static void scout_rid_wifi_receive(void *buf, wifi_promiscuous_pkt_type_t type) 
     if (frame->rx_ctrl.rx_state || frame->rx_ctrl.sig_len < 28) return;
     atomic_fetch_add_explicit(&scout_rid_wifi_frames, 1, memory_order_relaxed);
     scout_rid_packet_t packet = {0};
-    packet.transport = rust_scout_rid_wifi(frame->payload, frame->rx_ctrl.sig_len - 4, packet.id);
-    if (!packet.transport) return;
+    packet.transport = rust_scout_rid_wifi(frame->payload, frame->rx_ctrl.sig_len - 4, &packet.report);
+    if (!packet.transport) {
+        packet.title = rust_scout_name_wifi(frame->payload, frame->rx_ctrl.sig_len - 4, &packet.report);
+        /* A busy named network must not crowd Remote ID out of the queue. */
+        if (!packet.title || uxQueueSpacesAvailable(scout_rid_inbox) < 4) return;
+        packet.transport = 1;
+    }
     memcpy(packet.source, frame->payload + 10, sizeof(packet.source));
     packet.rssi = frame->rx_ctrl.rssi;
     packet.channel = frame->rx_ctrl.channel;
@@ -166,7 +288,7 @@ static void scout_rid_start(void) {
     if (scout_rid_wifi_saved) return;
     if (!scout_rid)
         scout_rid = heap_caps_calloc(1, sizeof(*scout_rid), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    /* Boards without PSRAM (Waveshare ESP32-C5-LCD-1.47): the ~200-byte state fits internal RAM. */
+    /* Boards without PSRAM (Waveshare ESP32-C5-LCD-1.47): the ~1 KB state fits internal RAM. */
     if (!scout_rid)
         scout_rid = heap_caps_calloc(1, sizeof(*scout_rid), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     if (!scout_rid) return;
@@ -194,21 +316,18 @@ static void scout_rid_start(void) {
 }
 
 static void scout_rid_record(scout_rid_packet_t packet, int64_t now) {
-    unsigned slot = 0;
-    for (unsigned i = 0; i < SCOUT_RID_CAPACITY; ++i) {
-        const scout_rid_packet_t *previous = &scout_rid->aircraft[i].packet;
-        if (scout_rid->aircraft[i].seen && now - scout_rid->aircraft[i].seen < SCOUT_RID_EXPIRY_US &&
-            (((previous->transport == 3) == (packet.transport == 3) &&
-              !memcmp(previous->source, packet.source, sizeof(packet.source))) ||
-             (previous->id[0] && !strcmp(previous->id, packet.id)))) {
-            slot = i;
-            if (!packet.id[0]) memcpy(packet.id, previous->id, sizeof(packet.id));
-            break;
-        }
-        if (scout_rid->aircraft[i].seen < scout_rid->aircraft[slot].seen) slot = i;
+    if (packet.title) {
+        /* A radio that also sends Remote ID already has its card. */
+        for (unsigned i = 0; i < SCOUT_RID_CAPACITY; ++i)
+            if (scout_rid_fresh(&scout_rid->aircraft[i], now) &&
+                scout_rid_same_radio(&scout_rid->aircraft[i].packet, &packet)) return;
+        scout_rid_store(scout_rid->names, packet, now);
+        scout_rid->name_matches++;
+        scout_rid->latest_name_rssi = packet.rssi;
+        scout_rid->latest_name_channel = packet.channel;
+        return;
     }
-    scout_rid->aircraft[slot].packet = packet;
-    scout_rid->aircraft[slot].seen = now;
+    scout_rid_store(scout_rid->aircraft, packet, now);
     scout_rid->matches++;
     if (packet.transport == 3) {
         scout_rid->ble_matches++;
