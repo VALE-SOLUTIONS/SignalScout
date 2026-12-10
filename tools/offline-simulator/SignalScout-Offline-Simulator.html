@@ -149,6 +149,34 @@
     .bar button.badge { background: none; border: 0; padding: .3em 0 .3em .6em; }
     @media (max-width: 700px) { .layout { grid-template-columns: 1fr; } }
     @media (prefers-reduced-motion: reduce) { .led { box-shadow: none !important; } }
+    /* The RF-WR tool pages' look around the device. What is on the device screen keeps the firmware's colours. */
+    :root { --bg: #101413; --panel: #19201d; --line: #344139; --green: #b7d99b; --page-muted: #99aba0; --amber: #e9bf7c; --mono: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 15px; color: #e7eee6; background: var(--bg); }
+    main { max-width: 1200px; padding: clamp(16px, 3vw, 28px); }
+    header { border-color: var(--line); padding-bottom: 18px; margin-bottom: 18px; }
+    h1 { font-size: clamp(26px, 3.6vw, 40px); letter-spacing: -.04em; }
+    .sub, .hint, small, .device-note, .bench .hint { color: var(--page-muted); }
+    .bench .hint, .device-note { font-size: 12px; line-height: 1.6; }
+    .tool-links a { color: var(--green); }
+    .download { background: none; border: 1px solid #586945; border-radius: 0; color: var(--green); font: 11px var(--mono); text-transform: uppercase; letter-spacing: .05em; padding: 7px 10px; }
+    .layout { grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; }
+    .panel { background: var(--panel); border-color: var(--line); border-radius: 7px; padding: 16px; }
+    .bench h2 { font-size: 15px; }
+    .bench button, .bench select, .bench input[type=number] { background: #222c25; border-color: #445343; border-radius: 5px; min-height: 34px; padding: 5px 9px; font-size: 13px; }
+    .bench button:hover:enabled, .bench select:hover { border-color: var(--green); filter: none; }
+    .bench input, .power-countdown progress { accent-color: var(--green); }
+    .bench :focus-visible, .hardware :focus-visible { outline-color: var(--green); }
+    .source { background: #171e19; border-color: var(--line); border-radius: 5px; }
+    .source strong { font-size: 13px; }
+    .source small, .source output, #battery-value { font: 11px var(--mono); color: var(--green); }
+    #battery-controls { margin: 0 0 12px; font-size: 13px; }
+    #battery-controls label { display: block; margin: 6px 0; }
+    #battery-controls input[type=range] { width: 100%; display: block; }
+    #callout { font: 12px/1.6 var(--mono); color: var(--green); }
+    .control-guide { background: #171e19f5; border-color: var(--line); border-radius: 5px; box-shadow: none; font-size: 12px; }
+    .control-guide h2 { color: var(--green); font: 11px var(--mono); text-transform: uppercase; letter-spacing: .12em; }
+    #button-feedback { color: var(--amber); font: 12px var(--mono); }
+    .hardware button[data-pressed=true] { background: var(--green); }
+    @media (max-width: 820px) { .layout { grid-template-columns: minmax(0, 1fr); } }
   </style>
 </head>
 <body>

@@ -6,85 +6,99 @@
   <meta http-equiv="Content-Security-Policy" content="@@CSP@@">
   <title>SignalScout @@INSTALLER_LABEL@@</title>
   <style>
-    :root { color-scheme: dark; font: 16px/1.5 system-ui, sans-serif; color: #eef3fa; background: #0a0e14; }
+    /* The RF-WR tool pages' look: olive panels, soft green accents, amber cautions, monospace labels. */
+    :root { color-scheme: dark; --bg: #101413; --panel: #19201d; --line: #344139; --green: #b7d99b; --muted: #99aba0; --amber: #e9bf7c; --mono: ui-monospace, "Cascadia Mono", Consolas, monospace; font: 15px/1.5 system-ui, sans-serif; color: #e7eee6; background: var(--bg); }
     * { box-sizing: border-box; }
     body { margin: 0; }
-    main { max-width: 1056px; margin: auto; padding: clamp(24px, 6vw, 72px) clamp(16px, 4vw, 36px); }
-    header { border-bottom: 1px solid #293748; padding-bottom: 24px; margin-bottom: 24px; }
-    h1 { font-size: clamp(38px, 6vw, 62px); letter-spacing: -.055em; line-height: 1.05; margin: 0 0 8px; }
-    h2 { font-size: 20px; line-height: 1.25; margin: 0 0 14px; letter-spacing: -.02em; }
-    p { margin: 0 0 14px; }
-    a { color: #76edd8; }
-    .subtitle, .muted, footer, th { color: #a7b6c8; }
-    .subtitle { margin: 0; font-size: 17px; }
-    .download { display: inline-block; margin-top: 18px; font-weight: 650; }
-    .layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px; align-items: start; }
-    .panel { background: #111923; border: 1px solid #293748; border-radius: 14px; padding: clamp(16px, 3vw, 24px); }
-    ol { margin: 0 0 22px; padding-left: 22px; }
-    li { padding-left: 4px; margin: 7px 0; }
-    li::marker { color: #61dfc6; font-weight: 700; }
-    button { font: inherit; font-weight: 650; min-height: 44px; padding: 8px 14px; border-radius: 8px; cursor: pointer; }
-    button.primary { background: #66e1c8; color: #0a2220; border: 1px solid #66e1c8; }
-    button.secondary { color: #eef3fa; background: #192738; border: 1px solid #36495d; }
-    button:hover:enabled { filter: brightness(1.12); }
-    button:disabled { cursor: default; opacity: .43; }
-    select { display: block; width: 100%; max-width: 100%; min-height: 46px; margin: 8px 0 12px; padding: 8px; color: #eef3fa; background: #192738; border: 1px solid #36495d; border-radius: 8px; font: inherit; }
-    :focus-visible { outline: 2px solid #76edd8; outline-offset: 3px; }
+    main { max-width: 1200px; margin: auto; padding: clamp(16px, 3vw, 28px); }
+    header { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 16px; border-bottom: 1px solid var(--line); padding-bottom: 18px; margin-bottom: 18px; }
+    .eyebrow { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .19em; color: var(--green); margin: 0; }
+    h1 { font-size: clamp(26px, 3.6vw, 40px); letter-spacing: -.04em; line-height: 1.1; margin: 8px 0; }
+    h2 { font-size: 15px; margin: 0 0 10px; }
+    p { margin: 0 0 12px; }
+    a { color: var(--green); }
+    .subtitle, .muted, footer, th { color: var(--muted); }
+    .subtitle { margin: 0; }
+    .header-side { display: grid; gap: 10px; justify-items: end; }
+    .pill, .download { font: 11px var(--mono); border: 1px solid #586945; padding: 5px 8px; color: var(--green); }
+    .download { text-decoration: none; text-transform: uppercase; letter-spacing: .05em; }
+    .download:hover { border-color: var(--green); background: #222c25; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; align-items: start; }
+    .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 16px; }
+    ol { margin: 0 0 16px; padding-left: 20px; }
+    li { margin: 6px 0; }
+    li::marker { color: var(--green); font: 12px var(--mono); }
+    button, select, input { font: inherit; }
+    button, select, input[type=number] { background: #222c25; color: #e7eee6; border: 1px solid #445343; border-radius: 5px; min-height: 38px; padding: 5px 11px; }
+    button { cursor: pointer; }
+    button:hover:enabled { border-color: var(--green); }
+    button.primary, button[aria-selected=true] { background: #35462b; border-color: var(--green); color: #d9efc6; }
+    button:disabled { cursor: default; opacity: .45; }
+    select { display: block; width: 100%; max-width: 100%; margin: 6px 0 8px; }
+    :focus-visible { outline: 2px solid var(--green); outline-offset: 3px; }
     [hidden] { display: none !important; }
-    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
-    .status { border-left: 3px solid #66e1c8; margin: 16px 0 0; padding: 9px 11px; background: #0d151e; border-radius: 0 7px 7px 0; }
-    .status[data-kind="error"] { border-color: #ffa47d; color: #ffcaad; }
-    .note { color: #a7b6c8; font-size: 14px; margin: 0 0 12px; }
-    .separator { border-top: 1px solid #293748; margin-top: 18px; padding-top: 16px; }
-    .progress { margin-top: 14px; }
-    progress { width: 100%; height: 10px; display: block; margin-top: 6px; accent-color: #66e1c8; }
-    dl { margin: 0 0 16px; }
-    dl div { display: flex; justify-content: space-between; gap: 12px; margin: 6px 0; }
-    dt { color: #a7b6c8; }
+    .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .status { color: var(--green); font: 12px/1.6 var(--mono); margin: 14px 0 0; padding: 10px 12px; background: #171e19; border: 1px solid var(--line); border-radius: 5px; }
+    .status[data-kind="error"] { color: var(--amber); border-color: #6b5a3a; }
+    .note { color: var(--muted); font-size: 12px; line-height: 1.6; margin: 0 0 10px; }
+    .separator { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
+    .progress { margin-top: 12px; font: 12px var(--mono); color: var(--muted); }
+    progress { width: 100%; height: 8px; display: block; margin-top: 6px; accent-color: var(--green); }
+    dl { margin: 0 0 14px; }
+    dl div { display: flex; justify-content: space-between; gap: 12px; margin: 5px 0; font-size: 13px; }
+    dt { color: var(--muted); }
     dd { text-align: right; margin: 0; overflow-wrap: anywhere; }
-    table { border-collapse: collapse; width: 100%; font-size: 14px; }
-    th, td { text-align: left; padding: 7px 0; border-bottom: 1px solid #293748; }
+    #release-version, #source-ref, td:last-child { color: var(--green); font-family: var(--mono); }
+    table { border-collapse: collapse; width: 100%; font-size: 13px; }
+    th, td { text-align: left; padding: 6px 0; border-bottom: 1px solid var(--line); }
+    th { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .08em; }
     th:last-child, td:last-child { text-align: right; }
-    code, pre { font: .9em/1.55 "Cascadia Mono", Consolas, monospace; }
-    details { margin-top: 16px; }
-    summary { cursor: pointer; font-weight: 600; }
-    pre { color: #b4c8dc; margin: 12px 0 0; max-height: 235px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-    footer { padding-top: 4px; font-size: 13px; }
-    .board-bar { margin-bottom: 16px; }
-    .board-bar select { margin-bottom: 8px; }
-    .board-bar .note { margin: 0; }
-    .tabs { display: flex; gap: 6px; margin-bottom: 16px; flex-wrap: wrap; }
-    .tabs button { flex: 1 1 120px; background: #111923; color: #a7b6c8; border: 1px solid #293748; }
-    .tabs button[aria-selected=true] { background: #16302f; color: #76edd8; border-color: #66e1c8; }
-    #simulator-frame { display: block; width: 100%; height: 900px; border: 0; border-radius: 14px; background: #0a0e14; }
-    .option { border-top: 1px solid #293748; padding: 14px 0; }
+    code, pre { font: 12px/1.6 var(--mono); }
+    details { margin-top: 14px; font-size: 13px; }
+    summary { cursor: pointer; }
+    pre { color: #b8c8b5; margin: 10px 0 0; max-height: 235px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+    footer { padding-top: 4px; font-size: 12px; }
+    .board-bar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 20px; align-items: center; margin-bottom: 10px; }
+    .board-bar label { font-size: 12px; color: #b8c8b5; }
+    .board-bar select, .board-bar .note { margin: 0; }
+    .board-bar label { grid-column: 1 / -1; }
+    .tabs { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
+    .tabs button { flex: 1 1 120px; }
+    .tabs button span { font: 11px var(--mono); color: var(--muted); margin-right: 8px; }
+    .tabs button[aria-selected=true] span { color: var(--green); }
+    #simulator-frame { display: block; width: 100%; height: 900px; border: 0; background: var(--bg); }
+    #panel-configurator { max-width: 720px; }
+    .option { border-top: 1px solid var(--line); padding: 12px 0; }
     .option:first-child { border-top: 0; padding-top: 0; }
-    .option label { font-weight: 650; }
+    .option label { font-size: 13px; }
     .option .note { margin: 4px 0 0; }
-    .option input[type=number] { display: block; width: 100%; max-width: 220px; min-height: 46px; margin: 8px 0; padding: 8px; color: #eef3fa; background: #192738; border: 1px solid #36495d; border-radius: 8px; font: inherit; }
-    .option input:invalid { border-color: #ffa47d; }
+    .option input[type=number] { display: block; width: 100%; max-width: 220px; margin: 6px 0; font-family: var(--mono); }
+    .option input:invalid { border-color: var(--amber); }
     .option select { max-width: 420px; margin-bottom: 4px; }
-    @media (max-width: 680px) { .layout { grid-template-columns: 1fr; } }
-  </style>
+    @media (max-width: 820px) { .layout, .board-bar { grid-template-columns: minmax(0, 1fr); } .header-side { justify-items: start; } }  </style>
 </head>
 <body>
   <main>
     <header>
-      <h1>SignalScout</h1>
-      <p class="subtitle">@@INSTALLER_SUBTITLE@@</p>
-      @@INSTALLER_RELEASE@@
-      @@OFFLINE_DOWNLOAD@@
+      <div>
+        <p class="eyebrow">SignalScout / ESP32-C5</p>
+        <h1>@@INSTALLER_SUBTITLE@@</h1>
+        <p class="subtitle">A receive-only scanner for drone video, control links and Remote ID.</p>
+      </div>
+      <div class="header-side">
+        @@INSTALLER_RELEASE@@
+        @@OFFLINE_DOWNLOAD@@
+      </div>
     </header>
     <section class="panel board-bar" aria-labelledby="board-heading">
-      <h2 id="board-heading">Your board</h2>
-      <label for="board">Board model, used by all three sections</label>
+      <label for="board" id="board-heading">Your board, used by all three sections</label>
       <select id="board"><option value="">Choose your C5 board…</option></select>
       <p class="note" id="board-note">Match the model printed on your board. Each selection uses its own firmware and flash layout.</p>
     </section>
     <div class="tabs" role="tablist" aria-label="SignalScout tools">
-      <button id="tab-simulator" role="tab" aria-controls="panel-simulator" aria-selected="true">Simulator</button>
-      <button id="tab-configurator" role="tab" aria-controls="panel-configurator" aria-selected="false" tabindex="-1">Configurator</button>
-      <button id="tab-flasher" role="tab" aria-controls="panel-flasher" aria-selected="false" tabindex="-1">Flasher</button>
+      <button id="tab-simulator" role="tab" aria-controls="panel-simulator" aria-selected="true"><span>1</span>Simulator</button>
+      <button id="tab-configurator" role="tab" aria-controls="panel-configurator" aria-selected="false" tabindex="-1"><span>2</span>Configurator</button>
+      <button id="tab-flasher" role="tab" aria-controls="panel-flasher" aria-selected="false" tabindex="-1"><span>3</span>Flasher</button>
     </div>
     <section id="panel-simulator" role="tabpanel" aria-labelledby="tab-simulator">
       <p class="note" id="simulator-note">Try the controls with demo signals. It follows the board above and your Configurator choices. No hardware needed.</p>
@@ -271,7 +285,7 @@
     window.addEventListener("message", event => {
       if (event.source !== get("simulator-frame").contentWindow || !event.data?.scout) return;
       const height = Number(event.data.height);
-      if (height > 0 && height < 5000) get("simulator-frame").style.height = `${Math.ceil(height) + 8}px`;
+      if (height > 0 && height < 5000) get("simulator-frame").style.height = `${Math.ceil(height)}px`;
       if (event.data.scout === "ready") { simulatorReady = true; updateSimulator(); }
     });
 

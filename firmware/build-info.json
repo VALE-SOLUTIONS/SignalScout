@@ -1,10 +1,10 @@
 {
   "board": "nm-cyd-c5",
-  "sourceRef": "5618ea7afe9a5b4ca0d063edb2e6a86b4360dae6",
+  "sourceRef": "ba1c04ccd45f780142116065dd4fca933473c38d",
   "idfVersion": "v6.0.2",
   "version": "1.23.0",
   "sdkconfigSha256": "3715e5cc553f21f55033b7a9e75617c8d0ee6cf981d4a3325f5ccf8c29f560f1",
-  "baseline": "Remote ID details and drone names (docs/releases/v1.23.0.md); custom wallpaper embedding excluded.",
+  "baseline": "Remote ID details, Zero, parts configuration and battery tracking (docs/releases/v1.23.0.md); custom wallpaper embedding excluded.",
   "validation": "Stable personal-build line, user-reported; exact hardware verification is separate.",
   "embeddedPersonalWallpaper": false
 }

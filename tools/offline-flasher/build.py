@@ -172,11 +172,11 @@ def build(packages, app_path, output, online=False):
                 "default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; "
                 "connect-src 'none'; base-uri 'none'; form-action 'none'"),
         "INSTALLER_LABEL": ("Online Installer" if online else "Offline Installer") + f" v{INSTALLER_VERSION}",
-        "INSTALLER_SUBTITLE": "Try it, set it up and install it on your ESP32-C5 board",
+        "INSTALLER_SUBTITLE": "Try it, set it up, flash it.",
         "SIMULATOR": base64.b64encode(simulator_page().encode("utf-8")).decode("ascii"),
-        "INSTALLER_RELEASE": (f'<p class="note" id="installer-version">Installer '
+        "INSTALLER_RELEASE": (f'<span class="pill" id="installer-version">Installer '
                               f'<a href="https://github.com/VALE-SOLUTIONS/SignalScout/releases/tag/v{INSTALLER_VERSION}">v{INSTALLER_VERSION}</a>'
-                              ' · firmware versions shown per board</p>'),
+                              ' / ' + ('online' if online else 'offline') + '</span>'),
         "OFFLINE_DOWNLOAD": (f'<a class="download" href="{OFFLINE_INSTALLER_NAME}" download>Download offline installer · all four C5 boards</a>'
                              if online else '<p class="note">All four C5 firmware packages are bundled in this file. No internet connection is needed.</p>'),
         "FIRMWARE_HEADING": "Selected firmware",
