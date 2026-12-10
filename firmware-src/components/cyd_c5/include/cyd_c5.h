@@ -45,8 +45,9 @@ static inline int cyd_height(void) { return cyd_landscape() ? CYD_W : CYD_H; }
 /* Waveshare ESP32-C5-LCD-1.47 (Waveshare's examples: 172x320, X gap 34, IPS). */
 #define CYD_PIN_SCK    7
 #define CYD_PIN_MOSI   6
-/* TF card only (the LCD has no MISO). A buzzer or motor on this pin takes the card's place. */
-#define CYD_PIN_MISO   (CONFIG_CYD_C5_BUZZER_GPIO == 5 || CONFIG_CYD_C5_VIBRATION_GPIO == 5 ? -1 : 5)
+/* TF card only (the LCD has no MISO). A buzzer on this pin takes the card's place; a vibration motor
+ * lends it to the card during each access (cyd_vibrate_pause). */
+#define CYD_PIN_MISO   (CONFIG_CYD_C5_BUZZER_GPIO == 5 ? -1 : 5)
 #define CYD_PIN_LCD_CS 23
 #define CYD_PIN_LCD_DC 24
 #define CYD_PIN_LCD_RST 26
@@ -120,6 +121,7 @@ unsigned cyd_click_pack_get(void);
  * whether every Geiger flash also gives a short buzz. No-ops without a motor pin. */
 void cyd_vibrate(unsigned pulses, unsigned on_ms);
 void cyd_vibrate_geiger(bool on);
+void cyd_vibrate_pause(bool pause);   /* release the motor pin as an input, or drive it again */
 void cyd_vibrate_level(unsigned level);   /* strength 0 low, 1 medium, 2 high */
 void cyd_audio_say(const uint8_t *clips, unsigned count);
 void cyd_audio_click(unsigned kind);   /* one Geiger click, pitched by signal kind; skipped during a phrase */

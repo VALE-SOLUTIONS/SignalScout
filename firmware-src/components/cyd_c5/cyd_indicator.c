@@ -59,13 +59,29 @@ void cyd_vibrate_level(unsigned level) {
     atomic_store(&vib_duty, duty[level < 3 ? level : 2]);
 }
 #if CONFIG_CYD_C5_VIBRATION_GPIO >= 0
-static bool vib_ready;
+static volatile bool vib_ready;
 static void vib_out(unsigned duty) {
     if (!vib_ready) return;
     ledc_set_duty(LEDC_LOW_SPEED_MODE, VIB_CHANNEL, duty);
     ledc_update_duty(LEDC_LOW_SPEED_MODE, VIB_CHANNEL);
 }
+static void vib_attach(void) {
+    const ledc_channel_config_t vib_channel = {.gpio_num = CONFIG_CYD_C5_VIBRATION_GPIO, .speed_mode = LEDC_LOW_SPEED_MODE,
+        .channel = VIB_CHANNEL, .timer_sel = VIB_TIMER, .duty = 0};
+    vib_ready = ledc_channel_config(&vib_channel) == ESP_OK;
+    if (vib_ready) gpio_set_drive_capability(CONFIG_CYD_C5_VIBRATION_GPIO, GPIO_DRIVE_CAP_3);
+}
 #endif
+void cyd_vibrate_pause(bool pause) {
+#if CONFIG_CYD_C5_VIBRATION_GPIO >= 0
+    if (!pause) { vib_attach(); return; }
+    vib_ready = false;
+    gpio_set_direction(CONFIG_CYD_C5_VIBRATION_GPIO, GPIO_MODE_INPUT);   /* also unroutes the PWM signal */
+    gpio_set_pull_mode(CONFIG_CYD_C5_VIBRATION_GPIO, GPIO_PULLUP_ONLY);
+#else
+    (void)pause;
+#endif
+}
 void cyd_vibrate(unsigned pulses, unsigned on_ms) {
     unsigned ticks = on_ms * TICK_HZ / 1000;
     ticks = ticks < VIB_GEIGER_TICKS ? VIB_GEIGER_TICKS : ticks > 255 ? 255 : ticks;
@@ -214,10 +230,7 @@ esp_err_t cyd_indicator_init(void) {
 #if CONFIG_CYD_C5_VIBRATION_GPIO >= 0
     const ledc_timer_config_t vib_timer = {.speed_mode = LEDC_LOW_SPEED_MODE, .duty_resolution = LEDC_TIMER_10_BIT,
         .timer_num = VIB_TIMER, .freq_hz = 20000, .clk_cfg = LEDC_AUTO_CLK};
-    const ledc_channel_config_t vib_channel = {.gpio_num = CONFIG_CYD_C5_VIBRATION_GPIO, .speed_mode = LEDC_LOW_SPEED_MODE,
-        .channel = VIB_CHANNEL, .timer_sel = VIB_TIMER, .duty = 0};
-    vib_ready = ledc_timer_config(&vib_timer) == ESP_OK && ledc_channel_config(&vib_channel) == ESP_OK;
-    if (vib_ready) gpio_set_drive_capability(CONFIG_CYD_C5_VIBRATION_GPIO, GPIO_DRIVE_CAP_3);
+    if (ledc_timer_config(&vib_timer) == ESP_OK) vib_attach();
 #endif
     const esp_timer_create_args_t args = {.callback = tick, .name = "scout_led", .skip_unhandled_events = true};
     if ((err = esp_timer_create(&args, &timer)) != ESP_OK) goto disable;

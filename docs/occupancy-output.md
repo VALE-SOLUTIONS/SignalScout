@@ -15,7 +15,7 @@ The radio in SignalScout remains receive-only.
 | --- | --- | --- |
 | RockBase NM-CYD-C5 | GPIO8 | Header IO8 to listener RX |
 | Waveshare ESP32-C5-Touch-LCD-1.69 | GPIO4 | Exposed IO4 pad to listener RX |
-| Waveshare ESP32-C5-LCD-1.47 | GPIO9 | Header IO9 to listener RX |
+| Waveshare ESP32-C5-LCD-1.47 | GPIO0 | Header IO0 to listener RX |
 
 Connect the grounds too. Use a 3.3 V logic input. TX is an input with no internal
 pull between frames; give the listener a weak pull-down, for example 10 kOhm, so

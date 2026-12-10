@@ -217,7 +217,7 @@ static bool load_folder(const char *folder, bool advance) {
 }
 
 esp_err_t cyd_sd_access(esp_err_t (*action)(const char *, void *), void *context) {
-    if (CYD_PIN_MISO < 0) return ESP_ERR_NOT_SUPPORTED;   /* no card slot, or its pin drives a buzzer / motor */
+    if (CYD_PIN_MISO < 0) return ESP_ERR_NOT_SUPPORTED;   /* no card slot, or its pin drives a buzzer */
     const char *path = "/scoutsd";
     sdmmc_card_t *card;
     sdmmc_host_t host = SDSPI_HOST_DEFAULT();
@@ -228,6 +228,8 @@ esp_err_t cyd_sd_access(esp_err_t (*action)(const char *, void *), void *context
     const esp_vfs_fat_mount_config_t config = { .max_files = 1 };
     esp_log_level_set("vfs_fat_sdmmc", ESP_LOG_WARN);
     esp_log_level_set("sdmmc_init", ESP_LOG_ERROR);
+    const bool shared = CYD_PIN_MISO == CONFIG_CYD_C5_VIBRATION_GPIO;
+    if (shared) cyd_vibrate_pause(true);
     esp_err_t err = esp_vfs_fat_sdspi_mount(path, &host, &slot, &config, &card);
     esp_log_level_set("vfs_fat_sdmmc", ESP_LOG_NONE);
     esp_log_level_set("sdmmc_init", ESP_LOG_NONE);
@@ -238,6 +240,7 @@ esp_err_t cyd_sd_access(esp_err_t (*action)(const char *, void *), void *context
     }
     gpio_set_direction(CYD_PIN_SD_CS, GPIO_MODE_OUTPUT);
     gpio_set_level(CYD_PIN_SD_CS, 1);
+    if (shared) cyd_vibrate_pause(false);   /* the card is deselected: its data line is free again */
     return err;
 }
 

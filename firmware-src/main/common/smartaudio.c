@@ -24,6 +24,8 @@ _Static_assert(!PIN_IS(CYD_PIN_SCK) && !PIN_IS(CYD_PIN_MOSI) && !PIN_IS(CYD_PIN_
     !PIN_IS(CYD_PIN_BL) && !PIN_IS(CYD_PIN_TP_CS) && !PIN_IS(CYD_PIN_TP_IRQ) &&
     !PIN_IS(CYD_PIN_SD_CS) && !PIN_IS(CYD_PIN_LED) && !PIN_IS(CYD_PIN_BOOT), "SmartAudio pin overlaps display, SD, touch or LED");
 _Static_assert(!PIN_IS(CONFIG_CYD_C5_BUZZER_GPIO) && !PIN_IS(CONFIG_CYD_C5_VIBRATION_GPIO), "SmartAudio pin overlaps alert output");
+_Static_assert(!PIN_IS(CONFIG_CYD_C5_ALERT_BUTTON_GPIO) && !PIN_IS(CONFIG_CYD_C5_ALERT_BUTTON_RETURN) &&
+    !PIN_IS(CONFIG_CYD_C5_BACK_BUTTON_GPIO) && !PIN_IS(CONFIG_CYD_C5_BACK_BUTTON_RETURN), "SmartAudio pin overlaps an added button");
 #if CONFIG_CYD_C5_ENCODER
 _Static_assert(!PIN_IS(CONFIG_CYD_C5_ENCODER_A) && !PIN_IS(CONFIG_CYD_C5_ENCODER_B) && !PIN_IS(CONFIG_CYD_C5_ENCODER_SW), "SmartAudio pin overlaps encoder");
 #endif

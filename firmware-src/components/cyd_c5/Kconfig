@@ -39,6 +39,8 @@ menu "NM-CYD-C5 display"
     config CYD_C5_VIBRATION_GPIO
         int "Vibration motor GPIO (-1 = none)"
         range -1 28
+        default 4 if CYD_C5_BOARD_ROCKBASE
+        default 5 if CYD_C5_BOARD_WAVESHARE_LCD147
         default -1
         help
             A coin vibration motor switched by a transistor or logic-level MOSFET
@@ -50,6 +52,7 @@ menu "NM-CYD-C5 display"
     config CYD_C5_VIBRATION_DEFAULT
         int "Default vibration (0 off, 1 alerts, 2 alerts and Geiger)"
         range 0 2
+        default 2 if CYD_C5_BOARD_WAVESHARE_LCD147
         default 1
         help
             The starting value of the Vibration setting. Boards without a
@@ -58,6 +61,7 @@ menu "NM-CYD-C5 display"
     config CYD_C5_ALERT_BUTTON_GPIO
         int "Alert button GPIO (-1 = none)"
         range -1 28
+        default 27 if CYD_C5_BOARD_WAVESHARE_LCD147
         default -1
         help
             An added push button, pressed = low (internal pull-up). Press = mute /
@@ -68,6 +72,7 @@ menu "NM-CYD-C5 display"
     config CYD_C5_ALERT_BUTTON_RETURN
         int "Alert button return GPIO (-1 = wired to GND)"
         range -1 28
+        default 9 if CYD_C5_BOARD_WAVESHARE_LCD147
         default -1
         help
             For a button wired between two GPIOs: this one is held low as its ground.
@@ -75,6 +80,7 @@ menu "NM-CYD-C5 display"
     config CYD_C5_BACK_BUTTON_GPIO
         int "Back button GPIO (-1 = none)"
         range -1 28
+        default 1 if CYD_C5_BOARD_WAVESHARE_LCD147
         default -1
         help
             An added push button, pressed = low (internal pull-up). Press = the
@@ -83,6 +89,7 @@ menu "NM-CYD-C5 display"
     config CYD_C5_BACK_BUTTON_RETURN
         int "Back button return GPIO (-1 = wired to GND)"
         range -1 28
+        default 3 if CYD_C5_BOARD_WAVESHARE_LCD147
         default -1
         help
             For a button wired between two GPIOs: this one is held low as its ground.
@@ -105,8 +112,9 @@ menu "NM-CYD-C5 display"
     config CYD_C5_ENCODER
         bool "Rotary encoder (wheel) navigation"
         depends on CYD_C5_BOARD_WAVESHARE_LCD147
-        default y
+        default n
         help
+            Off by default: its B pin (27) is the added Alert button's.
             A quadrature wheel (EC11 / KY-040) with push switch, read by the
             pulse counter. Turn = previous/next page (Signal Log: scroll the
             entries); push = the page's main action (Signal Log: back to the
