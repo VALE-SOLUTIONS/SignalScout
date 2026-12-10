@@ -1,6 +1,6 @@
 # SignalScout browser installers
 
-**Installer 1.23.0** includes [firmware 1.23.0](../../docs/releases/v1.23.0.md) for the
+**Installer 1.24.0** includes [firmware 1.24.0](../../docs/releases/v1.24.0.md) for the
 NM-CYD-C5, Waveshare 1.69 and Waveshare 1.47. The Mini (1.21.0-headless) package is
 unchanged.
 Every package records its source and configuration.
@@ -11,7 +11,9 @@ demo from `tools/offline-simulator`, in a sandboxed frame), **Configurator** and
 unused gap before the app: a 32-byte record with a board number and CRC-32, described
 in `firmware-src/main/common/device_options.h`. Firmware ignores a record that is
 damaged or made for another board. **Update configuration only** writes just that
-sector.
+sector. **Set clock from this computer** talks to the running firmware instead of the
+bootloader: it sends `TIME <UTC seconds> <zone minutes>` at 115200 baud and waits for
+`SCOUT TIME`.
 
 Both installers offer a **Board model** selector with a separate firmware package
 for each supported C5 variant: **RockBase NM-CYD-C5**, **Waveshare C5 Touch LCD 1.69**,
@@ -23,7 +25,7 @@ Source revisions and build configuration are recorded under `firmware/variants/`
 
 For an internet-connected install, open the [online installer](https://vale-solutions.github.io/SignalScout/) in desktop Chrome or Edge. Select your exact board model. The page downloads and verifies that board's images before enabling connection. Its **Download offline installer** link saves a self-contained HTML containing all four board packages.
 
-Download the [latest offline installer](https://vale-solutions.github.io/SignalScout/SignalScout-1.23.0-Offline-Flasher.html)
+Download the [latest offline installer](https://vale-solutions.github.io/SignalScout/SignalScout-1.24.0-Offline-Flasher.html)
 and open it directly in desktop Chrome or Edge. It has the same board selector,
 firmware packages and checksum checks. The page runs from disk without an internet
 connection or server.
@@ -54,12 +56,12 @@ release images against their SHA-256 checksums.
 ```powershell
 New-Item -ItemType Directory -Force offline-packages
 npm pack esptool-js@0.7.1 pako@2.1.0 atob-lite@2.0.0 spark-md5@3.0.2 --pack-destination offline-packages
-python tools/offline-flasher/build.py offline-packages SignalScout-1.23.0-Offline-Flasher.html
+python tools/offline-flasher/build.py offline-packages SignalScout-1.24.0-Offline-Flasher.html
 ```
 
 For the hosted online installer, pass `--online`. This writes `index.html`, the
 four packages under `firmware/<board-id>/`, and the versioned
-`SignalScout-1.23.0-Offline-Flasher.html` download next to the online page. It also writes
+`SignalScout-1.24.0-Offline-Flasher.html` download next to the online page. It also writes
 `installer-manifest.json` with the board/image metadata and
 `installer-SHA256SUMS.txt` for the offline HTML and manifest:
 

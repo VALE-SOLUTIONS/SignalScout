@@ -10,7 +10,8 @@ The log records confirmed analog video, reported digital video, likely control
 links, and Remote ID activity from their respective scanner pages. Tap an
 entry for frequency, band, measured strength, first logged time, last seen
 time, and the most recent loss the receiver observed. Remote ID entries are grouped
-by transport.
+by transport, and analog detections within 10 MHz share an entry, because one
+transmitter is found on several overlapping channels.
 
 Once the clock is set, entries show real dates and times, including what the board
 logged earlier since it was switched on. Entries from a session whose clock was never
@@ -264,7 +265,7 @@ sleep calls to the scan loop. Real RF correlation remains unverified without a V
 
 ## Installation and recovery
 
-For a browser install, use the [online installer](https://vale-solutions.github.io/SignalScout/) in desktop Chrome or Edge, or use its [Download offline installer](https://vale-solutions.github.io/SignalScout/SignalScout-1.23.0-Offline-Flasher.html) link and open the saved HTML. **Select your exact C5 board model first.** Both installers contain separate packages for all four variants, check the selected board's 4 or 16 MB flash, offer a verified full backup, and verify images before writing. The LCD 1.47 and headless Mini need BOOT + RESET download mode before connection. The online page needs internet; the downloaded HTML bundles all firmware and tools. The manual flash commands below describe the NM-CYD-C5 release layout; other boards use their own `flasher_args.json`. See the [flasher guide](../tools/offline-flasher).
+For a browser install, use the [online installer](https://vale-solutions.github.io/SignalScout/) in desktop Chrome or Edge, or use its [Download offline installer](https://vale-solutions.github.io/SignalScout/SignalScout-1.24.0-Offline-Flasher.html) link and open the saved HTML. **Select your exact C5 board model first.** Both installers contain separate packages for all four variants, check the selected board's 4 or 16 MB flash, offer a verified full backup, and verify images before writing. The LCD 1.47 and headless Mini need BOOT + RESET download mode before connection. The online page needs internet; the downloaded HTML bundles all firmware and tools. The manual flash commands below describe the NM-CYD-C5 release layout; other boards use their own `flasher_args.json`. See the [flasher guide](../tools/offline-flasher).
 
 Use the **native ESP32 USB-C connector** and close serial monitors or flashers that could hold the port open. Find the current port with:
 

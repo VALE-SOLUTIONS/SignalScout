@@ -74,7 +74,19 @@ int main(void){
     file=fopen("SC000003.CSV","rb");assert(file && fgets(line,sizeof(line),file));
     assert(fgets(line,sizeof(line),file) && !strcmp(line,"Analog video,5.8 GHz,5769,45,dB above floor,1,1,1,2,1,5,2026-12-10T17:28:28-05:00,2026-12-10T17:28:29-05:00,2026-12-10T17:28:32-05:00\r\n"));
     assert(fgetc(file)==EOF);fclose(file);
-    puts("PASS: reboot persistence, first/last/lost times, SD failure, archive collision, and clear only after verified export");
+    /* One transmitter seen on overlapping channels is one entry; a real second one is not. */
+    scout_log=(scout_log_t){.run=1};
+    const unsigned seen[]={5800,5805,5806,5809,5800,5809};
+    for(unsigned i=0;i<6;i++)scout_log_record(SCOUT_LOG_ANALOG,seen[i],40+i,(20+i)*1000000LL);
+    assert(scout_log.count==1 && scout_log.entries[0].mhz==5800 && scout_log.entries[0].strength==45);
+    assert(scout_log.entries[0].first_seconds==20 && scout_log.entries[0].seen_seconds==25);
+    scout_log_lost(SCOUT_LOG_ANALOG,5809,30000000);
+    assert(scout_log.entries[0].lost_seconds==30);
+    scout_log_record(SCOUT_LOG_ANALOG,5819,40,31000000);
+    scout_log_record(SCOUT_LOG_ANALOG,5780,40,32000000);
+    scout_log_record(SCOUT_LOG_DIGITAL,5800,40,33000000);
+    assert(scout_log.count==4);
+    puts("PASS: reboot persistence, first/last/lost times, SD failure, archive collision, grouped analog channels, and clear only after verified export");
 }
 '''
 

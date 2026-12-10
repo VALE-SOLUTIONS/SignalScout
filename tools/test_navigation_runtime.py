@@ -480,9 +480,9 @@ static void test_signal_log(void) {
     assert(scout_log.entries[1].kind==SCOUT_LOG_RID_BLE && scout_log.entries[1].mhz==0);
     cyd_ui_step();assert(scout_log.count==6);
     scout_log.count=0;
-    for(unsigned i=0;i<35;i++) scout_log_record(SCOUT_LOG_ANALOG,5600+i,0,clock_us);
-    assert(scout_log.count==SCOUT_LOG_CAPACITY && scout_log.entries[0].mhz==5631);
-    assert(scout_log.entries[SCOUT_LOG_CAPACITY-1].mhz==5600);
+    for(unsigned i=0;i<35;i++) scout_log_record(SCOUT_LOG_ANALOG,5000+i*20,0,clock_us);
+    assert(scout_log.count==SCOUT_LOG_CAPACITY && scout_log.entries[0].mhz==5620);
+    assert(scout_log.entries[SCOUT_LOG_CAPACITY-1].mhz==5000);
     tap(30,20);menu_tool(2);
     assert(scout.page==SCOUT_SIGNAL_LOG && scout.log_page==0);
     for(unsigned i=0;i<12;i++) tap(180,48);

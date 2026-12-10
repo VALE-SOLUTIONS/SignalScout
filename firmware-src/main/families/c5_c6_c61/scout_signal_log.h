@@ -64,6 +64,8 @@ static unsigned scout_log_find(unsigned kind, unsigned mhz) {
         const scout_log_entry_t *entry = &scout_log.entries[index];
         if (entry->kind == kind && entry->mhz == mhz) return index;
         if (scout_log_remote_id(kind) && entry->kind == kind) return index;
+        /* Channels of different bands overlap, so one transmitter is found on several of them. */
+        if (kind == SCOUT_LOG_ANALOG && entry->kind == kind && abs((int)entry->mhz - (int)mhz) <= 10) return index;
         if (scout_log_video_digital(kind) && scout_log_video_digital(entry->kind) &&
             abs((int)entry->mhz - (int)mhz) <= 5) return index;
     }
@@ -81,6 +83,7 @@ static void scout_log_record(unsigned kind, unsigned mhz, int32_t strength, int6
         scout_log_urgent = true;
     } else {
         entry = scout_log.entries[index];
+        if (kind == SCOUT_LOG_ANALOG) mhz = entry.mhz;   /* the first frequency stays, so a group cannot wander */
         if (!index && entry.kind == kind && entry.mhz == mhz && entry.seen_run == scout_log.run &&
             entry.seen_seconds == seconds && (strength == SCOUT_LOG_NO_LEVEL || entry.strength == strength)) return;
     }
