@@ -56,6 +56,7 @@ def render(board='nm-cyd-c5', output=None, walkthrough=False):
 #include "scout_signal_log.h"
 #include "scout_signal_cal.h"
 #include "scout_remote_id.h"
+#include "scout_zero.h"
 #include "composite/bench.h"
 #define sv_FRAME_HOLD_US 3000000
 static struct {
@@ -329,10 +330,10 @@ int main(int argc,char **argv) {
             assert(sv_render_viewport(false,overlay,true));
         }
         if(k==32 || k==37) scout_alert_flash(1000000);
-        if(k==35) scout_toast("Dismissed Alert",CYD_RGB(64,218,190),1000000);
-        if(k==36) scout_toast("Alert Reacknowledged",CYD_RGB(255,192,96),1000000);
+        if(k==35) scout_toast("Zeroing...",CYD_RGB(64,218,190),1000000);
+        if(k==36) scout_toast("Zero: nothing found",CYD_RGB(64,218,190),1000000);
         if(k==37) scout_toast("Alerts Muted",CYD_RGB(255,192,96),1000000);
-        if(k==38) scout_toast("Alert Ignored",CYD_RGB(255,192,96),1000000);
+        if(k==38) scout_toast("Zeroed: 24 friendly",CYD_RGB(64,218,190),1000000);
         if(landscape && k!=0 && k!=2 && k!=3 && k!=6 && k!=7 && k!=8 && k<9) continue;
         char path[1024];snprintf(path,sizeof(path),"%s/%s%s.ppm",argv[1],names[k],landscape?"-landscape":"");
         FILE *f=fopen(path,"wb");assert(f);

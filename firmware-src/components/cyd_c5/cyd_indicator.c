@@ -3,6 +3,7 @@
  * optional Geiger click output. No RF transmitter is controlled here.
  */
 #include "cyd_c5.h"
+#include "cyd_turn.h"
 #include <stdatomic.h>
 #include <stdlib.h>
 #include "driver/ledc.h"
@@ -24,7 +25,7 @@
 static rmt_channel_handle_t channel;
 static rmt_encoder_handle_t encoder;
 static esp_timer_handle_t timer;
-static atomic_uint kind_now, rate_now;
+static atomic_uint rates_now;   /* cyd_turn.h: flashes per second, 8 bits per kind */
 static atomic_bool led_on = true, sound_on, test_requested;
 /* One immutable frame per colour (index = cyd_signal_t, 0 = off), GRB wire order. On the heap:
  * static data must end below the RF dump bank, and boards without PSRAM have bytes to spare there. */
@@ -160,9 +161,13 @@ static void tick(void *unused) {
     static int previous = -1;
     static int64_t test_start;
     static unsigned flash, beep, beep_age, beep_base, beep_pack;
+    static cyd_turn_t turn;
+    static bool turn_flash;
     const int64_t now = esp_timer_get_time();
     if (atomic_exchange(&test_requested, false)) test_start = now;
-    unsigned kind = atomic_load(&kind_now), hz = atomic_load(&rate_now);
+    const uint32_t rates = atomic_load(&rates_now);
+    if (cyd_turn_step(&turn, rates, now)) turn_flash = true;
+    unsigned kind = turn.kind, hz = cyd_turn_rate(rates, kind);
     bool led = atomic_load(&led_on);
     if (test_start) {
         const int64_t elapsed = now - test_start;
@@ -171,7 +176,8 @@ static void tick(void *unused) {
     }
     bool new_flash = false;
     if (flash) --flash;
-    else if (kind && hz && esp_random() % TICK_HZ < hz) {   /* p = rate / 120 per tick */
+    else if (kind && hz && (turn_flash || esp_random() % TICK_HZ < hz)) {   /* p = rate / 120 per tick */
+        turn_flash = false;
         flash = FLASH_TICKS;
         new_flash = true;
         atomic_store(&last_kind, kind);
@@ -246,9 +252,11 @@ fail:
     return err;
 }
 
-void cyd_indicator_signal(cyd_signal_t kind, unsigned rate_hz) {
-    atomic_store(&kind_now, kind <= CYD_SIGNAL_REMOTE_ID ? kind : CYD_SIGNAL_NONE);
-    atomic_store(&rate_now, rate_hz > 30 ? 30 : rate_hz);
+void cyd_indicator_signals(const unsigned *rate_hz) {
+    uint32_t rates = 0;
+    for (unsigned k = CYD_SIGNAL_ANALOG; rate_hz && k <= CYD_SIGNAL_REMOTE_ID; k++)
+        rates |= (uint32_t)(rate_hz[k] > 30 ? 30 : rate_hz[k]) << (8 * (k - 1));
+    atomic_store(&rates_now, rates);
 }
 void cyd_indicator_enable(bool led, bool sound) {
     atomic_store(&led_on, led);

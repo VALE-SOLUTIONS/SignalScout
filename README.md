@@ -28,7 +28,8 @@ Bluetooth names. [Release notes](docs/releases/v1.23.0.md).
 - Video scanner (auto-sweep, manual band/channel, frequency entry, RSSI/LQ readouts)
 - Signal log (up to 32 detections, scrollable, export to microSD as CSV)
 - Tap cards to open detailed scanners
-- BOOT button controls (mute, dismiss alert, ignore signal permanently)
+- One main button on every board: press = screen on / off, double press = mute, hold = Zero (mark what is on air as friendly)
+- Several signals at once take turns on the LED and screen edge, each in its own color
 - Power button (blank screen / power off)
 - Support for multiple ESP32-C5 boards (NM-CYD-C5, Waveshare 1.69, Waveshare 1.47, NiceMCU Mini)
 - Battery monitoring and low/critical warnings (on 1.69" board)
@@ -57,7 +58,7 @@ The installer firmware is already set up for this wiring. Leave out any part you
 
 | Board | Part | Pins |
 |---|---|---|
-| Waveshare 1.47 | Alert button: press = mute, double press = dismiss, hold = ignore | IO27 and IO9 |
+| Waveshare 1.47 | Main button: press = screen on / off, double press = mute, hold = Zero | IO27 and IO9 |
 | Waveshare 1.47 | Back button: press = previous page, hold = menu | IO1 and IO3 |
 | Waveshare 1.47 | Vibration motor, through a MOSFET module | IO5 |
 | NM-CYD-C5 | Vibration motor, through a MOSFET module | IO4 |
@@ -100,7 +101,7 @@ Tap a card to open its scanner for detail; leaving it puts the menu back to scan
 
 <p align="center"><sub>Actual 1.21.0 firmware UI rendered with demo signals and video. <a href="docs/screenshots.md">Screenshots for all three display boards</a>.</sub></p>
 
-<p align="center"><img src="docs/img/controls.svg" width="90%" alt="Controls: tap to open, double-tap the plot for full screen, swipe left for back, swipe up or down for pages, hold 1.5 seconds to mute; BOOT press mutes, double press dismisses, hold ignores; PWR press turns the screen off, hold 3 seconds powers off"></p>
+<p align="center"><img src="docs/img/controls.svg" width="90%" alt="Controls: tap to open, double-tap the plot for full screen, swipe left for back, swipe up or down for pages, hold 1.5 seconds to mute; BOOT press turns the screen off or on, double press mutes, hold zeroes; PWR press turns the screen off, hold 3 seconds powers off"></p>
 
 ### Example: a quad flies in
 
@@ -116,18 +117,27 @@ These 1.21 screenshots use the Waveshare 1.69 layout with a demo R5 signal and g
 
    <p><img src="docs/img/1.21.0/walkthrough/scout-example-video.png" width="240" alt="1.21 R5 video scanner with a locked signal and demo grayscale video"> <img src="docs/img/1.21.0/walkthrough/scout-example-fullscreen-landscape.png" width="280" alt="1.21 full-screen landscape video with the 5806 MHz, RSSI and LQ overlay"></p>
 
-5. Seen enough? **Double-press BOOT** → *"Alert dismissed."* (quiet for 5 minutes). Double-press again → *"Alert reacknowledged."*
-
-   <p><img src="docs/img/1.21.0/walkthrough/scout-example-dismissed.png" width="240" alt="1.21 Dismissed Alert confirmation"> <img src="docs/img/1.21.0/walkthrough/scout-example-reacknowledged.png" width="240" alt="1.21 Alert Reacknowledged confirmation"></p>
-
-6. Just want silence but keep watching? **Single-press BOOT** (or hold the screen 1.5 s) → *"Alerts muted."* The flash and LED keep going.
+5. Just want silence but keep watching? **Double-press BOOT** (or hold the screen 1.5 s): *"Alerts muted."* The flash and LED keep going.
 
    <p><img src="docs/img/1.21.0/walkthrough/scout-example-muted.png" width="240" alt="1.21 Alerts Muted confirmation while the yellow visual alert remains active"></p>
 
-7. It's your own quad? **Hold BOOT** → *"Alert ignored."* That signal won't alert again.
+6. It's your own quad? **Hold BOOT** for Zero. It stays quiet and off the menu from then on.
 
-   <p><img src="docs/img/1.21.0/walkthrough/scout-example-ignored.png" width="240" alt="1.21 Alert Ignored confirmation"></p>
+### The main button
 
+The same three actions on every board:
+
+| Press | What it does |
+|---|---|
+| **Once** | Screen off / on. Scanning, sound, LED and vibration go on, and the panel sleeps to save power |
+| **Twice** | Mute / unmute sound |
+| **Hold 0.8 s** | **Zero:** learns everything on air for 15 seconds and marks it friendly |
+
+It is **BOOT** on the NM-CYD-C5 and Waveshare 1.69, the added button on IO27 and IO9 on the Waveshare 1.47, and the click switch on the headless Mini (lights instead of screen). On the Waveshare 1.47, BOOT still changes pages. **PWR** on the Waveshare 1.69 also turns the screen off and on.
+
+**Zero** works like a tare button. Run it from the main menu, which listens for every signal type. Friendly signals stay quiet and disappear from the menu, so a new signal is not hidden behind them. A friendly signal alerts again when it comes right up close. Hold again to add new signals. Hold while everything is quiet to clear the list; restarting clears it too.
+
+> ExpressLRS links cannot be told apart, so zeroing one covers them all until one is very close. The same goes for DJI control links, and for two video transmitters on the same channel.
 ### What the voice says
 
 Each callout is **type + confidence**, never a frequency:

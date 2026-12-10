@@ -227,7 +227,9 @@ void cyd_set_orientation_transient(bool landscape, bool flipped) {
     lcd_orientation();
 }
 
+static bool asleep;   /* cyd_display_sleep: pixels would only cost power */
 static void lcd_window(int x, int y, int w, int h) {
+    if (asleep) return;
     /* A narrower panel sits CYD_LCD_X_GAP columns into the controller's RAM;
      * in landscape (MV) that axis becomes the row address. */
     if (display_landscape) { x += CYD_LCD_Y_GAP; y += CYD_LCD_X_GAP; }
@@ -240,6 +242,7 @@ static void lcd_window(int x, int y, int w, int h) {
 }
 
 static void lcd_data(const void *p, size_t bytes) {
+    if (asleep) return;
     const uint8_t *b = p;
     while (bytes) {
         size_t n = bytes > CYD_MAX_XFER ? CYD_MAX_XFER : bytes;
@@ -478,6 +481,7 @@ int cyd_text(int x, int y, const char *s, uint16_t fg, uint16_t bg, int scale) {
 void cyd_backlight(bool on) { bl_on = on; gpio_set_level(CYD_PIN_BL, on ? 1 : 0); }
 
 void cyd_display_sleep(bool sleep) {
+    asleep = sleep;
     if (sleep) { cyd_backlight(false); lcd_cmd(0x10, NULL, 0); }   /* SLPIN */
     else { lcd_cmd(0x11, NULL, 0); vTaskDelay(pdMS_TO_TICKS(120)); cyd_backlight(true); }   /* SLPOUT */
 }

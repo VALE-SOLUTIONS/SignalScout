@@ -42,7 +42,7 @@ These are build options (`idf.py menuconfig`, "NM-CYD-C5 display"). `-1` turns o
 
 | Option | Part |
 |---|---|
-| `CYD_C5_ALERT_BUTTON_GPIO` | Press = mute / unmute, double press = dismiss / reacknowledge, hold = ignore the last alert |
+| `CYD_C5_ALERT_BUTTON_GPIO` | The main button: press = screen on / off, double press = mute / unmute, hold = Zero |
 | `CYD_C5_BACK_BUTTON_GPIO` | Press = previous page, hold = main menu |
 | `..._BUTTON_RETURN` | For a button wired between two GPIOs: the pin held low as its ground (`-1` = wired to GND) |
 | `CYD_C5_BUZZER_GPIO` | Passive buzzer for the Geiger clicks |

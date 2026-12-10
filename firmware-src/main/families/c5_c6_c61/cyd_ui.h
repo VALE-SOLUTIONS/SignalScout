@@ -18,6 +18,7 @@
 #include "scout_indicator.h"
 #include "scout_remote_id.h"
 #include "scout_signal_cal.h"
+#include "scout_zero.h"
 #include "smartaudio.h"
 #include "composite/bench.h"
 
@@ -954,12 +955,14 @@ static void scout_wheel_press(void) {
 }
 
 static void scout_wheel_input(int64_t now) {
-    for (int steps = scout_wheel_steps(); steps; steps += steps > 0 ? -1 : 1) scout_wheel_turn(steps > 0);
+    int steps = scout_wheel_steps();
+    if (steps && scout_wake()) steps = 0;
+    for (; steps; steps += steps > 0 ? -1 : 1) scout_wheel_turn(steps > 0);
     const bool down = gpio_get_level(CONFIG_CYD_C5_ENCODER_SW) == 0;
     if (down != scout_wheel_sw_down && now - scout_wheel_sw_at >= SCOUT_BOOT_DEBOUNCE_US) {
         scout_wheel_sw_at = now;
         scout_wheel_sw_down = down;
-        if (down) scout_wheel_press();
+        if (down && !scout_wake()) scout_wheel_press();
     }
 }
 #endif
@@ -969,7 +972,8 @@ static void scout_alerts_input(int x, int y);   /* scout_alerts.h */
 static void scout_cycle_opacity(void);
 static void scout_settings_input(int x, int y);
 static bool scout_touch_gate(bool down, int *x, int *y);
-static void scout_alert_buttons(bool boot, int64_t now);
+static void scout_main_button(bool down, int64_t now);
+static bool scout_wake(void);
 enum { SCOUT_SWIPE_NONE, SCOUT_SWIPE_LEFT, SCOUT_SWIPE_RIGHT, SCOUT_SWIPE_UP, SCOUT_SWIPE_DOWN };
 static uint8_t scout_swipe;   /* set by scout_touch_gate when a touch moved instead of tapping */
 static int scout_swipe_dy;    /* that swipe's vertical travel in px (negative = upward) */
@@ -981,7 +985,7 @@ static void scout_back_button_input(int64_t now) {
     static bool previous, held;
     static int64_t down_at;
     const bool down = cyd_back_button();
-    if (down && !previous) { down_at = now; held = false; }
+    if (down && !previous) { down_at = now; held = scout_wake(); }
     if (down && !held && now - down_at >= 700000) {
         held = true;
         scout_haptic();
@@ -992,7 +996,7 @@ static void scout_back_button_input(int64_t now) {
 }
 static void scout_input(void) {
     int x, y;
-    bool down = scout_touch_gate(cyd_touch(&x, &y), &x, &y);   /* taps on release; 1.5 s hold = dismiss; dark screen rules */
+    bool down = scout_touch_gate(cyd_touch(&x, &y), &x, &y);   /* taps on release; 1.5 s hold = mute; dark screen rules */
     if (scout_plot_tap_at && esp_timer_get_time() - scout_plot_tap_at >= SCOUT_DOUBLE_TAP_US) {
         scout_plot_tap_at = 0;   /* no second tap: it was a single one */
         if (scout.page == SCOUT_SCAN_PAGE && !scout_full_view) scout_navigation_action(SCOUT_NAV_SCAN_DISPLAY);
@@ -1089,7 +1093,7 @@ static void scout_input(void) {
     static int64_t boot_at;
     static bool boot_held;
     const int64_t now = esp_timer_get_time();
-    if (boot && !scout.boot_down) { boot_at = now; boot_held = false; }
+    if (boot && !scout.boot_down) { boot_at = now; boot_held = scout_wake(); }
     /* The long hold fires while held; the shorter ones are only known on release. */
     if (boot && !boot_held && now - boot_at >= SCOUT_BOOT_LONG_US) { boot_held = true; scout_boot_action(true); }
     if (!boot && scout.boot_down && !boot_held) {
@@ -1100,9 +1104,9 @@ static void scout_input(void) {
 #if CONFIG_CYD_C5_ENCODER
     scout_wheel_input(now);
 #endif
-    scout_alert_buttons(cyd_alert_button(), now);   /* BOOT navigates here: alerts need the added button */
+    scout_main_button(cyd_alert_button(), now);   /* BOOT navigates here: the added button is the main one */
 #else
-    scout_alert_buttons(boot || cyd_alert_button(), esp_timer_get_time());   /* BOOT: dismiss / ignore / mute (scout_alerts.h) */
+    scout_main_button(boot || cyd_alert_button(), esp_timer_get_time());
 #endif
     scout_back_button_input(esp_timer_get_time());
     scout.boot_down = boot;
@@ -1348,10 +1352,18 @@ static void scout_rf_probe(unsigned centre) {
     if (kind == SCOUT_RF_UNKNOWN && scout_cal_analog_sync(mhz)) return;
     if (!cal_digital)
         scout_smartaudio_digital(mhz,shape.contrast,scout_occupancy_digital_pass,esp_timer_get_time());
-    scout_rf_hit_t *best = scout.page == SCOUT_MENU ? &scout.all.digital.best : &scout.digital.best;
+    const bool menu = scout.page == SCOUT_MENU;
+    const scout_rf_hit_t hit = {mhz, shape.width_khz, shape.contrast, kind};
+    scout_rf_hit_t *best = menu ? &scout.all.digital.best : &scout.digital.best;
+    /* Zeroed signals stay off the menu, and never hide another one on the scanner page. */
+    const int64_t probed = esp_timer_get_time();
+    const bool friendly = !cal_digital && (scout_friendly_analog_near(mhz) ||
+                          scout_friendly(CYD_SIGNAL_DIGITAL,mhz,scout_digital_level(&hit),probed));
+    if (friendly && (menu || best->kind)) return;
+    const bool replace = best->kind && !friendly && !cal_digital &&
+                         scout_friendly(CYD_SIGNAL_DIGITAL,best->mhz,scout_digital_level(best),probed);
     const bool named = kind > SCOUT_RF_UNKNOWN, best_named = best->kind > SCOUT_RF_UNKNOWN;
-    if ((named && !best_named) || (named == best_named && shape.contrast > best->contrast))
-        *best = (scout_rf_hit_t){mhz, shape.width_khz, shape.contrast, kind};
+    if (replace || (named && !best_named) || (named == best_named && shape.contrast > best->contrast)) *best = hit;
 }
 #endif
 static void scout_spectrum_step(int64_t now) {
@@ -2133,6 +2145,13 @@ static void scout_draw_all(int64_t now) {
                                   "Sweeping control links", "Listening for Remote ID"};
     /* Short screens put the phase on the title row instead of the version. */
     const char *phase = phases[scout.all.phase];
+    char zeroed[40];
+    if (now < scout_zero.until) phase = "Zeroing: learning signals";
+    else if (scout_zero.count) {
+        static const char *const short_phases[] = {"Analog", "Digital", "Control", "Remote ID"};
+        snprintf(zeroed,sizeof(zeroed),"%s  /  %u friendly",short_phases[scout.all.phase],scout_zero.count);
+        phase = zeroed;
+    }
     /* LiPo boards: the charge replaces the version (portrait); short screens get the icon alone above the phase. */
     int battery = 0;
     bool charging = false;
@@ -2153,21 +2172,24 @@ static void scout_draw_all(int64_t now) {
     /* Narrow panels split each result over two lines instead of "label / MHz". */
     char analog[24] = "", digital[40] = "", digital_mhz[16] = "", remote[28] = "";
     const scout_rf_hit_t rf = scout.all.digital.shown;
-    if (scout.all.analog_at && now - scout.all.analog_at < SCOUT_ALL_ANALOG_AGE_US) {
-        const scout_channel_t ch = scout_channels[scout.all.analog_channel];
+    const scout_channel_t ch = scout_channels[scout.all.analog_channel];
+    if (scout.all.analog_at && now - scout.all.analog_at < SCOUT_ALL_ANALOG_AGE_US &&
+        !scout_friendly(CYD_SIGNAL_ANALOG,ch.mhz,SCOUT_LEVEL_LIKELY,now)) {
         snprintf(analog,sizeof(analog),"%s / %u MHz",ch.name,ch.mhz);
     }
-    if (rf.kind && rf.mhz) {
+    if (rf.kind && rf.mhz && !scout_friendly(CYD_SIGNAL_DIGITAL,rf.mhz,scout_digital_level(&rf),now)) {
         const char *label = scout_rf_name(rf.kind);
         if (SCOUT_NARROW) {
             snprintf(digital,sizeof(digital),"%s",label);
             snprintf(digital_mhz,sizeof(digital_mhz),"%u MHz",rf.mhz);
         } else snprintf(digital,sizeof(digital),"%s / %u MHz",label,rf.mhz);
     }
-    const bool elrs = scout.control.elrs_hops >= 2 && now - scout.control.elrs_at < 8000000;
-    const bool dji = scout.control.dji_matches >= 2 && now - scout.control.dji_at < 8000000;
-    const unsigned remote_count = scout_rid_recent(now);
-    const unsigned name_count = scout_rid_names(now);
+    const bool elrs = scout.control.elrs_hops >= 2 && now - scout.control.elrs_at < 8000000 &&
+                      !scout_friendly(CYD_SIGNAL_CONTROL,1,scout_control_level(scout.control.elrs.dbfs),now);
+    const bool dji = scout.control.dji_matches >= 2 && now - scout.control.dji_at < 8000000 &&
+                     !scout_friendly(CYD_SIGNAL_CONTROL,2,scout_control_level(scout.control.dji.dbfs),now);
+    const unsigned remote_count = scout_rid_wanted_count(scout_rid ? scout_rid->aircraft : NULL,now);
+    const unsigned name_count = scout_rid_wanted_count(scout_rid ? scout_rid->names : NULL,now);
     if (remote_count) snprintf(remote,sizeof(remote),"%u recent %s",remote_count,remote_count == 1 ? "report" : "reports");
     else if (name_count) snprintf(remote,sizeof(remote),"%u drone %s",name_count,name_count == 1 ? "name" : "names");
     const char *const results[] = {analog, digital,
@@ -2433,7 +2455,7 @@ static void cyd_ui_host_command(const char *line) {
     if (scout.page == SCOUT_SIGNAL_CAL &&
         (scout.cal.stage == SCOUT_CAL_CHECK || scout.cal.stage == SCOUT_CAL_BASELINE))
         scout.cal.stage = scout.cal.baseline_ready ? SCOUT_CAL_READY : SCOUT_CAL_SETUP;
-    cyd_indicator_signal(CYD_SIGNAL_NONE, 0);   /* the UI stops while the host owns the radio */
+    cyd_indicator_signals(NULL);   /* the UI stops while the host owns the radio */
     scout.host = true;
     scout.video_full_state = 0;
     const scout_bg_label_t labels[] = {
@@ -2764,6 +2786,12 @@ static void scout_shortlist(fpv_evidence_t evidence) {
     const int mhz = (int)scout_channels[scout.channel].mhz;
     if (abs(mhz - (int)scout.skipped_mhz) <= 10) return;
     if (scout.rechecking && mhz == (int)scout_channels[scout.recheck_channel].mhz) return;
+    /* The menu sweep keeps no strength, so a zeroed channel stays out of it: the next one can be found. */
+    if (scout.page != SCOUT_SCAN_PAGE && scout.page != SCOUT_SIGNAL_CAL &&
+        scout_friendly(CYD_SIGNAL_ANALOG, (uint32_t)mhz, SCOUT_LEVEL_LIKELY, esp_timer_get_time())) {
+        scout_smartaudio_analog((uint16_t)mhz, 100, esp_timer_get_time());   /* friendly is still occupied */
+        return;
+    }
     for (unsigned i = 0; i < scout.candidate_count; i++)
         if (mhz == (int)scout_channels[scout.candidates[i].channel].mhz) return;
 
@@ -3281,8 +3309,8 @@ static void scout_all_background(int64_t now) {
     scout.dirty = dirty;
 }
 
-/* LED colour and Geiger rate for the current detections. A scanner page shows its own signal
- * type; elsewhere the priority is analog > digital > control link > Remote ID. */
+/* LED colours and Geiger rates for the current detections. A scanner page shows its own signal types;
+ * elsewhere every type counts. Types that are active together take turns (cyd_turn.h). */
 static void scout_indicator_update(int64_t now) {
     unsigned hz[CYD_SIGNAL_REMOTE_ID + 1] = {0};
     if (scout.page == SCOUT_SCAN_PAGE) hz[CYD_SIGNAL_ANALOG] = scout_led_analog_hz;
@@ -3300,19 +3328,15 @@ static void scout_indicator_update(int64_t now) {
         if (dji > hz[CYD_SIGNAL_CONTROL]) hz[CYD_SIGNAL_CONTROL] = dji;
     }
     for (unsigned i = 0; scout_rid && i < SCOUT_RID_CAPACITY; ++i) {
-        const int64_t seen = scout_rid->aircraft[i].seen;
-        if (!seen || now - seen >= SCOUT_RID_EXPIRY_US) continue;
+        if (!scout_rid_wanted(&scout_rid->aircraft[i],now)) continue;
         const unsigned rid = scout_indicator_scale(scout_rid->aircraft[i].packet.rssi, -95, -40);
         if (rid > hz[CYD_SIGNAL_REMOTE_ID]) hz[CYD_SIGNAL_REMOTE_ID] = rid;
     }
-    scout_alert_filter(hz, now);   /* sensitivity, mute, snooze and ignored signals */
-    cyd_signal_t kind = CYD_SIGNAL_NONE;
-    if (scout.page == SCOUT_SCAN_PAGE) kind = hz[CYD_SIGNAL_ANALOG] ? CYD_SIGNAL_ANALOG : CYD_SIGNAL_DIGITAL;
-    else if (scout.page == SCOUT_CONTROL) kind = CYD_SIGNAL_CONTROL;
-    else if (scout.page == SCOUT_REMOTE_ID) kind = CYD_SIGNAL_REMOTE_ID;
-    else for (unsigned k = CYD_SIGNAL_ANALOG; k <= CYD_SIGNAL_REMOTE_ID && kind == CYD_SIGNAL_NONE; ++k)
-        if (hz[k]) kind = (cyd_signal_t)k;
-    cyd_indicator_signal(kind, hz[kind]);
+    scout_alert_filter(hz, now);   /* sensitivity and zeroed signals */
+    for (unsigned k = CYD_SIGNAL_ANALOG; k <= CYD_SIGNAL_REMOTE_ID; ++k)
+        if ((scout.page == SCOUT_SCAN_PAGE && k > CYD_SIGNAL_DIGITAL) || (scout.page == SCOUT_CONTROL && k != CYD_SIGNAL_CONTROL) ||
+            (scout.page == SCOUT_REMOTE_ID && k != CYD_SIGNAL_REMOTE_ID)) hz[k] = 0;
+    cyd_indicator_signals(hz);
 }
 
 static void scout_page_step(int64_t now);

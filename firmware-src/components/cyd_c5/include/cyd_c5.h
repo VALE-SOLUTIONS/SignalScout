@@ -134,7 +134,8 @@ bool cyd_power_key(void);
  * state of charge 0..100 % and whether it is charging. Cached; the gauge is read at most every 5 s.
  * False on boards without a battery input. */
 bool cyd_battery(int64_t now, int *percent, bool *charging);
-/* Panel sleep with the backlight off (SLPIN), or awake again (SLPOUT, backlight on). */
+/* Panel sleep with the backlight off (SLPIN), or awake again (SLPOUT, backlight on). Drawing is not
+ * sent to a sleeping panel: redraw the page after waking it. */
 void cyd_display_sleep(bool sleep);
 
 /* Two colours drawn translucent at alpha 0..255 (255 = opaque, the default): their pixels blend with
@@ -152,7 +153,8 @@ typedef enum {
     CYD_SIGNAL_NONE, CYD_SIGNAL_ANALOG, CYD_SIGNAL_DIGITAL, CYD_SIGNAL_CONTROL, CYD_SIGNAL_REMOTE_ID,
 } cyd_signal_t;
 esp_err_t cyd_indicator_init(void);
-void cyd_indicator_signal(cyd_signal_t kind, unsigned rate_hz);
+/* Flash rates indexed by cyd_signal_t (NULL = all off). Kinds that are active together take turns. */
+void cyd_indicator_signals(const unsigned *rate_hz);
 void cyd_indicator_enable(bool led, bool sound);
 /* Shows each signal colour for one second (and clicks, if sound is on). */
 void cyd_indicator_test(void);

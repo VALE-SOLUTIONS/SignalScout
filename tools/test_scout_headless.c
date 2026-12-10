@@ -25,6 +25,18 @@ int main(void) {
     memset(s.level, SCOUT_MISSING, sizeof(s.level)); s.level[3] = -50;
     assert(hl_contrast(&s) == 0);                                   /* too few bins for a floor */
 
+    /* Zero: a steady carrier turns friendly, a new one or a 10 dB rise still counts. */
+    hl_zero_t z = {0};
+    for (unsigned i = 0; i < SCOUT_BINS; i++) s.level[i] = -90;
+    s.level[40] = -60; assert(hl_zero_contrast(&z, &s) == 30);
+    hl_zero_start(&z);
+    for (unsigned i = 0; i < HL_ZERO_SWEEPS; i++) { assert(hl_zero_contrast(&z, &s) == 0); hl_zero_learn(&z, &s); }
+    assert(z.on && !z.sweeps && hl_zero_contrast(&z, &s) == 0);
+    s.level[40] = -51; assert(hl_zero_contrast(&z, &s) == 0);
+    s.level[40] = -50; assert(hl_zero_contrast(&z, &s) == 40);
+    s.level[40] = -60; s.level[90] = -75; assert(hl_zero_contrast(&z, &s) == 15);   /* weaker than the friendly one */
+    z.on = false; assert(hl_zero_contrast(&z, &s) == 30);
+
     assert(hl_bar(9, 10) == 0 && hl_bar(10, 10) == 1 && hl_bar(15, 10) == 1 && hl_bar(16, 10) == 2 && hl_bar(60, 10) == 4);
     assert(hl_click_rate(9, 10) == 0 && hl_click_rate(10, 10) == 2 && hl_click_rate(34, 10) == 30 && hl_click_rate(90, 10) == 30);
     for (unsigned c = 10; c < 40; c++) assert(hl_click_rate(c + 1, 10) >= hl_click_rate(c, 10));
@@ -32,5 +44,5 @@ int main(void) {
     assert(hl_battery_leds(3000) == 0 && hl_battery_leds(3301) == 1 && hl_battery_leds(3720) == 2 && hl_battery_leds(4149) == 3);
     assert(hl_battery_leds(4150) == 4 && hl_battery_leds(4200) == 4);
     assert(hl_clamp_threshold(2) == HL_THRESHOLD_MIN && hl_clamp_threshold(31) == HL_THRESHOLD_MAX && hl_clamp_threshold(12) == 12);
-    puts("headless: encoder, contrast, LED bar, click rate and battery passed");
+    puts("headless: encoder, contrast, Zero, LED bar, click rate and battery passed");
 }

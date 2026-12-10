@@ -1,25 +1,18 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Alerts: short spoken callouts with a confidence rating, per-type alert tones, Geiger clicks, the
- * screen-edge flash and the LED, all behind one sensitivity filter; BOOT snooze / ignore / mute;
- * the PWR key (display on/off, hold 3 s for power off); and the Settings > Alerts page.
+ * screen-edge flash and the LED, all behind one sensitivity filter; the main button (screen, mute,
+ * Zero); the PWR key (display on/off, hold 3 s for power off); and the Settings > Alerts page.
  * Included by cyd_ui.h after the drawing helpers.
  */
 #pragma once
 #include "cyd_voice.h"
+#include "button_gesture.h"
 
-/* Without PSRAM, static data must end below the RF dump bank (sram_guard.ld): the alert tables
- * live in LP SRAM there. RTC_DATA is reloaded on every boot but a deep-sleep wake (never used). */
-#if CONFIG_SPIRAM
-#define SCOUT_ALERT_RAM
-#else
-#include "esp_attr.h"
-#define SCOUT_ALERT_RAM RTC_DATA_ATTR
-#endif
 static bool scout_voice_on, scout_flash_on = true, scout_audio_ok, scout_muted;
 static uint8_t scout_volume = 1, scout_sensitivity = 1;
 #define SCOUT_HAS_BUZZER (CONFIG_CYD_C5_BUZZER_GPIO >= 0)
 /* Vibration motor: Off, buzz on alert callouts, or callouts plus a short buzz per Geiger flash. Mute
- * leaves it on (it is the silent alert); dismiss and ignore stop it like the other alerts. */
+ * leaves it on (it is the silent alert); Zero stops it like the other alerts. */
 enum { SCOUT_VIBE_OFF, SCOUT_VIBE_ALERTS, SCOUT_VIBE_GEIGER };
 static uint8_t scout_vibe = SCOUT_VIBE_ALERTS, scout_vibe_level = 2;
 #define SCOUT_HAS_VIBE (CONFIG_CYD_C5_VIBRATION_GPIO >= 0)
@@ -36,12 +29,9 @@ static const uint8_t scout_repeat_minutes[] = {1, 2, 5, 10, 15};
 #define SCOUT_CONTINUOUS_US 10000000LL
 #define SCOUT_HAS_CLICK (CONFIG_CYD_C5_BUZZER_GPIO >= 0 || CYD_HAS_CODEC)
 #define SCOUT_ALERT_FORGET_US 10000000LL   /* gone this long: the next detection is announced again */
-#define SCOUT_SNOOZE_US (5 * 60 * 1000000LL)
 #define SCOUT_TOAST_US 1500000LL
 #define SCOUT_KINDS (CYD_SIGNAL_REMOTE_ID + 1)
 
-/* Confidence: 0 nothing, then possible, likely, close proximity, contact imminent. */
-enum { SCOUT_LEVEL_NONE, SCOUT_LEVEL_POSSIBLE, SCOUT_LEVEL_LIKELY, SCOUT_LEVEL_CLOSE, SCOUT_LEVEL_IMMINENT };
 /* Sensitivity Low / Medium / High: the lowest confidence that still alerts. */
 static const uint8_t scout_min_level[3] = {SCOUT_LEVEL_CLOSE, SCOUT_LEVEL_LIKELY, SCOUT_LEVEL_POSSIBLE};
 
@@ -109,10 +99,9 @@ static void scout_load_alerts(void) {
 }
 
 /* ------------------------------------------------------- confidence */
-/* The current detection of one kind: its identity (key; 0 = none) and confidence. Signal levels are
- * uncalibrated display scales (analog / digital: 0.01 dB over the band floor, control: dBFS, RID: dBm).
- * shortcut: thresholds picked from the indicator scales, not field-measured; tune with real flights. */
-static unsigned scout_alert_level(unsigned kind, int64_t now, unsigned *key) {
+/* The current detection of one kind: its identity (key; 0 = none) and confidence. This one counts
+ * friendly video too; scout_alert_level leaves every friendly signal out. */
+static unsigned scout_alert_video_level(unsigned kind, int64_t now, unsigned *key) {
     *key = 0;
     if (kind == CYD_SIGNAL_ANALOG) {
         if (scout.page == SCOUT_SCAN_PAGE) {
@@ -136,32 +125,33 @@ static unsigned scout_alert_level(unsigned kind, int64_t now, unsigned *key) {
         const scout_rf_hit_t rf = scout.page == SCOUT_SCAN_PAGE ? scout.digital.shown : scout.all.digital.shown;
         if (!rf.kind || !rf.mhz) return SCOUT_LEVEL_NONE;
         *key = rf.mhz;
-        if (rf.contrast >= 2800) return SCOUT_LEVEL_IMMINENT;
-        if (rf.contrast >= 2000) return SCOUT_LEVEL_CLOSE;
-        return rf.kind == SCOUT_RF_UNKNOWN ? SCOUT_LEVEL_POSSIBLE : SCOUT_LEVEL_LIKELY;
+        return scout_digital_level(&rf);
     }
+    return SCOUT_LEVEL_NONE;
+}
+
+static unsigned scout_alert_level(unsigned kind, int64_t now, unsigned *key) {
+    *key = 0;
     if (kind == CYD_SIGNAL_CONTROL) {
         const scout_control_t *c = &scout.control;
         int dbfs = INT32_MIN;
-        if (c->elrs_hops >= 2 && now - c->elrs_at < 8000000) { *key |= 1; dbfs = c->elrs.dbfs; }
-        if (c->dji_matches >= 2 && now - c->dji_at < 8000000) { *key |= 2; if (c->dji.dbfs > dbfs) dbfs = c->dji.dbfs; }
-        if (!*key) return SCOUT_LEVEL_NONE;
-        return dbfs >= -18 ? SCOUT_LEVEL_IMMINENT : dbfs >= -30 ? SCOUT_LEVEL_CLOSE :
-               dbfs >= -55 ? SCOUT_LEVEL_LIKELY : SCOUT_LEVEL_POSSIBLE;
+        if (c->elrs_hops >= 2 && now - c->elrs_at < 8000000 &&
+            !scout_friendly(kind, 1, scout_control_level(c->elrs.dbfs), now)) { *key |= 1; dbfs = c->elrs.dbfs; }
+        if (c->dji_matches >= 2 && now - c->dji_at < 8000000 &&
+            !scout_friendly(kind, 2, scout_control_level(c->dji.dbfs), now)) { *key |= 2; if (c->dji.dbfs > dbfs) dbfs = c->dji.dbfs; }
+        return *key ? scout_control_level(dbfs) : SCOUT_LEVEL_NONE;
     }
     if (kind == CYD_SIGNAL_REMOTE_ID) {
         int best = INT32_MIN;
         for (unsigned i = 0; scout_rid && i < SCOUT_RID_CAPACITY; ++i) {
-            const int64_t seen = scout_rid->aircraft[i].seen;
-            if (!seen || now - seen >= SCOUT_RID_EXPIRY_US) continue;
+            if (!scout_rid_wanted(&scout_rid->aircraft[i], now)) continue;
             ++*key;   /* the key is the aircraft count */
             if (scout_rid->aircraft[i].packet.rssi > best) best = scout_rid->aircraft[i].packet.rssi;
         }
-        if (!*key) return SCOUT_LEVEL_NONE;
-        return best >= -55 ? SCOUT_LEVEL_IMMINENT : best >= -70 ? SCOUT_LEVEL_CLOSE :
-               best >= -85 ? SCOUT_LEVEL_LIKELY : SCOUT_LEVEL_POSSIBLE;
+        return *key ? scout_rid_level(best) : SCOUT_LEVEL_NONE;
     }
-    return SCOUT_LEVEL_NONE;
+    const unsigned level = scout_alert_video_level(kind, now, key);
+    return level && !scout_friendly(kind, *key, level, now) ? level : SCOUT_LEVEL_NONE;
 }
 
 /* Same signal? A digital centre wanders a few MHz between sweeps; for Remote ID (key = count)
@@ -173,25 +163,13 @@ static bool scout_alert_same(unsigned kind, unsigned key, unsigned other) {
     return key == other;
 }
 
-/* ------------------------------------------------- snooze / ignore / mute */
-static int64_t scout_snooze_until;
-static SCOUT_ALERT_RAM unsigned scout_snooze_key[SCOUT_KINDS], scout_snooze_level[SCOUT_KINDS];
-#define SCOUT_IGNORES 8
-static SCOUT_ALERT_RAM struct { uint8_t kind; unsigned key; } scout_ignored[SCOUT_IGNORES];
-static unsigned scout_ignore_next;
-static unsigned scout_last_kind, scout_last_key;   /* the latest callout: what BOOT hold ignores */
+/* ------------------------------------------------------------ callouts */
 static SCOUT_ALERT_RAM struct { unsigned key, level; int64_t seen, spoken; } scout_said[SCOUT_KINDS];   /* what each kind last called out */
 static SCOUT_ALERT_RAM struct { unsigned key, level; int64_t at; } scout_settle[SCOUT_KINDS];   /* a callout waiting to firm up */
 #define SCOUT_SETTLE_US 1500000LL
 
-static bool scout_alert_allowed(unsigned kind, unsigned level, unsigned key, int64_t now) {
-    if (!level || level < scout_min_level[scout_sensitivity]) return false;   /* mute is sound only: not here */
-    /* A snooze covers what was on air when it was pressed; a new signal or a closer one still alerts. */
-    if (now < scout_snooze_until && scout_alert_same(kind, key, scout_snooze_key[kind]) &&
-        level <= scout_snooze_level[kind]) return false;
-    for (unsigned i = 0; i < SCOUT_IGNORES; i++)
-        if (scout_ignored[i].kind == kind && scout_alert_same(kind, key, scout_ignored[i].key)) return false;
-    return true;
+static bool scout_alert_allowed(unsigned level) {
+    return level && level >= scout_min_level[scout_sensitivity];   /* mute is sound only: not here */
 }
 
 /* Called by scout_indicator_update: filtered signals neither click, flash nor light the LED. */
@@ -199,14 +177,14 @@ static void scout_alert_filter(unsigned hz[SCOUT_KINDS], int64_t now) {
     for (unsigned k = CYD_SIGNAL_ANALOG; k < SCOUT_KINDS; k++) {
         unsigned key;
         const unsigned level = scout_alert_level(k, now, &key);
-        if (!scout_alert_allowed(k, level, key, now)) hz[k] = 0;
+        if (!scout_alert_allowed(level)) hz[k] = 0;
     }
 }
 
 /* --------------------------------------------------------- overlays */
 static int64_t scout_toast_until;
 #define SCOUT_PANEL CYD_RGB(17,24,35)
-#define SCOUT_PANEL_X (SCOUT_NARROW ? 6 : 24)   /* 172 px: room for "Alert Reacknowledged" */
+#define SCOUT_PANEL_X (SCOUT_NARROW ? 6 : 24)   /* 172 px: room for "Zero: nothing found" */
 /* A centred panel: line1 in the accent colour, an optional line2, and with progress >= 0 a bar. */
 static void scout_overlay(const char *line1, const char *line2, uint16_t accent, int progress_permille) {
     const int width = cyd_width(), height = cyd_height();
@@ -233,33 +211,33 @@ static void scout_redraw_page(void) { scout_menu_stale = true; scout.dirty = tru
 
 static void scout_say(uint8_t clip) { if (scout_audio_ok) cyd_audio_say(&clip, 1); }
 
-static void scout_dismiss(int64_t now) {
+/* Zero: learn what is on air as friendly. Again with something new on air: add it. Again while all is
+ * quiet (or still listening): forget the list. */
+static void scout_zero_press(int64_t now) {
+    unsigned key, wanted = 0;
     cyd_audio_stop();
-    if (now < scout_snooze_until) {
-        /* Pressed again while dismissed: undo it, and call out what is on air once more. */
-        scout_snooze_until = 0;
+    if (scout_zero.until <= now)
+        for (unsigned k = CYD_SIGNAL_ANALOG; k < SCOUT_KINDS; k++) wanted += scout_alert_level(k, now, &key) != 0;
+    if (scout_zero.until > now || (scout_zero.count && !wanted)) {
+        scout_zero = (scout_zero_t){0};
         memset(scout_said, 0, sizeof(scout_said));
         scout_say(CYD_VOICE_REACKNOWLEDGED);
-        scout_toast("Alert Reacknowledged", CYD_RGB(255,192,96), now);
+        scout_toast("Zero Cleared", CYD_RGB(255,192,96), now);
         return;
     }
-    for (unsigned k = CYD_SIGNAL_ANALOG; k < SCOUT_KINDS; k++)
-        scout_snooze_level[k] = scout_alert_level(k, now, &scout_snooze_key[k]);
-    scout_snooze_until = now + SCOUT_SNOOZE_US;
-    scout_say(CYD_VOICE_SNOOZED);
-    scout_toast("Dismissed Alert", CYD_RGB(64,218,190), now);
+    scout_zero.until = now + SCOUT_ZERO_WINDOW_US;
+    scout_say(CYD_VOICE_IGNORED);
+    scout_toast("Zeroing...", CYD_RGB(64,218,190), now);
 }
-static void scout_ignore_last(int64_t now) {
-    cyd_audio_stop();
-    if (scout_last_kind) {
-        scout_ignored[scout_ignore_next].kind = (uint8_t)scout_last_kind;
-        scout_ignored[scout_ignore_next].key = scout_last_key;
-        scout_ignore_next = (scout_ignore_next + 1) % SCOUT_IGNORES;
-        scout_say(CYD_VOICE_IGNORED);
-        scout_toast("Alert Ignored", CYD_RGB(255,192,96), now);
-    } else scout_toast("No alert to ignore", CYD_RGB(145,161,182), now);
+static void scout_zero_step(int64_t now) {
+    if (!scout_zero.until || now < scout_zero.until) return;
+    char text[32];
+    scout_zero.until = 0;
+    if (scout_zero.count) snprintf(text, sizeof(text), "Zeroed: %u friendly", scout_zero.count);
+    else strcpy(text, "Zero: nothing found");
+    scout_toast(text, CYD_RGB(64,218,190), now);
 }
-/* Mute silences voice, tones and clicks; the screen flash and LED keep showing (dismiss stops those). */
+/* Mute silences voice, tones and clicks; the screen flash and LED keep showing (Zero stops those). */
 static void scout_toggle_mute(int64_t now) {
     cyd_audio_stop();
     scout_muted = !scout_muted;
@@ -270,34 +248,46 @@ static void scout_toggle_mute(int64_t now) {
     if (scout.page == SCOUT_ALERTS) scout.dirty = true;
 }
 
-/* BOOT: press = mute / unmute (sound only), double press = dismiss / reacknowledge,
- * hold 0.8 s = ignore the last callout. A single press waits 0.4 s for a second one. */
 /* A short buzz that confirms a button press (boards with a motor, unless Vibration is off). */
 static void scout_haptic(void) { if (scout_vibe != SCOUT_VIBE_OFF) cyd_vibrate(1, 60); }
-static void scout_alert_buttons(bool boot, int64_t now) {
-    static bool previous, held, pending;
-    static int64_t down_at, up_at;
-    if (boot && !previous) { down_at = now; held = false; }
-    if (boot && !held && now - down_at >= 800000) { held = true; pending = false; scout_haptic(); scout_ignore_last(now); }
-    if (!boot && previous && !held && now - down_at >= 30000) {
-        scout_haptic();
-        if (pending) { pending = false; scout_dismiss(now); }
-        else { pending = true; up_at = now; }
-    }
-    if (pending && !boot && now - up_at >= 400000) { pending = false; scout_toggle_mute(now); }
-    previous = boot;
-}
 
 /* ------------------------------------------------------------- power */
-/* PWR: press = screen off / on (scanning and alerts go on), hold = power-off countdown; at 3 s the
+/* Screen off: the panel sleeps with its backlight off and nothing is sent to it. Scanning, sound, LED and
+ * vibration go on.
+ * PWR: press = screen off / on, hold = power-off countdown; at 3 s the
  * UI powers down (on battery the board's power switch also cuts the supply at about 3 s).
  * A press while off restarts at once. */
 static bool scout_dark, scout_off;
 static int64_t scout_alert_live_at;   /* the latest moment an alert was allowed through */
 #define SCOUT_WAKE_WINDOW_US 30000000LL
 
+static void scout_set_dark(bool dark) {
+    if (scout_dark == dark) return;
+    scout_dark = dark;
+    cyd_display_sleep(dark);
+    if (dark) return;
+    scout_video_invalidate();   /* what was drawn meanwhile never reached the panel */
+    scout_redraw_page();
+}
+
+/* The main button, the same on every board: BOOT on touch boards, the added Alert button on any. */
+static void scout_main_button(bool down, int64_t now) {
+    static gesture_t gesture;
+    const unsigned action = gesture_step(&gesture, down, now);
+    if (!action) return;
+    scout_haptic();
+    if (action == GESTURE_PRESS) scout_set_dark(!scout_dark);
+    else if (action == GESTURE_DOUBLE) scout_toggle_mute(now);
+    else scout_zero_press(now);
+}
+/* Navigation buttons: with the screen off a press only wakes it. Call with each press. */
+static bool scout_wake(void) {
+    if (!scout_dark) return false;
+    scout_set_dark(false);
+    return true;
+}
+
 #define SCOUT_SLAP_US 1500000LL
-static void scout_dismiss(int64_t now);
 
 /* Every touch passes through here. A tap reaches the page on release, at the spot it landed, so a
  * slap (palm or finger held 1.5 s anywhere) can mute / unmute without pressing what is under it.
@@ -313,9 +303,7 @@ static bool scout_touch_gate(bool down, int *x, int *y) {
     if (tap) { tap = false; return false; }   /* the tap's one-step press ends: the page sees a release */
     if (scout_dark) {
         if (down && !pressed && scout_alert_live_at && now - scout_alert_live_at < SCOUT_WAKE_WINDOW_US) {
-            scout_dark = false;
-            cyd_backlight(true);
-            scout_redraw_page();
+            scout_set_dark(false);
             swallow = true;
         }
         pressed = down;
@@ -355,7 +343,7 @@ static void scout_power_down(void) {
     vTaskDelay(pdMS_TO_TICKS(1100));   /* let the callout finish */
     cyd_audio_stop();
     scout_rid_stop();
-    cyd_indicator_signal(CYD_SIGNAL_NONE, 0);
+    cyd_indicator_signals(NULL);
     cyd_display_sleep(true);
     scout_off = true;
 }
@@ -381,7 +369,7 @@ static bool scout_power_step(int64_t now) {
         char count[32];
         snprintf(count, sizeof(count), "Release to cancel  %d", left);
         if (!held) {   /* first frame of the hold: wake the screen and draw the whole panel once */
-            if (scout_dark) { cyd_backlight(true); scout_dark = false; }
+            scout_set_dark(false);
             cyd_border(0, 0);
             scout_overlay("Powering off", count, orange, progress);
             held = true;
@@ -394,9 +382,7 @@ static bool scout_power_step(int64_t now) {
     if (released) {
         if (held) { shown = -1; scout_redraw_page(); }   /* cancelled */
         else if (now - down_at >= 30000) {
-            scout_dark = !scout_dark;
-            cyd_backlight(!scout_dark);
-            if (!scout_dark) scout_redraw_page();
+            scout_set_dark(!scout_dark);
         }
     }
     return false;
@@ -408,7 +394,7 @@ static void scout_alert_voice(int64_t now) {
     for (unsigned k = CYD_SIGNAL_ANALOG; k < SCOUT_KINDS; k++) {
         unsigned key;
         const unsigned level = scout_alert_level(k, now, &key);
-        if (!scout_alert_allowed(k, level, key, now)) {
+        if (!scout_alert_allowed(level)) {
             if (scout_said[k].key && now - scout_said[k].seen > SCOUT_ALERT_FORGET_US) scout_said[k].key = 0;
             continue;
         }
@@ -437,8 +423,6 @@ static void scout_alert_voice(int64_t now) {
         scout_said[k].key = key;
         scout_said[k].level = said_level;
         scout_said[k].spoken = now;
-        scout_last_kind = k;
-        scout_last_key = key;
         if (scout_vibe != SCOUT_VIBE_OFF) {   /* more and longer pulses the closer it is; not muted */
             static const uint8_t pulses[] = {0, 1, 1, 2, 3};
             cyd_vibrate(pulses[said_level], said_level >= SCOUT_LEVEL_IMMINENT ? 350 : 220);
@@ -506,6 +490,7 @@ static void scout_battery_warn(int64_t now) {
 
 static void scout_alerts_step(int64_t now) {
     if (scout_toast_until && now >= scout_toast_until) { scout_toast_until = 0; scout_redraw_page(); }
+    scout_zero_step(now);
     if (scout.page != SCOUT_BENCH) scout_alert_voice(now);
     scout_alert_flash(now);
     scout_battery_warn(now);

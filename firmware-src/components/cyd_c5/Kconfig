@@ -64,9 +64,9 @@ menu "NM-CYD-C5 display"
         default 27 if CYD_C5_BOARD_WAVESHARE_LCD147
         default -1
         help
-            An added push button, pressed = low (internal pull-up). Press = mute /
-            unmute, double press = dismiss / reacknowledge, hold = ignore the last
-            alert: what BOOT does on the touch boards. Avoid the USB pins 13/14.
+            An added push button, pressed = low (internal pull-up). Press = screen
+            on / off, double press = mute / unmute, hold = Zero: what BOOT does on the
+            touch boards. Avoid the USB pins 13/14.
             On GPIO27 (a boot strapping pin) leave it released while flashing.
 
     config CYD_C5_ALERT_BUTTON_RETURN

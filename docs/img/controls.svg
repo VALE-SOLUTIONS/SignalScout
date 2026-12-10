@@ -38,9 +38,9 @@
   <g font-size="13" fill="#eef3fa">
     <text x="570" y="100" fill="#ffc060" font-weight="600">BUTTONS</text>
     <rect x="570" y="112" width="52" height="22" rx="5" fill="#1b2636" stroke="#ffc060"/><text x="578" y="128" font-size="11" font-weight="600">BOOT</text>
-    <text x="570" y="152" font-size="12">press: mute / unmute</text>
-    <text x="570" y="168" font-size="12">double: dismiss (5 min)</text>
-    <text x="570" y="184" font-size="12">hold: ignore that signal</text>
+    <text x="570" y="152" font-size="12">press: screen off / on</text>
+    <text x="570" y="168" font-size="12">double press: mute / unmute</text>
+    <text x="570" y="184" font-size="12">hold: Zero (mark friendly)</text>
     <rect x="570" y="204" width="52" height="22" rx="5" fill="#1b2636" stroke="#ffc060"/><text x="582" y="220" font-size="11" font-weight="600">PWR</text>
     <text x="570" y="244" font-size="12">press: screen off / on</text>
     <text x="570" y="260" font-size="12">hold 3 s: power off</text>

@@ -31,6 +31,33 @@ static inline unsigned hl_contrast(const scout_sweep_t *s) {
     return peak >= 0 && floor != SCOUT_MISSING && s->level[peak] > floor ? (unsigned)(s->level[peak] - floor) : 0;
 }
 
+/* Zero: the strongest level of each bin over a few sweeps is friendly. After that only a bin that rises
+ * HL_ZERO_RISE_DB above its friendly level counts. */
+#define HL_ZERO_RISE_DB 10
+#define HL_ZERO_SWEEPS 6
+typedef struct { int8_t level[SCOUT_BINS]; unsigned sweeps; bool on; } hl_zero_t;   /* sweeps left to learn */
+static inline void hl_zero_start(hl_zero_t *z) {
+    memset(z->level, SCOUT_MISSING, sizeof(z->level));
+    z->sweeps = HL_ZERO_SWEEPS;
+    z->on = true;
+}
+static inline void hl_zero_learn(hl_zero_t *z, const scout_sweep_t *s) {
+    if (!z->sweeps) return;
+    for (unsigned i = 0; i < SCOUT_BINS; i++) if (s->level[i] > z->level[i]) z->level[i] = s->level[i];
+    z->sweeps--;
+}
+/* Contrast of the strongest bin that is not friendly; nothing while learning. */
+static inline unsigned hl_zero_contrast(const hl_zero_t *z, const scout_sweep_t *s) {
+    if (!z->on) return hl_contrast(s);
+    if (z->sweeps) return 0;
+    const int floor = ui_floor(s);
+    unsigned best = 0;
+    for (unsigned i = 0; floor != SCOUT_MISSING && i < SCOUT_BINS; i++)
+        if (s->level[i] > floor && s->level[i] >= z->level[i] + HL_ZERO_RISE_DB && (unsigned)(s->level[i] - floor) > best)
+            best = (unsigned)(s->level[i] - floor);
+    return best;
+}
+
 /* LEDs lit for a contrast: none below the threshold, then one more per HL_BAR_DB, at most 4. */
 static inline unsigned hl_bar(unsigned contrast, unsigned threshold) {
     if (contrast < threshold) return 0;

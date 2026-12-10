@@ -57,8 +57,9 @@ IO1, IO2 and the UART pins stay free. The board's own user LED is IO23.
 | Action | Result |
 |---|---|
 | Turn the wheel | Alert threshold ±2 dB (6–30 dB above the noise floor, default 10), with a tick per step unless muted. |
-| Click | Mute or unmute the buzzer. |
-| Hold 0.8 s | Battery level for 3 s. |
+| Click | Lights off or on. Turning them on shows the battery level for 3 s. |
+| Double click | Mute or unmute the buzzer. |
+| Hold 0.8 s | Zero: the next 6 sweeps become friendly. After that only a signal 10 dB above its friendly level counts. Hold again while quiet to clear it. |
 
 Threshold and mute are saved 2 s after the last change.
 
@@ -69,7 +70,7 @@ Onboard LED (default):
 - **Signal above the threshold:** the LED flashes with each click, and the clicks speed up as the
   signal gets stronger, from 2 to 30 a second. When muted, the LED still flashes.
 - **Wheel turned or click pressed:** the LED stays lit while the setting shows (1.5 s, or 0.75 s for mute).
-- **Hold:** 1–4 blinks for the battery level (none on USB with IO4 grounded).
+- **Lights turned on:** 1–4 blinks for the battery level (none on USB with IO4 grounded).
 - **Nothing found:** one short blink every 3 s, a double blink when the battery is low.
 
 Four external WS2812 LEDs (`CONFIG_SCOUT_HEADLESS_WS2812`): the threshold shows in blue,

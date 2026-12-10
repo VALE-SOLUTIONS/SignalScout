@@ -2,6 +2,80 @@
 #include <assert.h>
 #include <stdio.h>
 #include "../../main/families/c5_c6_c61/scout_indicator.h"
+#include "../../main/common/button_gesture.h"
+#undef SCOUT_RUST_CORE   /* the radio half needs ESP-IDF */
+#include "../../main/families/c5_c6_c61/scout_zero.h"
+#include "cyd_turn.h"
+
+/* Runs a press pattern (down, up, down ... in ms) and returns the actions seen, one digit each. */
+static unsigned presses(const unsigned *ms, unsigned n) {
+    gesture_t g = {0};
+    unsigned seen = 0;
+    int64_t now = 1000;
+    for (unsigned i = 0; i < n; i++)
+        for (unsigned t = 0; t < ms[i]; t += 10, now += 10000) {
+            const unsigned action = gesture_step(&g, !(i & 1), now);
+            if (action) seen = seen * 10 + action;
+        }
+    return seen;
+}
+static void test_gesture(void) {
+    const unsigned one[] = {100,600}, two[] = {100,200,100,600}, hold[] = {1200,600}, bounce[] = {10,600};
+    const unsigned slow[] = {100,500,100,600}, then_hold[] = {100,200,1200,600}, triple[] = {100,200,100,200,100,600};
+    assert(presses(one,2) == GESTURE_PRESS && presses(two,4) == GESTURE_DOUBLE);
+    assert(presses(hold,2) == GESTURE_HOLD && presses(bounce,2) == GESTURE_NONE);
+    assert(presses(slow,4) == GESTURE_PRESS * 10 + GESTURE_PRESS);
+    assert(presses(then_hold,4) == GESTURE_HOLD && presses(triple,6) == GESTURE_DOUBLE * 10 + GESTURE_PRESS);
+}
+
+static void test_turns(void) {
+    cyd_turn_t turn = {0};
+    const uint32_t analog = 10, digital = 1u << 8, rid = 30u << 24;
+    assert(!cyd_turn_step(&turn,0,5) && !turn.kind);
+    assert(cyd_turn_step(&turn,analog,1000) && turn.kind == 1);
+    /* One signal keeps its colour and does not flash extra. */
+    for (int64_t t = 1000; t < 5000000; t += 8333) assert(!cyd_turn_step(&turn,analog,t) && turn.kind == 1);
+    /* Three signals: each gets the same time, in order, and starts with a flash. */
+    unsigned order = 0, starts = 0, ticks[5] = {0};
+    turn = (cyd_turn_t){0};
+    for (int64_t t = 10000000; t < 10000000 + 9 * CYD_TURN_US; t += 1000) {
+        if (cyd_turn_step(&turn,analog|digital|rid,t)) { order = order * 10 + turn.kind; starts++; }
+        ticks[turn.kind]++;
+    }
+    assert(starts == 9 && order == 124124124 && ticks[1] == ticks[2] && ticks[2] == ticks[4] && !ticks[3] && !ticks[0]);
+    /* The current signal ends: the next one takes over at once. */
+    assert(turn.kind == 4 && cyd_turn_step(&turn,analog,turn.since + 1) && turn.kind == 1);
+    assert(!cyd_turn_step(&turn,0,turn.since + 1) && !turn.kind);
+}
+
+static void test_zero(void) {
+    const int64_t now = 100;
+    assert(!scout_friendly(CYD_SIGNAL_ANALOG,5800,SCOUT_LEVEL_LIKELY,now));
+    scout_zero.until = 200;
+    assert(scout_friendly(CYD_SIGNAL_ANALOG,5800,SCOUT_LEVEL_LIKELY,now));
+    assert(scout_friendly(CYD_SIGNAL_ANALOG,5806,SCOUT_LEVEL_LIKELY,now) && scout_zero.count == 1);   /* same broadcast */
+    assert(scout_friendly(CYD_SIGNAL_DIGITAL,5745,SCOUT_LEVEL_CLOSE,now));
+    assert(scout_friendly(CYD_SIGNAL_CONTROL,1,SCOUT_LEVEL_LIKELY,now) && scout_zero.count == 3);
+    scout_zero.until = 0;
+    /* Friendly stays quiet, a different channel, type or link does not. */
+    assert(scout_friendly(CYD_SIGNAL_ANALOG,5806,SCOUT_LEVEL_CLOSE,now) && !scout_friendly(CYD_SIGNAL_ANALOG,5843,SCOUT_LEVEL_LIKELY,now));
+    assert(scout_friendly(CYD_SIGNAL_DIGITAL,5755,SCOUT_LEVEL_CLOSE,now) && !scout_friendly(CYD_SIGNAL_DIGITAL,5800,SCOUT_LEVEL_CLOSE,now));
+    assert(scout_friendly(CYD_SIGNAL_CONTROL,1,SCOUT_LEVEL_LIKELY,now) && !scout_friendly(CYD_SIGNAL_CONTROL,2,SCOUT_LEVEL_LIKELY,now));
+    assert(scout_friendly_analog_near(5820) && !scout_friendly_analog_near(5830));
+    /* Right up close counts again, unless it was that close when zeroed. */
+    assert(!scout_friendly(CYD_SIGNAL_DIGITAL,5745,SCOUT_LEVEL_IMMINENT,now));
+    scout_zero_add(&scout_zero,CYD_SIGNAL_DIGITAL,5745,SCOUT_LEVEL_IMMINENT);
+    assert(scout_zero.count == 3 && scout_friendly(CYD_SIGNAL_DIGITAL,5745,SCOUT_LEVEL_IMMINENT,now));
+    /* Remote ID is per aircraft: a second drone is not covered by the first. */
+    scout_rid_entry_t drones[SCOUT_RID_CAPACITY] = {{.packet={.rssi=-80,.report={.id="FRIEND"}},.seen=50},
+                                                    {.packet={.rssi=-80,.report={.id="OTHER"}},.seen=50}};
+    assert(scout_rid_wanted_count(drones,now) == 2);
+    scout_zero_add(&scout_zero,CYD_SIGNAL_REMOTE_ID,scout_rid_key(&drones[0].packet),SCOUT_LEVEL_LIKELY);
+    assert(scout_rid_wanted_count(drones,now) == 1 && !scout_rid_wanted(&drones[0],now));
+    /* A full list stops learning and stays in bounds. */
+    for (unsigned i = 0; i < 100; i++) scout_zero_add(&scout_zero,CYD_SIGNAL_ANALOG,1000 + i * 50,SCOUT_LEVEL_LIKELY);
+    assert(scout_zero.count == SCOUT_ZERO_CAPACITY);
+}
 int main(void) {
     assert(!scout_indicator_rate(false,3000,0));
     assert(!scout_indicator_rate(true,3000,5000001));
@@ -15,5 +89,8 @@ int main(void) {
         unsigned hz=scout_indicator_rate(true,db,5000000);
         assert(hz>=last && hz>=1 && hz<=30);last=hz;
     }
-    puts("PASS: relative LED scale, 1..30 Hz bounds, monotonicity, inactive/stale gating");
+    test_gesture();
+    test_turns();
+    test_zero();
+    puts("PASS: relative LED scale, bounds and stale gating; button gestures; colour turns; Zero");
 }
