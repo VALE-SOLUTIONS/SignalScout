@@ -1,5 +1,33 @@
 # SignalScout hardware validation
 
+## Still to verify (1.23.0)
+
+These features pass tests with made-up signals or simulated data. They have not been
+confirmed with the real thing yet. Reports are welcome as a
+[GitHub issue](https://github.com/VALE-SOLUTIONS/SignalScout/issues): name the board,
+the firmware version and what you saw. Leave out aircraft IDs and positions that are
+not yours.
+
+| Feature | Tested so far | What is needed |
+| --- | --- | --- |
+| Remote ID flight details (position, altitude, speed, heading, pilot or takeoff point) | Constructed messages in the published format | A real aircraft or beacon, compared with its app or another Remote ID receiver |
+| Remote ID status and emergency, maker name | Constructed messages | Any aircraft sending them |
+| Drone name matches and the older DJI DroneID beacon | Constructed Wi-Fi and Bluetooth frames | Listed drones powered on nearby, and false matches seen without one |
+| Closer / Further | Simulated signal levels | An aircraft flown toward and away from the board |
+| DJI-like link on 5.8 GHz | Synthetic waveform | A DJI drone from before O4, and any appearance with no drone around (LTE can trigger it) |
+| Likely DJI O4, Likely Avatar | Synthetic waveforms | Powered links of each type |
+| DJI OcuSync control link on 2.4 GHz | Synthetic waveform | A linked DJI controller |
+| Battery charge, time left and battery life (Waveshare 1.69) | Simulated 500 mAh discharge | A full-to-empty run, comparing "Time left" with the real time |
+| Power saved with the screen off | Not measured | Current with the screen on and off |
+| microSD and vibration motor together on IO5 (Waveshare 1.47) | Build and code checks | A card and a motor fitted at the same time |
+| Buzzer on IO5 (Waveshare 1.47), speaker or motor set to "Not fitted" | Configuration record and browser tests | Each choice written by the Flasher to a real board |
+| Alert confidence levels | Display scales picked by hand | Known transmitters at known distances |
+| Headless C5 Mini: main button, lights and Zero | Host tests; source only, not in the released package | The current source running on a Mini |
+
+Confirmed on hardware by the maintainer: installing 1.23.0 with the web page, the main
+button, Zero and alternating colors, and the added buttons and vibration motor on the
+Waveshare 1.47.
+
 ## 1.21.0 documentation captures
 
 The [current screenshot gallery](screenshots.md) compiles the actual 1.21 C UI drawing functions and font renderer for the CYD and both Waveshare display geometries. Each profile uses its published SDK settings; image hashes and source hashes are recorded alongside the PNGs. Signal, video and log values are demo fixtures. The captures check layout and drawing bounds; they do not add new RF or physical-display validation claims.

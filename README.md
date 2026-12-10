@@ -269,7 +269,7 @@ Up to 32 detections kept across restarts. Drag to scroll, tap for details, save 
 
 Current `main` uses `firmware-src/`. Release **v1.21.0 and earlier tags** retain the original `espsoup/` source folder; use each tag's own build instructions when reproducing a published image.
 
-> SignalScout is a receive-only awareness tool. Detections are estimates, not proof of a drone, and digital/control-link identification is experimental.
+> SignalScout is a receive-only awareness tool. Detections are estimates, not proof of a drone, and digital/control-link identification is experimental. [What still needs verification on real hardware](docs/validation.md#still-to-verify-1230).
 
 ## Credits and license
 
