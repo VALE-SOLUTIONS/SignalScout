@@ -1,6 +1,6 @@
 # SignalScout hardware validation
 
-## Still to verify (1.24.0)
+## Still to verify (1.25.0)
 
 These features pass tests with made-up signals or simulated data. They have not been
 confirmed with the real thing yet. Reports are welcome as a
@@ -23,6 +23,7 @@ not yours.
 | Clock on the NM-CYD-C5 and Waveshare 1.47, and the Clock page | Host and browser tests | Set it by USB and on the board, then check new log entries |
 | Clock while switched off (Waveshare 1.69) | Not tested | A cell on the RTC connector, checked after some hours off |
 | Battery saver | Host tests | Compare "Average draw" on the Battery page at Off, Screen and Max; confirm signals are still found after a radio rest |
+| Mute stops the vibration motor | Code review and build | Mute with a signal nearby and confirm the motor stays still |
 | Buzzer on IO5 (Waveshare 1.47), speaker or motor set to "Not fitted" | Configuration record and browser tests | Each choice written by the Flasher to a real board |
 | Alert confidence levels | Display scales picked by hand | Known transmitters at known distances |
 | Headless C5 Mini: main button, lights and Zero | Host tests; source only, not in the released package | The current source running on a Mini |

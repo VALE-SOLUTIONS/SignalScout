@@ -1,8 +1,8 @@
-# Board-specific C5 packages — 1.24.0
+# Board-specific C5 packages — 1.25.0
 
 Use the [online installer](https://vale-solutions.github.io/SignalScout/) and
 select your exact board, or download its universal offline HTML. Both installers
-include all four C5 packages; the matching 1.24.0 NM-CYD-C5 package is in the parent
+include all four C5 packages; the matching 1.25.0 NM-CYD-C5 package is in the parent
 directory. A matching flash size does not identify the display or pinout.
 
 | Package | Flash | Layout | Connection |
@@ -20,7 +20,7 @@ Built with ESP-IDF 6.0.2 and the pinned toolchains described in
 [Build SignalScout](../../docs/build.md). All three builds completed, and the
 installer tests verify package selection, layout and write behavior with mock USB.
 The three display-board packages use the latest stable personal-build baseline
-(user-reported), without embedded custom wallpaper. All three report 1.24.0. The
+(user-reported), without embedded custom wallpaper. All three report 1.25.0. The
 headless C5 Mini reports 1.21.0-headless and remains **experimental**, on standby
 for hardware testing. Each package's build-info file records its source commit.
 
