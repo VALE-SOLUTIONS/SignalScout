@@ -26,7 +26,9 @@ static void test_gesture(void) {
     assert(presses(one,2) == GESTURE_PRESS && presses(two,4) == GESTURE_DOUBLE);
     assert(presses(hold,2) == GESTURE_HOLD && presses(bounce,2) == GESTURE_NONE);
     assert(presses(slow,4) == GESTURE_PRESS * 10 + GESTURE_PRESS);
-    assert(presses(then_hold,4) == GESTURE_HOLD && presses(triple,6) == GESTURE_DOUBLE * 10 + GESTURE_PRESS);
+    assert(presses(then_hold,4) == GESTURE_HOLD && presses(triple,6) == GESTURE_TRIPLE);
+    const unsigned four[] = {100,200,100,200,100,200,100,600};
+    assert(presses(four,8) == GESTURE_TRIPLE * 10 + GESTURE_PRESS);
 }
 
 static void test_turns(void) {
@@ -62,7 +64,7 @@ static void test_zero(void) {
     assert(scout_friendly(CYD_SIGNAL_ANALOG,5806,SCOUT_LEVEL_CLOSE,now) && !scout_friendly(CYD_SIGNAL_ANALOG,5843,SCOUT_LEVEL_LIKELY,now));
     assert(scout_friendly(CYD_SIGNAL_DIGITAL,5755,SCOUT_LEVEL_CLOSE,now) && !scout_friendly(CYD_SIGNAL_DIGITAL,5800,SCOUT_LEVEL_CLOSE,now));
     assert(scout_friendly(CYD_SIGNAL_CONTROL,1,SCOUT_LEVEL_LIKELY,now) && !scout_friendly(CYD_SIGNAL_CONTROL,2,SCOUT_LEVEL_LIKELY,now));
-    assert(scout_friendly_analog_near(5820) && !scout_friendly_analog_near(5830));
+    assert(scout_friendly_analog_near(5820,now) && !scout_friendly_analog_near(5830,now));
     /* Right up close counts again, unless it was that close when zeroed. */
     assert(!scout_friendly(CYD_SIGNAL_DIGITAL,5745,SCOUT_LEVEL_IMMINENT,now));
     scout_zero_add(&scout_zero,CYD_SIGNAL_DIGITAL,5745,SCOUT_LEVEL_IMMINENT);
@@ -77,6 +79,69 @@ static void test_zero(void) {
     for (unsigned i = 0; i < 100; i++) scout_zero_add(&scout_zero,CYD_SIGNAL_ANALOG,1000 + i * 50,SCOUT_LEVEL_LIKELY);
     assert(scout_zero.count == SCOUT_ZERO_CAPACITY);
 }
+/* Signal mute: timed Zero entries that step 10 min > 1 h > until restart > off. */
+static void test_hush(void) {
+    scout_zero = (scout_zero_t){0};
+    const int64_t t0 = 50 * 1000000LL;
+    scout_zero_add(&scout_zero,CYD_SIGNAL_CONTROL,1,SCOUT_LEVEL_LIKELY);   /* a Zero friend */
+    assert(scout_hush_add(&scout_zero,CYD_SIGNAL_ANALOG,5806,SCOUT_LEVEL_LIKELY,t0));
+    assert(!scout_hush_add(&scout_zero,CYD_SIGNAL_ANALOG,5800,SCOUT_LEVEL_LIKELY,t0));   /* same broadcast */
+    assert(!scout_hush_add(&scout_zero,CYD_SIGNAL_CONTROL,1,SCOUT_LEVEL_LIKELY,t0));      /* already a friend */
+    assert(scout_hush_count(&scout_zero,t0) == 1 && scout_zero.hush == SCOUT_HUSH_10_MIN);
+    /* Quiet for 10 minutes, nearby channels too, and it comes back afterwards. */
+    assert(scout_friendly(CYD_SIGNAL_ANALOG,5806,SCOUT_LEVEL_CLOSE,t0 + 599 * 1000000LL));
+    assert(scout_friendly_analog_near(5820,t0) && !scout_friendly_analog_near(5820,t0 + 601 * 1000000LL));
+    assert(!scout_friendly(CYD_SIGNAL_ANALOG,5806,SCOUT_LEVEL_CLOSE,t0 + 601 * 1000000LL));
+    assert(!scout_friendly(CYD_SIGNAL_ANALOG,5880,SCOUT_LEVEL_LIKELY,t0));   /* other signals still alert */
+    /* Like Zero, right up close alerts again. */
+    assert(!scout_friendly(CYD_SIGNAL_ANALOG,5806,SCOUT_LEVEL_IMMINENT,t0));
+    /* Stepping: one hour, then until restart, then off; the friend is untouched throughout. */
+    assert(scout_hush_next(&scout_zero,t0) == SCOUT_HUSH_HOUR);
+    assert(scout_friendly(CYD_SIGNAL_ANALOG,5806,SCOUT_LEVEL_LIKELY,t0 + 3599 * 1000000LL));
+    assert(!scout_friendly(CYD_SIGNAL_ANALOG,5806,SCOUT_LEVEL_LIKELY,t0 + 3601 * 1000000LL));
+    assert(scout_hush_next(&scout_zero,t0) == SCOUT_HUSH_RESTART);
+    assert(scout_friendly(CYD_SIGNAL_ANALOG,5806,SCOUT_LEVEL_LIKELY,t0 + 1000000000LL * 1000));
+    assert(scout_hush_next(&scout_zero,t0) == SCOUT_HUSH_OFF && scout_zero.count == 1);
+    assert(!scout_friendly(CYD_SIGNAL_ANALOG,5806,SCOUT_LEVEL_LIKELY,t0) && scout_friendly(CYD_SIGNAL_CONTROL,1,SCOUT_LEVEL_LIKELY,t0));
+    /* Expired mutes give their slots back. */
+    scout_zero = (scout_zero_t){0};
+    for (unsigned i = 0; i < SCOUT_ZERO_CAPACITY; i++) assert(scout_hush_add(&scout_zero,CYD_SIGNAL_ANALOG,1000 + i * 50,SCOUT_LEVEL_LIKELY,t0));
+    assert(!scout_hush_add(&scout_zero,CYD_SIGNAL_ANALOG,9000,SCOUT_LEVEL_LIKELY,t0));
+    assert(scout_hush_add(&scout_zero,CYD_SIGNAL_ANALOG,9000,SCOUT_LEVEL_LIKELY,t0 + 601 * 1000000LL) && scout_zero.count == 1);
+    scout_zero = (scout_zero_t){0};
+}
+
+/* Remote ID from a randomized address, with no ID yet, cannot become a Zero friend. */
+static void test_random_address(void) {
+    scout_zero = (scout_zero_t){0};
+    scout_rid_entry_t drone = {.packet={.source={0x02,1,2,3,4,5},.rssi=-80},.seen=50};
+    scout_zero.until = 200;
+    assert(!scout_rid_wanted(&drone,100) && scout_zero.count == 0);   /* quiet while listening, not learned */
+    scout_zero.until = 0;
+    assert(scout_rid_wanted(&drone,100));
+    drone.packet.source[0] = 0x60;   /* a fixed (universally administered) address is remembered */
+    scout_zero.until = 200;
+    assert(!scout_rid_wanted(&drone,100) && scout_zero.count == 1);
+    scout_zero.until = 0;
+    assert(!scout_rid_wanted(&drone,100));
+    scout_zero = (scout_zero_t){0};
+}
+
+/* Mute keeps what is seen; Stealth keeps only what is felt; neither turns on what is off. */
+static void test_outputs(void) {
+    const scout_outputs_t all = {true, true, true, true, true}, none = {0};
+    scout_outputs_t o = scout_outputs(all, false, false);
+    assert(o.voice && o.clicks && o.flash && o.led && o.vibrate);
+    o = scout_outputs(all, true, false);
+    assert(!o.voice && !o.clicks && o.flash && o.led && !o.vibrate);
+    o = scout_outputs(all, false, true);
+    assert(!o.voice && !o.clicks && !o.flash && !o.led && o.vibrate);
+    o = scout_outputs(all, true, true);
+    assert(!o.voice && !o.clicks && !o.flash && !o.led && !o.vibrate);
+    o = scout_outputs(none, false, true);
+    assert(!o.voice && !o.clicks && !o.flash && !o.led && !o.vibrate);
+}
+
 static void test_saver(void) {
     assert(saver_screen(SAVER_OFF, 10 * SAVER_DARK_US) == SCREEN_FULL);
     assert(saver_screen(SAVER_SCREEN, SAVER_DIM_US - 1) == SCREEN_FULL);
@@ -108,5 +173,8 @@ int main(void) {
     test_gesture();
     test_turns();
     test_zero();
+    test_hush();
+    test_outputs();
+    test_random_address();
     puts("PASS: relative LED scale, bounds and stale gating; button gestures; colour turns; Zero; battery saver");
 }

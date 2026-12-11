@@ -8,6 +8,14 @@
 #define SCOUT_BAND_HIGH 5945
 #define SCOUT_SWEEP_KEEP 30
 #define SCOUT_SWEEP_STEPS ((SCOUT_BAND_HIGH-SCOUT_BAND_LOW+SCOUT_SWEEP_KEEP-1)/SCOUT_SWEEP_KEEP)
+/* Peak hold: the strongest bin of each finished sweep, kept until the page or band changes. */
+typedef struct { int16_t level; uint16_t bin; uint8_t valid; } scout_peak_t;
+static inline void scout_peak_update(scout_peak_t *ever, const int16_t *plot, unsigned n) {
+    unsigned bin = 0;
+    for (unsigned i = 1; i < n; i++) if (plot[i] > plot[bin]) bin = i;
+    if (plot[bin] == INT16_MIN || (ever->valid && plot[bin] <= ever->level)) return;
+    *ever = (scout_peak_t){.level = plot[bin], .bin = (uint16_t)bin, .valid = 1};
+}
 #ifdef SCOUT_RUST_CORE
 extern int rust_scout_frequency_x(int);
 extern void rust_scout_spectrum_add(int16_t *,unsigned,const int16_t *);

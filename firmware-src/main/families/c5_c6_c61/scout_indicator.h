@@ -15,3 +15,14 @@ static unsigned scout_indicator_rate(bool active,int32_t contrast,int64_t age) {
     if(!active || age<0 || age>5000000)return 0;
     return scout_indicator_scale(contrast,300,3000);
 }
+
+/* What actually reaches the user, from the settings. Mute: no voice, clicks or alert buzz; the flash
+ * and LED keep showing. Stealth: nothing seen or heard from a distance (no voice, clicks, flash or
+ * LED); the vibration motor stays, so the alert is felt. */
+typedef struct { bool voice, clicks, flash, led, vibrate; } scout_outputs_t;
+static inline scout_outputs_t scout_outputs(scout_outputs_t settings, bool muted, bool stealth) {
+    const bool loud = !muted && !stealth;
+    return (scout_outputs_t){.voice = settings.voice && loud, .clicks = settings.clicks && loud,
+                             .flash = settings.flash && !stealth, .led = settings.led && !stealth,
+                             .vibrate = settings.vibrate && !muted};
+}

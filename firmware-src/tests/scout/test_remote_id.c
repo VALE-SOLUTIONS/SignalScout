@@ -164,9 +164,40 @@ static void test_details(void) {
     memcpy(packed+62,system,25);
     assert(rust_scout_rid_ble(packed,sizeof(packed),&r) && !strcmp(r.id,"TEST"));
     assert((r.fields & (SCOUT_RID_POSITION|SCOUT_RID_PILOT))==(SCOUT_RID_POSITION|SCOUT_RID_PILOT));
+
+    /* One unreadable message (type 6, from a later version) no longer throws the pack away... */
+    uint8_t future[25] = {0x62};
+    memcpy(packed+37,future,25);
+    assert(rust_scout_rid_ble(packed,sizeof(packed),&r) && !strcmp(r.id,"TEST"));
+    assert((r.fields & SCOUT_RID_PILOT) && !(r.fields & SCOUT_RID_POSITION));
+    /* ...but a pack left with neither an ID nor a position still says nothing. */
+    memset(packed+12,0,25); packed[12]=0x62;
+    assert(!rust_scout_rid_ble(packed,sizeof(packed),&r));
+}
+
+/* A drone that drops out and returns within the grace period is the same contact. */
+static void test_recall(void) {
+    scout_rid_recall_t r = {0};
+    scout_rid_packet_t a = {.source={0x60,1,1,1,1,1},.transport=1}, b = {.source={0x60,2,2,2,2,2},.transport=3};
+    const int64_t s = 1000000;
+    const uint32_t first = scout_rid_recall(&r,&a,10*s);
+    assert(first == 1 && scout_rid_recall(&r,&a,11*s) == first);
+    strcpy(a.report.id,"1581F-FRIEND");                       /* the ID arrives: still the same contact */
+    assert(scout_rid_recall(&r,&a,12*s) == first);
+    a.source[5] = 9;                                          /* new random address, same ID */
+    assert(scout_rid_recall(&r,&a,13*s) == first);
+    assert(scout_rid_recall(&r,&a,13*s + SCOUT_RID_GRACE_US - 1) == first);   /* back after a gap */
+    assert(scout_rid_recall(&r,&b,14*s) == 2);                /* another drone is news */
+    assert(scout_rid_recall(&r,&a,200*s + SCOUT_RID_GRACE_US) == 3);   /* gone past the grace: new again */
+    /* More drones than slots: the oldest is forgotten, never an out-of-bounds write. */
+    for (unsigned i = 0; i < 3 * SCOUT_RID_RECALL; i++) {
+        scout_rid_packet_t p = {.source={0x60,9,9,9,9,(uint8_t)i},.transport=1};
+        assert(scout_rid_recall(&r,&p,300*s + i) == 4 + i);
+    }
 }
 
 int main(void) {
+    test_recall();
     const uint8_t pack[28] = {0xf2,25,1,0x02,0x12,'T','E','S','T','-','R','I','D'};
     uint8_t beacon[71] = {0x80};
     const uint8_t vendor[] = {221,33,0xfa,0x0b,0xbc,0x0d,0};

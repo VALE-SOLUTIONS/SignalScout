@@ -103,6 +103,7 @@ static struct {
     scout_control_t control;
     int64_t spectrum_tick, spectrum_updated;
     int16_t spectrum_work[SCOUT_SPEC_W], spectrum_plot[SCOUT_SPEC_W];
+    scout_peak_t spectrum_ever;   /* Spectrum page: the strongest bin since it opened */
     unsigned channel, sweeps, skipped_mhz, errors, capture_errors, captures;
     uint16_t manual_mhz, tuner_mhz;
     uint8_t tuner_channel;
@@ -435,6 +436,7 @@ static void scout_open_page(unsigned page) {
     scout.tuner_open = false;
     scout.spectrum_valid = false;
     scout.spectrum_held = false;
+    scout.spectrum_ever = (scout_peak_t){0};
     scout.waterfall_head = scout.waterfall_count = 0;
     if (page == SCOUT_SPECTRUM || page == SCOUT_SCAN_PAGE || page == SCOUT_CONTROL)
         scout.waterfall = heap_caps_malloc(SCOUT_SPEC_W * SCOUT_WATERFALL_ROWS, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -504,6 +506,7 @@ static void scout_load_indicator(void) {
 }
 /* Settings: flips the LED (sound: false) or Sound (sound: true) setting, saves it, and on
  * switching it on plays the colour test so the result is visible / audible at once. */
+static void scout_apply_mute(void);   /* scout_alerts.h */
 static void scout_toggle_indicator(bool sound) {
     bool *setting = sound ? &scout_sound_on : &scout_led_on;
     nvs_handle_t nvs;
@@ -515,7 +518,7 @@ static void scout_toggle_indicator(bool sound) {
     }
     if (err != ESP_OK) { printf("SCOUT %s save failed: %d\n", sound ? "sound" : "LED", (int)err); return; }
     *setting = !*setting;
-    cyd_indicator_enable(scout_led_on, scout_sound_on);
+    scout_apply_mute();   /* keeps Mute and Stealth in force */
     if (*setting) cyd_indicator_test();
     scout.dirty = true;
 }
@@ -631,6 +634,7 @@ static void scout_navigation_action(int action) {
         } else if (scout.page == SCOUT_SPECTRUM) {
             scout.spectrum_24 = !scout.spectrum_24;
             scout.spectrum_held = false;
+            scout.spectrum_ever = (scout_peak_t){0};
             scout.spectrum_valid = false;
             scout.spectrum_step = 0;
             scout.waterfall_head = scout.waterfall_count = 0;
@@ -1235,6 +1239,8 @@ static void scout_spectrum_draw_at(int X, int Y, int W, int H, const char *view)
     const uint16_t fill = CYD_RGB(18,65,69), trace = CYD_RGB(64,218,190);
     uint16_t top[CYD_MAX_W];   /* 16 bit: a full-screen portrait sweep is 280 rows */
     const int marker = scout_marker_x(W);
+    /* Spectrum page: a dashed orange line where the strongest signal so far was. */
+    const int ever = scout.page == SCOUT_SPECTRUM && scout.spectrum_ever.valid ? scout.spectrum_ever.bin * W / SCOUT_SPEC_W : -1;
     for (int x = 0; x < W; x++) {
         int bin = x * SCOUT_SPEC_W / W;
         int32_t value = scout.spectrum_plot[bin];
@@ -1256,6 +1262,7 @@ static void scout_spectrum_draw_at(int X, int Y, int W, int H, const char *view)
                         (y < top[x] && y >= top[x-1])))) color = trace;
                 }
                 if (view && x == marker && y%4<2) color=CYD_RGB(255,192,96);
+                if (x == ever && y%4>=2) color=CYD_RGB(255,120,0);
                 row[x] = color;
             }
             scout_plot_label(row, y, W, view);
@@ -1383,7 +1390,7 @@ static void scout_rf_probe(unsigned centre) {
     scout_rf_hit_t *best = menu ? &scout.all.digital.best : &scout.digital.best;
     /* Zeroed signals stay off the menu, and never hide another one on the scanner page. */
     const int64_t probed = esp_timer_get_time();
-    const bool friendly = !cal_digital && (scout_friendly_analog_near(mhz) ||
+    const bool friendly = !cal_digital && (scout_friendly_analog_near(mhz,probed) ||
                           scout_friendly(CYD_SIGNAL_DIGITAL,mhz,scout_digital_level(&hit),probed));
     if (friendly && (menu || best->kind)) return;
     const bool replace = best->kind && !friendly && !cal_digital &&
@@ -1433,6 +1440,7 @@ static void scout_spectrum_step(int64_t now) {
         scout.spectrum_valid=floor!=INT32_MAX;
         scout.spectrum_updated=now;
         if(scout.spectrum_valid) scout.floor_est=floor;
+        if(scout.page==SCOUT_SPECTRUM) scout_peak_update(&scout.spectrum_ever,scout.spectrum_plot,SCOUT_SPEC_W);
         scout.spectrum_step=0;
         if (scout.page == SCOUT_SIGNAL_CAL && scout.cal.tool == SCOUT_CAL_DIGITAL &&
             scout.cal.stage == SCOUT_CAL_CHECK) {
@@ -1566,7 +1574,8 @@ static void scout_draw(int64_t now) {
     if (refresh) {
         const bool compact_title = locked;
         const scout_bg_label_t top[] = {
-            {SCOUT_TOUCH ? (compact_title ? 72 : 78) : SCOUT_TITLE_X,compact_title ? 11 : 8,cyd_landscape() ? "" : "Video",white,
+            {SCOUT_TOUCH ? (compact_title ? 72 : 78) : SCOUT_TITLE_X,compact_title ? 11 : 8,
+             cyd_landscape() ? "" : (hit || locked) && fpv_inverted(scout.scan.polarity) ? "Video INV" : "Video",white,
              compact_title ? CYD_FONT_SMALL : CYD_FONT_TITLE},
             {12,scale_y,"5.362",muted,CYD_FONT_SMALL},
             {(width-cyd_label_width(middle,CYD_FONT_SMALL))/2,scale_y,middle,white,CYD_FONT_SMALL},
@@ -2210,7 +2219,9 @@ static void scout_draw_all(int64_t now) {
     const scout_channel_t ch = scout_channels[scout.all.analog_channel];
     if (scout.all.analog_at && now - scout.all.analog_at < SCOUT_ALL_ANALOG_AGE_US &&
         !scout_friendly(CYD_SIGNAL_ANALOG,ch.mhz,SCOUT_LEVEL_LIKELY,now)) {
-        snprintf(analog,sizeof(analog),"%s / %u MHz",ch.name,ch.mhz);
+        if (fpv_inverted(scout.all.analog_polarity))   /* narrow panels drop "MHz" to make room */
+            snprintf(analog,sizeof(analog),SCOUT_NARROW ? "%s / %u INV" : "%s / %u MHz INV",ch.name,ch.mhz);
+        else snprintf(analog,sizeof(analog),"%s / %u MHz",ch.name,ch.mhz);
     }
     if (rf.kind && rf.mhz && !scout_friendly(CYD_SIGNAL_DIGITAL,rf.mhz,scout_digital_level(&rf),now)) {
         const char *label = scout_rf_name(rf.kind);
@@ -2367,17 +2378,21 @@ static void scout_draw_spectrum_page(int64_t now) {
     const char *low = band24 ? "2.400" : "5.362";
     const char *middle = band24 ? "2.445 GHz" : "5.8 GHz";
     const char *high = band24 ? "2.490" : "5.945";
-    char peak[32] = "";
+    char peak[40] = "";
+    const unsigned midpoint = SCOUT_SPEC_W / 2;
+#define SCOUT_BIN_MHZ(bin) (band24 ? SCOUT_BAND_24_LOW + (bin) * (SCOUT_BAND_24_HIGH - SCOUT_BAND_24_LOW) / (SCOUT_SPEC_W - 1) : \
+        (bin) <= midpoint ? SCOUT_BAND_LOW + (bin) * (SCOUT_BAND_MIDDLE - SCOUT_BAND_LOW) / midpoint : \
+        SCOUT_BAND_MIDDLE + ((bin) - midpoint) * (SCOUT_BAND_HIGH - SCOUT_BAND_MIDDLE) / (SCOUT_SPEC_W - 1 - midpoint))
     if (scout.spectrum_valid) {
         unsigned bin = 0;
         for (unsigned i = 1; i < SCOUT_SPEC_W; i++)
             if (scout.spectrum_plot[i] > scout.spectrum_plot[bin]) bin = i;
-        const unsigned midpoint = SCOUT_SPEC_W / 2;
-        const unsigned mhz = band24 ? SCOUT_BAND_24_LOW + bin * (SCOUT_BAND_24_HIGH - SCOUT_BAND_24_LOW) / (SCOUT_SPEC_W - 1) :
-            bin <= midpoint ? SCOUT_BAND_LOW + bin * (SCOUT_BAND_MIDDLE - SCOUT_BAND_LOW) / midpoint :
-            SCOUT_BAND_MIDDLE + (bin - midpoint) * (SCOUT_BAND_HIGH - SCOUT_BAND_MIDDLE) / (SCOUT_SPEC_W - 1 - midpoint);
-        snprintf(peak, sizeof(peak), SCOUT_NARROW ? "%u MHz" : "Peak %u MHz", mhz);   /* beside "Waterfall" */
+        const unsigned mhz = SCOUT_BIN_MHZ(bin), max = SCOUT_BIN_MHZ(scout.spectrum_ever.bin);
+        /* Beside "Waterfall": the peak now, and the strongest so far where it differs. */
+        if (SCOUT_NARROW || !scout.spectrum_ever.valid || max == mhz) snprintf(peak, sizeof(peak), SCOUT_NARROW ? "%u MHz" : "Peak %u MHz", mhz);
+        else snprintf(peak, sizeof(peak), "Peak %u  Max %u", mhz, max);
     }
+#undef SCOUT_BIN_MHZ
 
     const bool refresh = scout.dirty || !scout.last_draw;
     const bool buffered = refresh && cyd_frame_begin();

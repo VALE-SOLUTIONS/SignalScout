@@ -72,3 +72,15 @@ static inline bool scout_rf_finish_sweep(scout_rf_track_t *track) {
     }
     return track->shown.kind != before.kind || track->shown.mhz != before.mhz;
 }
+
+/* Minimum dwell: a digital link must stay on air this long before it clicks, flashes or speaks.
+ * Wi-Fi bursts pass the sweep checks now and then but rarely hold a frequency for seconds. */
+#define SCOUT_RF_DWELL_US 2000000LL
+typedef struct { uint16_t mhz; int64_t since; } scout_rf_dwell_t;
+static inline bool scout_rf_dwelt(scout_rf_dwell_t *d, unsigned mhz, int64_t now) {
+    if (!mhz) { *d = (scout_rf_dwell_t){0}; return false; }
+    const unsigned gap = mhz > d->mhz ? mhz - d->mhz : d->mhz - mhz;
+    if (!d->mhz || gap > 15) d->since = now;   /* a centre wanders a few MHz between sweeps */
+    d->mhz = (uint16_t)mhz;
+    return now - d->since >= SCOUT_RF_DWELL_US;
+}

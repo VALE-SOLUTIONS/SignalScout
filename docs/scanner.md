@@ -194,7 +194,9 @@ channel and video lock stay in place when the view switches.
 
 Open **SPECTRUM** from the main menu to see the trace, peak frequency and
 scrolling waterfall together. **Hold** freezes both graphs, and **Resume**
-continues the sweep. Switch to **2.4 GHz** to view 2.400–2.490 GHz, or switch
+continues the sweep. A dashed orange line marks the strongest bin since the
+page opened (peak hold); the readout shows **Peak** now and **Max** so far
+when they differ. Leaving the page or changing bands resets it. Switch to **2.4 GHz** to view 2.400–2.490 GHz, or switch
 back to the FPV band. Changing bands clears the waterfall. The graphs show
 relative levels, and the video receiver resumes when you return to **SCAN**.
 Live updates repaint the plots and changing readouts in place. The buttons
@@ -331,7 +333,11 @@ cl /std:c11 /O2 tests/scout/test_scout.c /Fe:test_scout.exe
 .\test_scout.exe
 ```
 
-The test compiles the same detector and state code used in firmware. See [validation](validation.md) for the tested inputs and the remaining hardware work.
+The test compiles the same detector and state code used in firmware.
+
+To build the Rust core and run every C host test at once: `tools/test_rust.sh` on
+Linux or macOS, `tools\test_rust.cmd` on Windows. The field-test scorer has its own
+test: `python3 tools/field-test/test_metrics.py`. See [validation](validation.md) for the tested inputs and the remaining hardware work.
 
 ## Board driver and diagnostics
 

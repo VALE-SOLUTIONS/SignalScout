@@ -2,7 +2,26 @@
 #include <assert.h>
 #include <stdio.h>
 #include "../../main/families/c5_c6_c61/scout_spectrum.h"
+/* Peak hold keeps the strongest bin seen, ignores empty sweeps, and moves only for a stronger one. */
+static void test_peak(void) {
+    int16_t plot[8];
+    scout_peak_t ever = {0};
+    for (unsigned i = 0; i < 8; i++) plot[i] = INT16_MIN;
+    scout_peak_update(&ever, plot, 8);
+    assert(!ever.valid);
+    plot[3] = -200; plot[5] = -500;
+    scout_peak_update(&ever, plot, 8);
+    assert(ever.valid && ever.bin == 3 && ever.level == -200);
+    plot[3] = -900; plot[6] = -300;   /* weaker everywhere: the old peak stays */
+    scout_peak_update(&ever, plot, 8);
+    assert(ever.bin == 3);
+    plot[6] = 400;
+    scout_peak_update(&ever, plot, 8);
+    assert(ever.bin == 6 && ever.level == 400);
+}
+
 int main(void) {
+    test_peak();
     assert(scout_frequency_x(SCOUT_BAND_LOW*1000)==0);
     assert(scout_frequency_x(SCOUT_BAND_MIDDLE*1000)==SCOUT_SPEC_W/2);
     assert(scout_frequency_x(SCOUT_BAND_HIGH*1000)==SCOUT_SPEC_W-1);

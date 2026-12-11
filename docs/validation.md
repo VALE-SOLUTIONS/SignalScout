@@ -26,6 +26,14 @@ not yours.
 | Mute stops the vibration motor | Code review and build | Mute with a signal nearby and confirm the motor stays still |
 | Buzzer on IO5 (Waveshare 1.47), speaker or motor set to "Not fitted" | Configuration record and browser tests | Each choice written by the Flasher to a real board |
 | Alert confidence levels | Display scales picked by hand | Known transmitters at known distances |
+| Signal mute (triple press): 10 min, 1 h, until restart, off | Host tests of the timer and the press pattern; builds for all three display boards | A friendly VTX muted on a real board, checked at each step, and the 0.4 s longer single press judged in use |
+| Remote ID grace: a drone back within 90 s is not announced again | Host tests with made-up packets | A real aircraft that drops behind cover and returns |
+| Remote ID packs with one unreadable message | Constructed packs | A real broadcast from a newer protocol version |
+| Digital signals wait 2 s before alerting | Host tests | False digital alerts per hour near busy Wi-Fi, before and after, with tools/field-test |
+| Stealth | Host tests of which outputs stay on | Stealth on with a motor fitted: no voice, clicks, flash or LED, and the motor still buzzes |
+| INV on inverted analog video | Synthetic video: normal sync is detected as polarity +1 | A real transmitter sending normal video must not show INV. If it does, the receiver's I/Q orientation is the other way round and FPV_NORMAL_POLARITY must flip |
+| Spectrum peak hold | Host tests | The dashed line and Max readout with a transmitter switched on and off |
+| Field-test serial lines and tools/field-test | Host tests of the scorer | One real outing scored end to end |
 | Headless C5 Mini: main button, lights and Zero | Host tests; source only, not in the released package | The current source running on a Mini |
 
 Confirmed on hardware by the maintainer: setting the clock by USB and keeping it through
