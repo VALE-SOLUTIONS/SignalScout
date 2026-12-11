@@ -208,7 +208,8 @@ esp_err_t cyd_init_with_bus_hook(void (*setup)(void));
 /* Re-claim the LCD/touch pads after another driver reset or rerouted them. */
 void cyd_reclaim_pins(void);
 
-void cyd_backlight(bool on);
+void cyd_backlight(bool on);       /* full brightness, or off */
+void cyd_backlight_dim(bool dim);
 /* Shared band buffer: CYD_MAX_W * CYD_BAND_LINES pixels, DMA capable. */
 uint16_t *cyd_band(void);
 /* Compose controls and an animated background in PSRAM before touching the LCD. */

@@ -420,3 +420,21 @@ Scan captures and spectrum sweeps pause while either menu page is open. Returnin
 Tap Calibrate touch only when you want to repeat the existing three-target portrait calibration. It writes the portrait calibration profile and returns to Settings when complete. Entering Settings alone does not recalibrate.
 
 Tests: with a host compiler activated, `python tools/test_navigation_runtime.py` exercises the actual input and UI-step code with counted RF stubs, including paused capture, Back routes, held-touch handling and evidence reset. `tests/scout/test_navigation.c` separately checks button hit areas, gaps and screen boundaries. The actual C previews now cover six scan states plus both menu pages.
+
+## Battery saver
+
+**Settings → Display → Battery saver**, or `SAVER 0` (Off), `SAVER 1` (Screen) or `SAVER 2`
+(Max) over USB, which is the only way on the Waveshare 1.47 without touch. `SAVER` alone
+reports the current state.
+
+- **Screen:** the light dims after 30 seconds and the screen turns off after 2 minutes
+  without a touch, button press or callout. Scanning and alerts go on. Live video, the
+  Composite Bench and calibration keep the screen on. While the screen is off and the
+  board only listens for Remote ID, the processor drops from 240 to 80 MHz.
+- **Max:** the menu scan also switches the radio off for 8 seconds after each full cycle.
+  A signal can be found up to 8 seconds later, and one shorter than the rest can be missed.
+  It does not rest within 30 seconds of an alert, while Zero is learning, or on a dedicated
+  scanner page.
+
+A screen the battery saver turned off wakes at any touch. One you turned off with the
+button still ignores touches, so it can go in a pocket.

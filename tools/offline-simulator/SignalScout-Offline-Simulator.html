@@ -267,6 +267,7 @@
     board: Object.hasOwn(profiles, saved.board) ? saved.board : "cyd",
     flipped: saved.flipped === true,
     opacity: [100,85,70,55,40].includes(saved.opacity) ? saved.opacity : 100,
+    saver: ["Off","Screen","Max"].includes(saved.saver) ? saved.saver : "Screen",
     muted: saved.muted === true,
     alerts: {}
   };
@@ -521,6 +522,7 @@
       +(profile().psram?row("Button opacity",settings.opacity+"%","opacity"):"")
       +row("Start page",startPages[settings.startup],"startup")
       +(settings.board==="cyd"?button("Calibrate touch","touch-cal",'class="row"'):"")
+      +row("Battery saver",settings.saver,"saver")
       +(settings.board==="watch"?button("Battery","open-battery",'class="row"'):"");
   }
   /* Demo readings: the firmware measures the real current and voltage. */
@@ -813,6 +815,7 @@
       case "auto-rescan": settings.rescan = !settings.rescan; persist(); break;
       case "orientation": nextOrientation(); break;
       case "flip": settings.flipped=!settings.flipped;persist();break;
+      case "saver": settings.saver={Off:"Screen",Screen:"Max",Max:"Off"}[settings.saver];persist();break;
       case "opacity": {const values=[100,85,70,55,40];settings.opacity=values[(values.indexOf(settings.opacity)+1)%values.length];persist();break;}
       case "next-image": state.wallpaper=(state.wallpaper+1)%3;screen.style.backgroundColor=["#173846","#37264d","#19402b"][state.wallpaper];toast("Demo wallpaper "+(state.wallpaper+1));break;
       case "touch-cal": toast("Demo touch calibration complete");break;
@@ -1041,7 +1044,7 @@
         const type={analog:"ANALOG",digital:"DIGITAL",control:"ELRS",rid:"REMOTE_ID"}[kind];
         const simple={analog:"SIMPLE_ANALOG",digital:"SIMPLE_DIGITAL",control:"SIMPLE_CONTROL",rid:"SIMPLE_REMOTE"}[kind];
         const names=settings.alerts.style==="Simple"?[simple]:[type,confidence];
-        $("callout").textContent=(profile().vibe&&settings.alerts.vibration!=="Off"?"Vibration: "+settings.alerts.vibration+" · ":"")+names.map(name=>voicePack?.texts[name]||name).join(" ");
+        $("callout").textContent=(profile().vibe&&!settings.muted&&settings.alerts.vibration!=="Off"?"Vibration: "+settings.alerts.vibration+" · ":"")+names.map(name=>voicePack?.texts[name]||name).join(" ");
         if(!settings.muted&&settings.alerts.voice==="On")say(names);
       }
     }

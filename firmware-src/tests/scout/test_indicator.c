@@ -5,6 +5,7 @@
 #include "../../main/common/button_gesture.h"
 #undef SCOUT_RUST_CORE   /* the radio half needs ESP-IDF */
 #include "../../main/families/c5_c6_c61/scout_zero.h"
+#include "../../main/families/c5_c6_c61/scout_saver.h"
 #include "cyd_turn.h"
 
 /* Runs a press pattern (down, up, down ... in ms) and returns the actions seen, one digit each. */
@@ -76,7 +77,22 @@ static void test_zero(void) {
     for (unsigned i = 0; i < 100; i++) scout_zero_add(&scout_zero,CYD_SIGNAL_ANALOG,1000 + i * 50,SCOUT_LEVEL_LIKELY);
     assert(scout_zero.count == SCOUT_ZERO_CAPACITY);
 }
+static void test_saver(void) {
+    assert(saver_screen(SAVER_OFF, 10 * SAVER_DARK_US) == SCREEN_FULL);
+    assert(saver_screen(SAVER_SCREEN, SAVER_DIM_US - 1) == SCREEN_FULL);
+    assert(saver_screen(SAVER_SCREEN, SAVER_DIM_US) == SCREEN_DIM);
+    assert(saver_screen(SAVER_MAX, SAVER_DARK_US - 1) == SCREEN_DIM);
+    assert(saver_screen(SAVER_MAX, SAVER_DARK_US) == SCREEN_OFF);
+    const int64_t now = 100000000;
+    assert(saver_may_rest(SAVER_MAX, now, 0, false));
+    assert(!saver_may_rest(SAVER_SCREEN, now, 0, false) && !saver_may_rest(SAVER_OFF, now, 0, false));
+    assert(!saver_may_rest(SAVER_MAX, now, 0, true));                        /* Zero is learning */
+    assert(!saver_may_rest(SAVER_MAX, now, now - SAVER_TRACK_US + 1, false)); /* a signal is being followed */
+    assert(saver_may_rest(SAVER_MAX, now, now - SAVER_TRACK_US, false));
+}
+
 int main(void) {
+    test_saver();
     assert(!scout_indicator_rate(false,3000,0));
     assert(!scout_indicator_rate(true,3000,5000001));
     assert(!scout_indicator_rate(true,3000,-1));
@@ -92,5 +108,5 @@ int main(void) {
     test_gesture();
     test_turns();
     test_zero();
-    puts("PASS: relative LED scale, bounds and stale gating; button gestures; colour turns; Zero");
+    puts("PASS: relative LED scale, bounds and stale gating; button gestures; colour turns; Zero; battery saver");
 }

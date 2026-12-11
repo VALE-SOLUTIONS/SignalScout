@@ -22,6 +22,7 @@ not yours.
 | microSD and vibration motor together on IO5 (Waveshare 1.47) | Build and code checks | A card and a motor fitted at the same time |
 | Clock on the NM-CYD-C5 and Waveshare 1.47, and the Clock page | Host and browser tests | Set it by USB and on the board, then check new log entries |
 | Clock while switched off (Waveshare 1.69) | Not tested | A cell on the RTC connector, checked after some hours off |
+| Battery saver | Host tests | Compare "Average draw" on the Battery page at Off, Screen and Max; confirm signals are still found after a radio rest |
 | Buzzer on IO5 (Waveshare 1.47), speaker or motor set to "Not fitted" | Configuration record and browser tests | Each choice written by the Flasher to a real board |
 | Alert confidence levels | Display scales picked by hand | Known transmitters at known distances |
 | Headless C5 Mini: main button, lights and Zero | Host tests; source only, not in the released package | The current source running on a Mini |

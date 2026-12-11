@@ -19,6 +19,8 @@
 #include "scout_remote_id.h"
 #include "scout_signal_cal.h"
 #include "scout_zero.h"
+#include "scout_saver.h"
+#include "soc/rtc.h"
 #include "scout_battery.h"
 #include "scout_clock.h"
 #include "smartaudio.h"
@@ -65,7 +67,7 @@ typedef struct {
     scout_control_reading_t elrs, dji;
 } scout_control_t;
 
-enum { SCOUT_ALL_ANALOG, SCOUT_ALL_DIGITAL, SCOUT_ALL_CONTROL, SCOUT_ALL_RID };
+enum { SCOUT_ALL_ANALOG, SCOUT_ALL_DIGITAL, SCOUT_ALL_CONTROL, SCOUT_ALL_RID, SCOUT_ALL_REST };
 #define SCOUT_ALL_RID_US 4100000LL
 #define SCOUT_ALL_ANALOG_AGE_US 16000000LL
 typedef struct {
@@ -367,6 +369,21 @@ static void scout_full_set(unsigned view) {
 #define SCOUT_BACKGROUND_PAGE(p) ((p) == SCOUT_MENU || (p) == SCOUT_SETTINGS || (p) == SCOUT_ALERTS || \
                                   (p) == SCOUT_SIGNAL_LOG || (p) == SCOUT_DISPLAY || (p) == SCOUT_SIGNAL_SETTINGS || \
                                   (p) == SCOUT_BATTERY || (p) == SCOUT_CLOCK)
+/* Battery saver: the processor slows only while nothing is captured or drawn, and bus clocks stay as they are. */
+static void scout_cpu_slow(bool slow) {
+    static bool is_slow;
+    rtc_cpu_freq_config_t config;
+    if (slow == is_slow || !rtc_clk_cpu_freq_mhz_to_config(slow ? 80 : CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ, &config)) return;
+    rtc_clk_cpu_freq_set_config(&config);
+    is_slow = slow;
+}
+static bool scout_radio_resting;
+/* Full speed and radio on: before anything outside the background scan uses them. */
+static void scout_rest_end(void) {
+    scout_cpu_slow(false);
+    if (scout_radio_resting) radio_start();
+    scout_radio_resting = false;
+}
 static bool scout_page_restart;   /* scout_reopen_page: restart the scan even between background pages */
 /* A touch starting this soon after a page opens is ignored: a resistive panel can bounce as the finger
  * lifts, and that bounce would tap whatever the new page has under the old button. */
@@ -396,6 +413,7 @@ static void scout_open_page(unsigned page) {
         }
         return;
     }
+    scout_rest_end();
     if (scout.page == SCOUT_REMOTE_ID || scout.page == SCOUT_SIGNAL_CAL ||
         (from_menu && page != SCOUT_REMOTE_ID)) scout_rid_stop();
     if (scout.page == SCOUT_SIGNAL_CAL || page == SCOUT_SIGNAL_CAL) scout_cal_clear();
@@ -2154,13 +2172,13 @@ static void scout_draw_all(int64_t now) {
     const uint16_t white = CYD_RGB(238,243,250), muted = CYD_RGB(145,161,182), teal = CYD_RGB(64,218,190);
     const char *const names[] = {"Analog Video", "Digital Video", "Control Links", "Remote ID"};
     const char *const phases[] = {"Sweeping analog video", "Checking digital activity",
-                                  "Sweeping control links", "Listening for Remote ID"};
+                                  "Sweeping control links", "Listening for Remote ID", "Resting to save power"};
     /* Short screens put the phase on the title row instead of the version. */
     const char *phase = phases[scout.all.phase];
     char zeroed[40];
     if (now < scout_zero.until) phase = "Zeroing: learning signals";
     else if (scout_zero.count) {
-        static const char *const short_phases[] = {"Analog", "Digital", "Control", "Remote ID"};
+        static const char *const short_phases[] = {"Analog", "Digital", "Control", "Remote ID", "Resting"};
         snprintf(zeroed,sizeof(zeroed),"%s  /  %u friendly",short_phases[scout.all.phase],scout_zero.count);
         phase = zeroed;
     }
@@ -2470,6 +2488,7 @@ static void cyd_ui_init(void) {
 static void cyd_ui_host_command(const char *line) {
     (void)line;
     if (!scout.up || scout.host) return;
+    scout_rest_end();
     scout_smartaudio_active(false);   /* wait for the current frame before diagnostics reuse a pad */
     if (scout.page == SCOUT_REMOTE_ID || scout.page == SCOUT_MENU || scout.page == SCOUT_SIGNAL_CAL) scout_rid_stop();
     if (scout.page == SCOUT_SIGNAL_CAL &&
@@ -2632,6 +2651,14 @@ static bool cyd_ui_command(const char *line) {
         scout_clock_adjust(utc, esp_timer_get_time());
         scout_redraw_page();
     }
+    if (!strncmp(line, "SAVER", 5)) {   /* also the only way to change it on a board without touch */
+        unsigned mode;
+        char message[64], extra;
+        if (sscanf(line, "SAVER %u %c", &mode, &extra) == 1 && mode < SAVER_COUNT) scout_set_saver(mode);
+        snprintf(message, sizeof(message), "SCOUT SAVER %u dark=%u resting=%u\n", scout_saver, scout_dark, scout_radio_resting);
+        reply(message);
+        return true;
+    }
     if (!strncmp(line, "TIME", 4)) {
         char text[32] = "not set", message[56];
         utc = scout_clock_now(esp_timer_get_time());
@@ -2681,7 +2708,7 @@ static bool cyd_ui_command(const char *line) {
         return true;
     }
     if (scout.page == SCOUT_MENU) {
-        static const char *const phases[] = {"ANALOG", "DIGITAL", "CONTROL", "REMOTEID"};
+        static const char *const phases[] = {"ANALOG", "DIGITAL", "CONTROL", "REMOTEID", "REST"};
         const int64_t now = esp_timer_get_time();
         const bool analog = scout.all.analog_at && now - scout.all.analog_at < SCOUT_ALL_ANALOG_AGE_US;
         char status[340];
@@ -3329,6 +3356,12 @@ static void scout_all_step(int64_t now) {
     case SCOUT_ALL_RID:
         if (now >= all->rid_until) {
             scout_rid_suspend();
+            if (saver_may_rest(scout_saver, now, scout_alert_live_at, scout_zero.until != 0) && esp_wifi_stop() == ESP_OK) {
+                scout_radio_resting = true;
+                all->rid_until = now + SAVER_REST_US;
+                all->phase = SCOUT_ALL_REST;
+                break;
+            }
             scout_start_auto(false);
             all->phase = SCOUT_ALL_ANALOG;
         } else {
@@ -3336,6 +3369,12 @@ static void scout_all_step(int64_t now) {
             scout_remote_id_step(now);
             if (scout_rid_recent(now) != reports || scout_rid_names(now) != names) scout.dirty = true;
         }
+        break;
+    case SCOUT_ALL_REST:
+        if (now < all->rid_until && scout_saver == SAVER_MAX && !scout_zero.until) break;
+        scout_rest_end();
+        scout_start_auto(false);
+        all->phase = SCOUT_ALL_ANALOG;
         break;
     }
     if (scout.page == SCOUT_MENU && (scout.dirty || previous_phase != all->phase)) scout_draw_all(now);
@@ -3382,6 +3421,10 @@ static void scout_page_step(int64_t now);
 static void cyd_ui_step(void) {
     if (!scout.up) return;
     if (scout_power_step(esp_timer_get_time())) { scout_smartaudio_active(false); vTaskDelay(pdMS_TO_TICKS(40)); return; }   /* powered down */
+    /* Nothing to do but wait, with nobody looking: listening for Remote ID, or the radio resting. */
+    const bool waiting = scout_saver != SAVER_OFF && scout_dark && SCOUT_BACKGROUND_PAGE(scout.page) &&
+                         (scout.all.phase == SCOUT_ALL_RID || scout.all.phase == SCOUT_ALL_REST);
+    scout_cpu_slow(waiting);
     scout_battery_step(esp_timer_get_time());
     scout_clock_step(esp_timer_get_time());
     scout_page_step(esp_timer_get_time());
@@ -3389,6 +3432,7 @@ static void cyd_ui_step(void) {
     scout_smartaudio_active(output);
     if (output) scout_smartaudio_poll(esp_timer_get_time());
     scout_alerts_step(esp_timer_get_time());   /* after the page drew: the edge flash goes on top */
+    if (waiting) vTaskDelay(pdMS_TO_TICKS(10));
 }
 static void scout_page_step(int64_t now) {
     if (scout.host) {
@@ -3421,7 +3465,7 @@ static void scout_page_step(int64_t now) {
         if (scout.dirty) scout_draw_tuner();
         return;
     }
-    if (scout.page != SCOUT_SCAN_PAGE && scout_wallpaper_visible() &&
+    if (!scout_dark && scout.page != SCOUT_SCAN_PAGE && scout_wallpaper_visible() &&
         (scout.page == SCOUT_MENU || cyd_frame_ready()) && cyd_wallpaper_update(now)) {
         scout_menu_stale = true;
         scout.dirty = true;

@@ -21,6 +21,7 @@ records real dates and times in the Signal Log. [Release notes](docs/releases/v1
 - Sensitivity settings (Low / Medium / High)
 - Per-signal auto-rescan and calibration
 - Display options (orientation, flip, wallpaper from microSD, button opacity, start page)
+- Battery saver: the screen dims and turns off by itself, and the radio can rest between scans
 - Touch calibration
 - Volume control
 - Spectrum analyzer (live FFT + waterfall for 2.4/5.8 GHz, freeze on hold)
@@ -116,7 +117,7 @@ These 1.21 screenshots use the Waveshare 1.69 layout with a demo R5 signal and g
 
    <p><img src="docs/img/1.21.0/walkthrough/scout-example-video.png" width="240" alt="1.21 R5 video scanner with a locked signal and demo grayscale video"> <img src="docs/img/1.21.0/walkthrough/scout-example-fullscreen-landscape.png" width="280" alt="1.21 full-screen landscape video with the 5806 MHz, RSSI and LQ overlay"></p>
 
-5. Just want silence but keep watching? **Double-press BOOT** (or hold the screen 1.5 s): *"Alerts muted."* The flash and LED keep going.
+5. Just want silence but keep watching? **Double-press BOOT** (or hold the screen 1.5 s): *"Alerts muted."* Voice, clicks and vibration stop; the flash and LED keep going.
 
    <p><img src="docs/img/1.21.0/walkthrough/scout-example-muted.png" width="240" alt="1.21 Alerts Muted confirmation while the yellow visual alert remains active"></p>
 
@@ -129,7 +130,7 @@ The same three actions on every board:
 | Press | What it does |
 |---|---|
 | **Once** | Screen off / on. Scanning, sound, LED and vibration go on, and the panel sleeps to save power |
-| **Twice** | Mute / unmute sound |
+| **Twice** | Mute / unmute voice, clicks and vibration |
 | **Hold 0.8 s** | **Zero:** learns everything on air for 15 seconds and marks it friendly |
 
 It is **BOOT** on the NM-CYD-C5 and Waveshare 1.69, the added button on IO27 and IO9 on the Waveshare 1.47, and the click switch on the headless Mini (lights instead of screen). On the Waveshare 1.47, BOOT still changes pages. **PWR** on the Waveshare 1.69 also turns the screen off and on.
@@ -170,7 +171,7 @@ Open **Alerts** from the menu or **Settings → Alerts & Sound**. On small scree
 | Screen flash | On / Off | Coloured edge flash, like a "hit" indicator |
 | LED | On / Off | Boards with an RGB LED |
 | Volume | Low / Medium / High | Speaker volume on the 1.69; click length on buzzer boards |
-| Vibration | Off / Alerts / + Geiger | With a vibration motor wired through a MOSFET module to IO4 on the CYD or IO5 on the 1.47. 1 buzz for *possible* / *likely*, 2 for *close*, 3 long ones for *imminent*; *+ Geiger* adds a short buzz per click. Keeps buzzing when muted |
+| Vibration | Off / Alerts / + Geiger | With a vibration motor wired through a MOSFET module to IO4 on the CYD or IO5 on the 1.47. 1 buzz for *possible* / *likely*, 2 for *close*, 3 long ones for *imminent*; *+ Geiger* adds a short buzz per click. Silent when muted, apart from the short buzz that confirms a button press |
 | Vibration level | Low / Medium / High | Motor strength (41 / 68 / 100 % PWM); each buzz starts with a short full-power kick so the motor always spins up |
 | Sensitivity | Low / Medium / High | **Low** = only *close* and *imminent* · **Medium** = from *likely* · **High** = everything, including *possible* |
 
@@ -189,6 +190,7 @@ Open **Settings → Display** for orientation, wallpaper, button opacity, startu
 | Wallpaper | Main / All / Off (PNG or animated GIF from microSD; **Next wallpaper image** picks another) |
 | Button opacity | 100 / 85 / 70 / 55 / 40 % |
 | Start page | Menu, a scanner, Spectrum, Signal Log or Settings |
+| Battery saver | **Off**; **Screen**: dims after 30 s and turns off after 2 min without a touch, button press or callout; **Max**: also rests the radio for 8 s between scans. Any touch or button wakes the screen. Starts at Screen on the 1.69, Off on the others |
 | Calibrate touch | Re-run touch calibration |
 
 <p align="center">

@@ -9,10 +9,10 @@
 #include "button_gesture.h"
 
 static bool scout_voice_on, scout_flash_on = true, scout_audio_ok, scout_muted;
-static uint8_t scout_volume = 1, scout_sensitivity = 1;
+static uint8_t scout_volume = 1, scout_sensitivity = 1, scout_saver;
 #define SCOUT_HAS_BUZZER (cyd_buzzer_pin() >= 0)
 /* Vibration motor: Off, buzz on alert callouts, or callouts plus a short buzz per Geiger flash. Mute
- * leaves it on (it is the silent alert); Zero stops it like the other alerts. */
+ * and Zero stop both; the button-press buzz stays. */
 enum { SCOUT_VIBE_OFF, SCOUT_VIBE_ALERTS, SCOUT_VIBE_GEIGER };
 static uint8_t scout_vibe = SCOUT_VIBE_ALERTS, scout_vibe_level = 2;
 #define SCOUT_HAS_VIBE (cyd_vibration_pin() >= 0)
@@ -58,9 +58,16 @@ static void scout_cycle_opacity(void) {
     scout.dirty = true;
 }
 
+/* Mute covers the clicks and the motor's Geiger buzz; callouts check it themselves. */
+static void scout_apply_mute(void) {
+    cyd_indicator_enable(scout_led_on, scout_sound_on && !scout_muted);
+    cyd_vibrate_geiger(scout_vibe == SCOUT_VIBE_GEIGER && !scout_muted);
+}
+
 static void scout_load_alerts(void) {
     scout_audio_ok = scout_options.speaker != PART_NONE && cyd_audio_init();
     uint8_t voice = 1, flash = 1, volume = CONFIG_CYD_C5_VOLUME_DEFAULT, sensitivity = 1, muted = 0, repeat = 0, repeat_min = 1, opacity = 0, vibe = CONFIG_CYD_C5_VIBRATION_DEFAULT, vibe_level = 2, pack = 0, simple = 0;
+    uint8_t saver = SCOUT_DEVICE == DEVICE_TOUCH169 ? SAVER_SCREEN : SAVER_OFF;   /* the board with a battery connector and gauge */
     nvs_handle_t nvs;
     if (nvs_open("cyd", NVS_READONLY, &nvs) == ESP_OK) {
         nvs_get_u8(nvs, "opacity", &opacity);
@@ -75,6 +82,7 @@ static void scout_load_alerts(void) {
         nvs_get_u8(nvs, "vibe_level", &vibe_level);
         nvs_get_u8(nvs, "pack", &pack);
         nvs_get_u8(nvs, "voice_style", &simple);
+        nvs_get_u8(nvs, "saver", &saver);
         nvs_close(nvs);
     }
     scout_voice_on = voice && scout_audio_ok;
@@ -90,12 +98,12 @@ static void scout_load_alerts(void) {
     scout_vibe_level = vibe_level < 3 ? vibe_level : 2;
     scout_pack = pack < CYD_CLICK_PACKS ? pack : 0;
     scout_simple_voice = simple != 0;
+    scout_saver = saver < SAVER_COUNT ? saver : SAVER_OFF;
     cyd_click_pack(scout_pack);
-    cyd_vibrate_geiger(scout_vibe == SCOUT_VIBE_GEIGER);
     cyd_vibrate_level(scout_vibe_level);
     cyd_audio_volume(scout_volume);
     cyd_indicator_sound(scout_volume);
-    cyd_indicator_enable(scout_led_on, scout_sound_on && !scout_muted);
+    scout_apply_mute();
 }
 
 /* ------------------------------------------------------- confidence */
@@ -169,7 +177,7 @@ static SCOUT_ALERT_RAM struct { unsigned key, level; int64_t at; } scout_settle[
 #define SCOUT_SETTLE_US 1500000LL
 
 static bool scout_alert_allowed(unsigned level) {
-    return level && level >= scout_min_level[scout_sensitivity];   /* mute is sound only: not here */
+    return level && level >= scout_min_level[scout_sensitivity];   /* mute keeps the flash and LED: not here */
 }
 
 /* Called by scout_indicator_update: filtered signals neither click, flash nor light the LED. */
@@ -237,12 +245,12 @@ static void scout_zero_step(int64_t now) {
     else strcpy(text, "Zero: nothing found");
     scout_toast(text, CYD_RGB(64,218,190), now);
 }
-/* Mute silences voice, tones and clicks; the screen flash and LED keep showing (Zero stops those). */
+/* Mute silences voice, tones, clicks and alert vibration; the screen flash and LED keep showing (Zero stops those). */
 static void scout_toggle_mute(int64_t now) {
     cyd_audio_stop();
     scout_muted = !scout_muted;
     scout_alert_save("mute", scout_muted);
-    cyd_indicator_enable(scout_led_on, scout_sound_on && !scout_muted);
+    scout_apply_mute();
     scout_say(scout_muted ? CYD_VOICE_MUTED : CYD_VOICE_UNMUTED);   /* confirmation even when muting */
     scout_toast(scout_muted ? "Alerts Muted" : "Alerts On", scout_muted ? CYD_RGB(255,192,96) : CYD_RGB(64,218,190), now);
     if (scout.page == SCOUT_ALERTS) scout.dirty = true;
@@ -258,16 +266,37 @@ static void scout_haptic(void) { if (scout_vibe != SCOUT_VIBE_OFF) cyd_vibrate(1
  * UI powers down (on battery the board's power switch also cuts the supply at about 3 s).
  * A press while off restarts at once. */
 static bool scout_dark, scout_off;
+static bool scout_auto_dark;       /* turned off by the battery saver: any touch wakes it */
+static int64_t scout_active_at;    /* the latest touch, button press or callout */
 static int64_t scout_alert_live_at;   /* the latest moment an alert was allowed through */
 #define SCOUT_WAKE_WINDOW_US 30000000LL
 
 static void scout_set_dark(bool dark) {
     if (scout_dark == dark) return;
     scout_dark = dark;
+    scout_auto_dark = false;
+    scout_active_at = esp_timer_get_time();
     cyd_display_sleep(dark);
     if (dark) return;
     scout_video_invalidate();   /* what was drawn meanwhile never reached the panel */
     scout_redraw_page();
+}
+
+static void scout_set_saver(unsigned mode) {
+    scout_saver = (uint8_t)mode;
+    scout_alert_save("saver", scout_saver);
+    scout_active_at = esp_timer_get_time();
+    scout.dirty = true;
+}
+static void scout_screen_step(int64_t now) {
+    static bool dim;
+    if (scout_dark) { dim = false; return; }
+    /* Live video, the bench and a calibration are watched without touching anything. */
+    if ((scout.page == SCOUT_SCAN_PAGE && scout.video_live) || scout.page == SCOUT_BENCH || scout.page == SCOUT_SIGNAL_CAL)
+        scout_active_at = now;
+    const unsigned level = saver_screen(scout_saver, now - scout_active_at);
+    if (level == SCREEN_OFF) { scout_set_dark(true); scout_auto_dark = true; return; }
+    if ((level == SCREEN_DIM) != dim) { dim = !dim; cyd_backlight_dim(dim); }
 }
 
 /* The main button, the same on every board: BOOT on touch boards, the added Alert button on any. */
@@ -275,6 +304,7 @@ static void scout_main_button(bool down, int64_t now) {
     static gesture_t gesture;
     const unsigned action = gesture_step(&gesture, down, now);
     if (!action) return;
+    scout_active_at = now;
     scout_haptic();
     if (action == GESTURE_PRESS) scout_set_dark(!scout_dark);
     else if (action == GESTURE_DOUBLE) scout_toggle_mute(now);
@@ -282,6 +312,7 @@ static void scout_main_button(bool down, int64_t now) {
 }
 /* Navigation buttons: with the screen off a press only wakes it. Call with each press. */
 static bool scout_wake(void) {
+    scout_active_at = esp_timer_get_time();
     if (!scout_dark) return false;
     scout_set_dark(false);
     return true;
@@ -291,8 +322,8 @@ static bool scout_wake(void) {
 
 /* Every touch passes through here. A tap reaches the page on release, at the spot it landed, so a
  * slap (palm or finger held 1.5 s anywhere) can mute / unmute without pressing what is under it.
- * Screen off: touches are ignored (pocket), except that while an alert is live (or for 30 s after)
- * a touch wakes the screen. A waking or slapping touch is swallowed until released. */
+ * Screen off: touches are ignored (pocket), except that while an alert is live (or for 30 s after),
+ * or when the battery saver turned it off, a touch wakes the screen. A waking or slapping touch is swallowed until released. */
 #define SCOUT_SWIPE_PX 50   /* a touch that moved this far is a swipe, not a tap */
 #define SCOUT_SLAP_STILL_PX 30   /* a slap is a hold that stays put */
 static bool scout_touch_gate(bool down, int *x, int *y) {
@@ -302,7 +333,7 @@ static bool scout_touch_gate(bool down, int *x, int *y) {
     const int64_t now = esp_timer_get_time();
     if (tap) { tap = false; return false; }   /* the tap's one-step press ends: the page sees a release */
     if (scout_dark) {
-        if (down && !pressed && scout_alert_live_at && now - scout_alert_live_at < SCOUT_WAKE_WINDOW_US) {
+        if (down && !pressed && (scout_auto_dark || (scout_alert_live_at && now - scout_alert_live_at < SCOUT_WAKE_WINDOW_US))) {
             scout_set_dark(false);
             swallow = true;
         }
@@ -314,6 +345,7 @@ static bool scout_touch_gate(bool down, int *x, int *y) {
         if (now < scout_touch_quiet_until) swallow = true;   /* lift-off bounce right after a page change */
     }
     if (down) {
+        scout_active_at = now;
         last_x = *x;
         last_y = *y;
         const int far = abs(last_x - tap_x) > abs(last_y - tap_y) ? abs(last_x - tap_x) : abs(last_y - tap_y);
@@ -425,7 +457,8 @@ static void scout_alert_voice(int64_t now) {
         scout_said[k].key = key;
         scout_said[k].level = said_level;
         scout_said[k].spoken = now;
-        if (scout_vibe != SCOUT_VIBE_OFF) {   /* more and longer pulses the closer it is; not muted */
+        scout_active_at = now;
+        if (scout_vibe != SCOUT_VIBE_OFF && !scout_muted) {   /* more and longer pulses the closer it is */
             static const uint8_t pulses[] = {0, 1, 1, 2, 3};
             cyd_vibrate(pulses[said_level], said_level >= SCOUT_LEVEL_IMMINENT ? 350 : 220);
         }
@@ -496,6 +529,7 @@ static void scout_alerts_step(int64_t now) {
     if (scout.page != SCOUT_BENCH) scout_alert_voice(now);
     scout_alert_flash(now);
     scout_battery_warn(now);
+    scout_screen_step(now);
 }
 
 /* ------------------------------------------------------ settings page */
@@ -601,7 +635,7 @@ static void scout_draw_alerts(void) {
 static void scout_set_indicator(bool sound, bool value) {
     scout_alert_save(sound ? "sound" : "led", value);
     if (sound) scout_sound_on = value; else scout_led_on = value;
-    cyd_indicator_enable(scout_led_on, scout_sound_on && !scout_muted);
+    scout_apply_mute();
 }
 
 static void scout_alerts_input(int x, int y) {
@@ -648,7 +682,7 @@ static void scout_alerts_input(int x, int y) {
     case SCOUT_ALERT_VIBE:
         scout_vibe = (uint8_t)((scout_vibe + 1) % 3);
         scout_alert_save("vibe", scout_vibe);
-        cyd_vibrate_geiger(scout_vibe == SCOUT_VIBE_GEIGER);
+        scout_apply_mute();
         break;
     case SCOUT_ALERT_VIBE_LEVEL:
         scout_vibe_level = (uint8_t)((scout_vibe_level + 1) % 3);
@@ -712,7 +746,7 @@ static int scout_row_hit(int x, int y, unsigned count) {
 
 /* Display rows; the list depends on the board (SD wallpapers, touch calibration). */
 enum { SCOUT_DISP_ORIENTATION, SCOUT_DISP_FLIP, SCOUT_DISP_WALLPAPER, SCOUT_DISP_NEXT_IMAGE, SCOUT_DISP_OPACITY,
-       SCOUT_DISP_START, SCOUT_DISP_TOUCH_CAL, SCOUT_DISP_BATTERY, SCOUT_DISP_CLOCK, SCOUT_DISP_ROWS };
+       SCOUT_DISP_START, SCOUT_DISP_TOUCH_CAL, SCOUT_DISP_SAVER, SCOUT_DISP_BATTERY, SCOUT_DISP_CLOCK, SCOUT_DISP_ROWS };
 static unsigned scout_display_rows(uint8_t rows[SCOUT_DISP_ROWS]) {
     unsigned n = 0;
     rows[n++] = SCOUT_DISP_ORIENTATION;
@@ -722,6 +756,7 @@ static unsigned scout_display_rows(uint8_t rows[SCOUT_DISP_ROWS]) {
     if (cyd_frame_ready()) rows[n++] = SCOUT_DISP_OPACITY;
     rows[n++] = SCOUT_DISP_START;
     if (CONFIG_CYD_C5_TOUCH && !CYD_TOUCH_I2C) rows[n++] = SCOUT_DISP_TOUCH_CAL;
+    rows[n++] = SCOUT_DISP_SAVER;
     if (scout_battery_present) rows[n++] = SCOUT_DISP_BATTERY;
     rows[n++] = SCOUT_DISP_CLOCK;
     return n;
@@ -784,7 +819,7 @@ static void scout_draw_settings_page(void) {
     if (scout.page == SCOUT_BATTERY) { scout_draw_battery(); return; }
     if (scout.page == SCOUT_CLOCK) { scout_draw_clock(); return; }
     if (scout.page == SCOUT_DISPLAY) {
-        static const char *const modes[] = {"Main", "All", "Off"};
+        static const char *const modes[] = {"Main", "All", "Off"}, *const savers[] = {"Off", "Screen", "Max"};
         char opacity[8];
         snprintf(opacity, sizeof(opacity), "%u%%", scout_opacity_percent[scout_opacity]);
         uint8_t ids[SCOUT_DISP_ROWS];
@@ -799,6 +834,7 @@ static void scout_draw_settings_page(void) {
             case SCOUT_DISP_OPACITY: rows[i] = (scout_row_t){"Button opacity", opacity, true}; break;
             case SCOUT_DISP_START: rows[i] = (scout_row_t){"Start page", scout_start_pages[scout.start_page].label, true}; break;
             case SCOUT_DISP_TOUCH_CAL: rows[i] = (scout_row_t){"Calibrate touch", NULL, false}; break;
+            case SCOUT_DISP_SAVER: rows[i] = (scout_row_t){"Battery saver", savers[scout_saver], scout_saver != 0}; break;
             case SCOUT_DISP_BATTERY: rows[i] = (scout_row_t){"Battery", NULL, false}; break;
             case SCOUT_DISP_CLOCK: rows[i] = (scout_row_t){"Clock", NULL, false}; break;
             }
@@ -877,6 +913,7 @@ static void scout_settings_input(int x, int y) {
         case SCOUT_DISP_OPACITY: scout_cycle_opacity(); break;
         case SCOUT_DISP_START: scout_navigation_action(SCOUT_NAV_START_PAGE); break;
         case SCOUT_DISP_TOUCH_CAL: scout_navigation_action(SCOUT_NAV_CALIBRATE); break;
+        case SCOUT_DISP_SAVER: scout_set_saver((scout_saver + 1u) % SAVER_COUNT); break;
         case SCOUT_DISP_BATTERY: scout_open_page(SCOUT_BATTERY); break;
         case SCOUT_DISP_CLOCK: scout_open_page(SCOUT_CLOCK); break;
         }

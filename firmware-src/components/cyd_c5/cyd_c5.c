@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "driver/gpio.h"
+#include "driver/ledc.h"
 #include "driver/spi_master.h"
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
@@ -30,7 +31,7 @@ static uint16_t *band_buf;
 static uint16_t *frame_buf;
 static bool frame_open;
 static bool bus_up;
-static bool bl_on;
+static bool bl_on, bl_dim;
 static bool display_landscape, display_flipped;
 
 typedef struct { int16_t a0, a1, b0, b1; uint8_t swap, valid; } cyd_cal_t;
@@ -179,6 +180,19 @@ static void ctl_pins(void) {
     gpio_set_direction(CYD_PIN_BL, GPIO_MODE_OUTPUT);
 }
 
+/* Full brightness is a plain high level; only the dimmed light uses PWM (same clock setup as the motor). */
+static void bl_apply(void) {
+    if (bl_on && bl_dim) {
+        const ledc_timer_config_t timer = {.speed_mode = LEDC_LOW_SPEED_MODE, .duty_resolution = LEDC_TIMER_10_BIT,
+            .timer_num = LEDC_TIMER_2, .freq_hz = 20000, .clk_cfg = LEDC_AUTO_CLK};
+        const ledc_channel_config_t channel = {.gpio_num = CYD_PIN_BL, .speed_mode = LEDC_LOW_SPEED_MODE,
+            .channel = LEDC_CHANNEL_2, .timer_sel = LEDC_TIMER_2, .duty = 154};   /* 15 % */
+        if (ledc_timer_config(&timer) == ESP_OK && ledc_channel_config(&channel) == ESP_OK) return;
+    }
+    gpio_set_direction(CYD_PIN_BL, GPIO_MODE_OUTPUT);   /* also unroutes the PWM signal */
+    gpio_set_level(CYD_PIN_BL, bl_on);
+}
+
 void cyd_reclaim_pins(void) {
     if (bus_up) {
         spi_bus_remove_device(lcd_dev);
@@ -189,7 +203,7 @@ void cyd_reclaim_pins(void) {
     ctl_pins();
     /* An output pad without input enable always reads 0: restore the
      * remembered state, never gpio_get_level (that switched the light off). */
-    gpio_set_level(CYD_PIN_BL, bl_on);
+    bl_apply();
     bus_open();
 }
 
@@ -486,7 +500,8 @@ int cyd_text(int x, int y, const char *s, uint16_t fg, uint16_t bg, int scale) {
     return x;
 }
 
-void cyd_backlight(bool on) { bl_on = on; gpio_set_level(CYD_PIN_BL, on ? 1 : 0); }
+void cyd_backlight(bool on) { bl_on = on; bl_dim = false; bl_apply(); }
+void cyd_backlight_dim(bool dim) { bl_dim = dim; bl_apply(); }
 
 void cyd_display_sleep(bool sleep) {
     asleep = sleep;
