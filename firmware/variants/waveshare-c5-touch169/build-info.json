@@ -1,10 +1,10 @@
 {
   "board": "waveshare-c5-touch169",
-  "sourceRef": "133296299be3df68cf01cadc9e77ee67853edb63",
+  "sourceRef": "b83dbe087944db5c07bf48d0ba36863da444e9d7",
   "idfVersion": "v6.0.2",
-  "version": "1.25.0",
+  "version": "1.26.0",
   "sdkconfigSha256": "5418a65d54a9eff628c1bffaaa515b989157ec9d6baee7dcfedbe440f385e43e",
-  "baseline": "Battery saver and muted vibration (docs/releases/v1.25.0.md); custom wallpaper embedding excluded.",
-  "validation": "Stable personal-build line, user-reported; exact hardware verification is separate.",
-  "embeddedPersonalWallpaper": false
+  "embeddedPersonalWallpaper": false,
+  "baseline": "Enhanced Remote ID, fleet and quick wins; docs/releases/v1.26.0.md",
+  "validation": "CI host tests and firmware build passed; exact hardware validation pending."
 }
