@@ -666,11 +666,62 @@ static void scout_alert_voice(int64_t now) {
 }
 
 /* ------------------------------------------------------- edge flash */
+typedef struct {
+    uint32_t source;
+    int64_t at;
+    int32_t level;
+    int8_t trend;
+} scout_flash_sample_t;
+static SCOUT_ALERT_RAM scout_flash_sample_t scout_flash_samples[3];
+
+static void scout_flash_sample(unsigned slot, uint32_t source, int64_t at, int32_t centidb) {
+    scout_flash_sample_t *sample = &scout_flash_samples[slot];
+    if (!at || !source) { sample->at = 0; sample->trend = 0; return; }
+    if (sample->source == source && sample->at == at) return;
+    const int32_t delta = centidb - sample->level;
+    const bool comparable = sample->source == source && sample->at && at > sample->at && at - sample->at <= 20000000;
+    *sample = (scout_flash_sample_t){source,at,centidb,comparable ? (delta >= 300) - (delta <= -300) : 0};
+}
+
+static void scout_flash_samples_update(int64_t now) {
+    const int32_t analog = scout.page == SCOUT_SCAN_PAGE && scout.scan.mode == FPV_LOCK ? scout_rssi(now) : INT32_MIN;
+    scout_flash_sample(0,analog == INT32_MIN ? 0 : scout_current_channel().mhz,scout.spectrum_updated,
+                       analog == INT32_MIN ? 0 : analog);
+    const scout_rf_hit_t digital = scout.page == SCOUT_SCAN_PAGE ? scout.digital.shown : scout.all.digital.shown;
+    if (!scout.spectrum_step && (scout.page == SCOUT_SCAN_PAGE || SCOUT_BACKGROUND_PAGE(scout.page)))
+        scout_flash_sample(1,digital.kind ? ((uint32_t)digital.kind << 16) | digital.mhz : 0,
+                           scout.spectrum_updated,digital.contrast);
+    const scout_control_t *control = &scout.control;
+    const bool elrs = control->elrs_hops >= 2 && now-control->elrs_at < 8000000;
+    const bool dji = control->dji_matches >= 2 && now-control->dji_at < 8000000;
+    scout_flash_sample(2,elrs == dji ? 0 : elrs ? 1 : 2,elrs ? control->elrs_at : control->dji_at,
+                       100 * (elrs ? control->elrs.dbfs : control->dji.dbfs));
+}
+
+static int scout_flash_direction(cyd_signal_t kind, int64_t now) {
+    if (kind >= CYD_SIGNAL_ANALOG && kind <= CYD_SIGNAL_CONTROL) {
+        const scout_flash_sample_t *sample = &scout_flash_samples[kind-CYD_SIGNAL_ANALOG];
+        return sample->at && now-sample->at < 10000000 ? sample->trend : 0;
+    }
+    if (kind == CYD_SIGNAL_REMOTE_ID) {
+        const scout_rid_entry_t *only = NULL;
+        for (unsigned i = 0; scout_rid && i < SCOUT_RID_CAPACITY; i++) {
+            const scout_rid_entry_t *entry = &scout_rid->aircraft[i];
+            if (!scout_rid_wanted(entry,now)) continue;
+            if (only) return 0;  /* the flash identifies a signal type, not one of several contacts */
+            only = entry;
+        }
+        if (only) return scout_rid_trend(only,now);
+    }
+    return 0;
+}
+
 /* Each Geiger flash lights the screen edges in its signal colour and fades over ~0.3 s
  * (in steps, to keep display traffic low). */
 static void scout_alert_flash(int64_t now) {
-    unsigned strength = 0;
+    unsigned strength = 0, step = 0;
     cyd_signal_t kind = CYD_SIGNAL_NONE;
+    if (SCOUT_TOUCH) scout_flash_samples_update(now);
     /* Not over video that reaches the screen edges (full screen, landscape preview): every video row
      * would cover the flash and send it again, which flickers. */
     const bool edge_video = scout.page == SCOUT_SCAN_PAGE &&
@@ -680,9 +731,11 @@ static void scout_alert_flash(int64_t now) {
         kind = cyd_indicator_last_flash(&at);
         const int64_t age = now - at;
         strength = !at || !kind ? 0 : age < 90000 ? 220 : age < 180000 ? 140 : age < 300000 ? 70 : 0;
+        if (strength && age >= 0) step = (unsigned)(age / 60000) * 3;
     }
     static const uint16_t colours[] = {0, CYD_RGB(255,210,0), CYD_RGB(255,120,0), CYD_RGB(0,230,90), CYD_RGB(40,110,255)};
-    cyd_border(colours[kind <= CYD_SIGNAL_REMOTE_ID ? kind : 0], strength);
+    const int trend = SCOUT_TOUCH && strength ? scout_flash_direction(kind,now) : 0;
+    cyd_border_trend(colours[kind <= CYD_SIGNAL_REMOTE_ID ? kind : 0], strength, trend, step);
 }
 
 /* Battery warnings (the watch's): "Battery low" at 15 % and below, every 5 minutes; "Battery critical"

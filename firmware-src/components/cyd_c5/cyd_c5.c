@@ -309,6 +309,8 @@ static void frame_flush(int from, int to) {
 static uint16_t border_colour;
 static unsigned border_strength;
 static bool border_dirty;
+static int border_trend;
+static unsigned border_step;
 
 static bool border_hits(int x, int y, int w, int h);
 static void border_touch(int x, int y, int w, int h) {
@@ -332,7 +334,18 @@ static uint16_t border_px(uint16_t px, int x, int y) {
     if (height - 1 - y < d) d = height - 1 - y;
     if (!border_strength || d >= BORDER_W) return px;
     const unsigned depth = (unsigned)(BORDER_W - d);
-    return blend(px, border_colour, border_strength * depth * depth / (BORDER_W * BORDER_W));
+    px = blend(px, border_colour, border_strength * depth * depth / (BORDER_W * BORDER_W));
+    const int side = x < width / 2 ? x : width - 1 - x;
+    if (border_trend && side >= 5 && side <= 13 && y >= BORDER_W && y < height - BORDER_W) {
+        /* Keep the marks inside the existing side strips so restoration is unchanged. */
+        const int column = side - 9;
+        const int arm = column < 0 ? -column : column;
+        const int phase = (y + 28 + border_trend * (int)border_step) % 28;
+        const int target = border_trend > 0 ? 6 + arm : 10 - arm;
+        if (phase == target || phase == target + 1)
+            px = blend(px, (uint16_t)0xffff, border_strength / 3);
+    }
+    return px;
 }
 /* Does a draw of this rectangle reach the flash? */
 static bool border_hits(int x, int y, int w, int h) {
@@ -355,11 +368,19 @@ static void border_strip(int x0, int y0, int sw, int sh) {
 }
 
 bool cyd_border(uint16_t colour, unsigned strength) {
+    return cyd_border_trend(colour, strength, 0, 0);
+}
+bool cyd_border_trend(uint16_t colour, unsigned strength, int trend, unsigned step) {
     if (!frame_buf || frame_open) return false;
     if (strength > 255) strength = 255;
-    if (strength == border_strength && (!strength || colour == border_colour) && !border_dirty) return true;
+    trend = !strength ? 0 : (trend > 0) - (trend < 0);
+    step = trend ? step % 28 : 0;
+    if (strength == border_strength && (!strength || colour == border_colour) &&
+        trend == border_trend && step == border_step && !border_dirty) return true;
     border_colour = colour;
     border_strength = strength;
+    border_trend = trend;
+    border_step = step;
     border_dirty = false;
     const int width = cyd_width(), height = cyd_height();
     border_strip(0, 0, width, BORDER_W);

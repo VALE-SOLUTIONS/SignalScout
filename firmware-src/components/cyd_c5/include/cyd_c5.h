@@ -158,6 +158,7 @@ void cyd_translucent(uint16_t colour_a, uint16_t colour_b, unsigned alpha);
 /* Screen-edge flash: a gradient from each edge inward, blended over what is on screen.
  * strength 0..255 (0 restores the edges). Needs the PSRAM frame buffer: false without one. */
 bool cyd_border(uint16_t colour, unsigned strength);
+bool cyd_border_trend(uint16_t colour, unsigned strength, int trend, unsigned step);
 
 /* Onboard RGB indicator, Geiger style: short flashes at random intervals averaging
  * rate_hz (0 = off, up to 30), coloured by signal kind, with a click on

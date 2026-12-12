@@ -2338,7 +2338,7 @@ static void scout_draw_rid_detail(int64_t now) {
         cyd_label(16,91+(int)row*16,lines[i],white,bg,CYD_FONT_SMALL);
     }
     const char *const actions[] = {scout_rid_tracking ? "Stop RSSI" : "RSSI hunt",
-                                   scout_fleet_friend(p) ? "Unfriend" : "Add fleet", "Ignore 10m", "More"};
+                                   scout_fleet_friend(p) ? "Unfriend" : "Add fleet", "Ignore", "More"};
     for (unsigned i = 0; i < 4; i++) {
         const int x = 12+(int)i*(width-24)/4, end = 12+(int)(i+1)*(width-24)/4;
         scout_round(x,height-34,end-x-3,29,6,button);
