@@ -659,9 +659,11 @@ static void scout_alert_voice(int64_t now) {
 static void scout_alert_flash(int64_t now) {
     unsigned strength = 0;
     cyd_signal_t kind = CYD_SIGNAL_NONE;
-    /* Also over video that reaches the screen edges (full screen, landscape preview): cyd_blit blends
-     * the flash into each video row it sends, so it neither flickers nor stops. */
-    if (scout_out().flash && !scout_dark) {
+    /* Not over video that reaches the screen edges (full screen, landscape preview): every video row
+     * would cover the flash and send it again, which flickers. */
+    const bool edge_video = scout.page == SCOUT_SCAN_PAGE &&
+                            (scout_full_view || (scout.video_live && SCOUT_VIDEO_X < 18));
+    if (scout_out().flash && !scout_dark && !edge_video) {
         int64_t at;
         kind = cyd_indicator_last_flash(&at);
         const int64_t age = now - at;
@@ -715,7 +717,7 @@ static void scout_threat_draw(void) {
     scout_pill(x, 6, w, 28, jam ? CYD_RGB(255,96,96) : colours[scout_threat.kind <= CYD_SIGNAL_REMOTE_ID ? scout_threat.kind : 0], label, 1);
 }
 
-/* A18: while tracking, a click that comes faster the stronger the tracked signal is. Mute and Stealth apply. */
+/* A18 Track: while tracking, a click that comes faster the stronger the tracked signal is. Mute and Stealth apply. */
 static void scout_hunt_click(int64_t now) {
     static int64_t next_at;
     if (!scout_hunt_active() || scout.page != SCOUT_SPECTRUM || !scout_out().clicks) { next_at = 0; return; }

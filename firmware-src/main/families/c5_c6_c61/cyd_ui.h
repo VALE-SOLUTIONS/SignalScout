@@ -1120,7 +1120,7 @@ static void scout_input(void) {
         scout.dirty = true;
     } else if (down && !scout.touching && scout.page == SCOUT_SPECTRUM && scout.spectrum_valid &&
                y >= SCOUT_SPEC_Y + (cyd_landscape() ? 42 : 60) + 16 && y < SCOUT_SPEC_Y + (cyd_landscape() ? 42 : 60) + 35) {
-        /* A18: a tap on the Peak readout row tracks that peak (the picked one, else the strongest); again stops. */
+        /* A18 Track: a tap on the Peak readout row tracks that peak (the picked one, else the strongest); again stops. */
         if (scout_hunt_active()) scout_hunt_stop();
         else {
             int bin = scout.spectrum_pick;
@@ -1146,7 +1146,7 @@ static void scout_input(void) {
             /* Past the top: the lowest peak, unless that is the strongest, which is where Next started. */
             const int wrap = next >= 0 ? next : scout_peak_next(scout.spectrum_plot, SCOUT_SPEC_W, -1, 1);
             scout.spectrum_pick = (int16_t)(scout.spectrum_pick >= 0 && next < 0 ? -1 : wrap);
-            if (scout_hunt_active()) {   /* tracking: Next moves the track; back at "strongest" it stops */
+            if (scout_hunt_active()) {   /* tracking: Next moves it; back at "strongest" it stops */
                 if (scout.spectrum_pick < 0) scout_hunt_stop();
                 else { scout_hunt_start(0, scout.spectrum_plot[scout.spectrum_pick], esp_timer_get_time()); scout_hunt.bin = (uint16_t)scout.spectrum_pick; }
             }

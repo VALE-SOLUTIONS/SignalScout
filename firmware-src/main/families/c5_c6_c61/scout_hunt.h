@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * Track mode (code names keep "hunt": scout_track.h is the home/geofence plot): lock on one signal, show its level, hold the peak,
+ * Track mode (shown as "Track"; named hunt in code because scout_track.h is the A22 track plot):
+ * lock on one signal, show its level, hold the peak,
  * and let the click rate follow level so the body can be used as a shield.
  */
 #pragma once
@@ -7,9 +8,9 @@
 #include <stdint.h>
 
 typedef struct {
-    uint16_t mhz, bin;     /* bin: the spectrum column being tracked */
+    uint16_t mhz, bin;     /* bin: the spectrum column being hunted */
     int16_t rssi;          /* current, 0.01 dB or dBFS */
-    int16_t peak;          /* strongest seen this track */
+    int16_t peak;          /* strongest seen this hunt */
     int64_t locked_at;
     bool active;
 } scout_hunt_t;

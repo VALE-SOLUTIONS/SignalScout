@@ -1,10 +1,10 @@
 {
   "board": "nm-cyd-c5",
-  "sourceRef": "b83dbe087944db5c07bf48d0ba36863da444e9d7",
+  "sourceRef": "153f1f0c4611cfcdc95e2dac67bae50be4137779",
   "idfVersion": "v6.0.2",
-  "version": "1.26.0",
+  "version": "1.27.0",
   "sdkconfigSha256": "3715e5cc553f21f55033b7a9e75617c8d0ee6cf981d4a3325f5ccf8c29f560f1",
   "embeddedPersonalWallpaper": false,
-  "baseline": "Enhanced Remote ID, fleet and quick wins; docs/releases/v1.26.0.md",
+  "baseline": "Jamming, hunt mode, repeat sightings, LTE 46 mute and INV fix; docs/releases/v1.27.0.md",
   "validation": "CI host tests and firmware build passed; exact hardware validation pending."
 }
