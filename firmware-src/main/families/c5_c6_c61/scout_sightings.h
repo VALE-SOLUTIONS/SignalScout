@@ -1,52 +1,75 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * Repeat sightings: count how often a stable ID has been seen.
- * Bounded table; oldest drops when full. Retention limit is the caller's job.
+ * Repeat sightings: "this serial was seen N times".
+ * Bounded list, NVS-backed, retention limit on the SD history is enforced
+ * by the caller (scout_log_storage).
  */
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 
-#define SCOUT_SIGHTING_CAPACITY 32
+#define SCOUT_SIGHTING_CAPACITY 24
+#define SCOUT_SIGHTING_ID_LEN 21
 
 typedef struct {
-    uint32_t key;          /* hash of serial or radio */
+    char id[SCOUT_SIGHTING_ID_LEN];
     uint16_t count;
-    int64_t last;
+    uint32_t last_seen_s;
 } scout_sighting_t;
 
 typedef struct {
+    uint8_t version, count;
     scout_sighting_t entry[SCOUT_SIGHTING_CAPACITY];
-    unsigned count;
 } scout_sightings_t;
 
 static scout_sightings_t scout_sightings;
+static bool scout_sightings_dirty;
 
-static inline uint16_t scout_sighting_note(uint32_t key, int64_t now) {
-    if (!key) return 0;
-    for (unsigned i = 0; i < scout_sightings.count; i++) {
-        if (scout_sightings.entry[i].key == key) {
-            scout_sightings.entry[i].count++;
-            scout_sightings.entry[i].last = now;
-            return scout_sightings.entry[i].count;
-        }
-    }
-    if (scout_sightings.count >= SCOUT_SIGHTING_CAPACITY) {
-        /* drop oldest */
-        unsigned oldest = 0;
-        for (unsigned i = 1; i < scout_sightings.count; i++)
-            if (scout_sightings.entry[i].last < scout_sightings.entry[oldest].last) oldest = i;
-        scout_sightings.entry[oldest] = (scout_sighting_t){0};
-        /* compact later; for now overwrite */
-        scout_sightings.entry[oldest] = (scout_sighting_t){.key = key, .count = 1, .last = now};
-        return 1;
-    }
-    scout_sightings.entry[scout_sightings.count++] = (scout_sighting_t){.key = key, .count = 1, .last = now};
-    return 1;
-}
-
-static inline uint16_t scout_sighting_count(uint32_t key) {
+static inline int scout_sighting_find(const char *id) {
+    if (!id || !id[0]) return -1;
     for (unsigned i = 0; i < scout_sightings.count; i++)
-        if (scout_sightings.entry[i].key == key) return scout_sightings.entry[i].count;
-    return 0;
+        if (!strcmp(scout_sightings.entry[i].id, id)) return (int)i;
+    return -1;
 }
+
+/* Returns the new count, or 0 if ignored. */
+static inline uint16_t scout_sighting_observe(const char *id, uint32_t now_s) {
+    if (!id || !id[0]) return 0;
+    int slot = scout_sighting_find(id);
+    if (slot < 0) {
+        if (scout_sightings.count >= SCOUT_SIGHTING_CAPACITY) return 0;
+        slot = (int)scout_sightings.count++;
+        memset(&scout_sightings.entry[slot], 0, sizeof(scout_sighting_t));
+        strncpy(scout_sightings.entry[slot].id, id, SCOUT_SIGHTING_ID_LEN - 1);
+    }
+    scout_sightings.entry[slot].count++;
+    scout_sightings.entry[slot].last_seen_s = now_s;
+    scout_sightings.version = 1;
+    scout_sightings_dirty = true;
+    return scout_sightings.entry[slot].count;
+}
+
+#ifdef ESP_PLATFORM
+#include "nvs.h"
+static bool scout_sightings_save(void) {
+    nvs_handle_t nvs;
+    if (nvs_open("cyd", NVS_READWRITE, &nvs) != ESP_OK) return false;
+    scout_sightings.version = 1;
+    esp_err_t err = nvs_set_blob(nvs, "sight_v1", &scout_sightings, sizeof(scout_sightings));
+    if (err == ESP_OK) err = nvs_commit(nvs);
+    nvs_close(nvs);
+    if (err == ESP_OK) scout_sightings_dirty = false;
+    return err == ESP_OK;
+}
+static void scout_sightings_load(void) {
+    nvs_handle_t nvs;
+    size_t size = sizeof(scout_sightings);
+    if (nvs_open("cyd", NVS_READONLY, &nvs) != ESP_OK) return;
+    esp_err_t err = nvs_get_blob(nvs, "sight_v1", &scout_sightings, &size);
+    nvs_close(nvs);
+    bool valid = err == ESP_OK && size == sizeof(scout_sightings) &&
+                 scout_sightings.version == 1 &&
+                 scout_sightings.count <= SCOUT_SIGHTING_CAPACITY;
+    if (!valid) scout_sightings = (scout_sightings_t){0};
+}
+#endif
