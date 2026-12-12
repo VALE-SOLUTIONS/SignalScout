@@ -159,10 +159,81 @@ fn beacon(mut elements: &[u8], out: &mut Report) -> bool {
             if let [0xfa, 0x0b, 0xbc, 0x0d, _counter, bytes @ ..] = value {
                 return pack(bytes, out);
             }
+            if let [0x6a, 0x5c, 0x35, 0x01, tlvs @ ..] = value {
+                return french(tlvs, out);
+            }
         }
         elements = rest;
     }
     false
+}
+
+/// Big-endian two's complement, 1 to 4 bytes.
+fn signed(bytes: &[u8]) -> i32 {
+    let raw = bytes.iter().fold(0u32, |acc, &b| acc << 8 | u32::from(b));
+    let shift = 32 - 8 * bytes.len() as u32;
+    ((raw << shift) as i32) >> shift
+}
+
+/// Degrees times 10^5 to times 10^7; 0, 0 is "no fix".
+fn french_point(lat: Option<i32>, lon: Option<i32>) -> Option<(i32, i32)> {
+    let (lat, lon) = (lat?, lon?);
+    ((lat, lon) != (0, 0) && (-9_000_000..=9_000_000).contains(&lat) &&
+        (-18_000_000..=18_000_000).contains(&lon)).then(|| (lat * 100, lon * 100))
+}
+
+/// The French "signalement électronique" beacon (arrêté of 27 December 2019, drones of 800 g and up):
+/// vendor IE 6A:5C:35 type 1, then type-length-value fields. Layout from github.com/khancyr/droneID_FR
+/// (GPL-3.0), cross-checked against RFSentinel's decoder (GPL-3.0, github.com/CIS-C0/RFSentinel).
+fn french(mut tlvs: &[u8], out: &mut Report) -> bool {
+    let (mut fr_id, mut serial): (&[u8], &[u8]) = (&[], &[]);
+    let (mut lat, mut lon, mut home_lat, mut home_lon) = (None, None, None, None);
+    while let [kind, len, tail @ ..] = tlvs {
+        let Some((v, rest)) = tail.split_at_checked(usize::from(*len)) else { return false };
+        match (*kind, v.len()) {
+            (2, _) => fr_id = v,
+            (3, _) => serial = v,
+            (4, 4) => lat = Some(signed(v)),
+            (5, 4) => lon = Some(signed(v)),
+            (6, 2) => { out.altitude_m = signed(v) as i16; out.fields |= ALTITUDE; }
+            (7, 2) => { out.height_m = signed(v) as i16; out.fields |= HEIGHT; }
+            (8, 4) => home_lat = Some(signed(v)),
+            (9, 4) => home_lon = Some(signed(v)),
+            (10, 1) => { out.speed_cms = u16::from(v[0]) * 100; out.fields |= SPEED; }
+            (11, 2) if (0..360).contains(&signed(v)) => { out.heading = signed(v) as u16; out.fields |= HEADING; }
+            _ => {}
+        }
+        tlvs = rest;
+    }
+    if let Some((a, b)) = french_point(lat, lon) {
+        (out.lat, out.lon) = (a, b);
+        out.fields |= POSITION;
+    }
+    if let Some((a, b)) = french_point(home_lat, home_lon) {
+        (out.pilot_lat, out.pilot_lon, out.takeoff) = (a, b, true);
+        out.fields |= PILOT | SYSTEM_MSG;
+    }
+    out.fields |= LOCATION_MSG;
+    let trim = |t: &[u8]| -> usize { t.iter().position(|&c| c == 0).unwrap_or(t.len()) };
+    let printable = |t: &[u8]| !t.is_empty() && t.iter().all(|c| (b' '..=b'~').contains(c));
+    let serial = &serial[..trim(serial)];
+    let fr_id = &fr_id[..trim(fr_id)];
+    if printable(serial) && serial.len() <= ID_SIZE {
+        // A CTA-2063 serial fits and names the maker.
+        out.id[..serial.len()].copy_from_slice(serial);
+        out.serial = true;
+    } else if printable(fr_id) {
+        // 30 characters: maker (3), model (3), serial padded with leading zeros (24). Drop the padding,
+        // and keep the tail of a serial that still does not fit, since the tail is what differs.
+        let (head, number) = fr_id.split_at(fr_id.len().min(6));
+        let number = &number[number.iter().position(|&c| c != b'0').unwrap_or(number.len())..];
+        let number = &number[number.len().saturating_sub(ID_SIZE - head.len())..];
+        out.id[..head.len()].copy_from_slice(head);
+        out.id[head.len()..head.len() + number.len()].copy_from_slice(number);
+    }
+    if out.id[0] != 0 { out.meta |= BASIC; }
+    out.meta |= DECODED;
+    out.id[0] != 0 || out.fields & POSITION != 0
 }
 
 fn nan(mut attributes: &[u8], out: &mut Report) -> bool {
@@ -190,7 +261,7 @@ pub unsafe extern "C" fn rust_scout_rid_wifi_heard(frame: *const u8, len: usize)
         let mut elements = &f[36..];
         while let [tag, len, tail @ ..] = elements {
             let Some((value, rest)) = tail.split_at_checked(usize::from(*len)) else { return 0; };
-            if *tag == 221 && matches!(value, [0xfa,0x0b,0xbc,0x0d,_,_,..]) { return 1; }
+            if *tag == 221 && matches!(value, [0xfa,0x0b,0xbc,0x0d,_,_,..] | [0x6a,0x5c,0x35,0x01,_,_,..]) { return 1; }
             elements = rest;
         }
     } else if f[0] == 0xd0 && f[24..].starts_with(&[4,9,0x50,0x6f,0x9a,0x13]) {
@@ -287,6 +358,52 @@ const NAMES: [(&[u8], &[u8]); 25] = [
     (b"ExpressLRS", b"ExpressLRS setup\0"), (b"TBS_XF_AP_", b"TBS Crossfire\0"),
 ];
 
+/// IEEE address blocks registered to drone and drone-electronics makers, as hex digits: 6 for a
+/// large block, 7 or 9 for the medium and small ones. List from RFSentinel (GPL-3.0) plus DJI Baiwang
+/// C8A162, Zero Zero (HOVERAir) and XAG; every
+/// registrant re-checked against the IEEE registry as Wireshark's manuf-data.c carries it (2026-12).
+/// DJI Osmo and DJI Ronin blocks are left out: those are handheld cameras and gimbals.
+const PREFIXES: [(&[u8], &[u8]); 42] = [
+    (b"60601F", b"Possible DJI MAC\0"), (b"34D262", b"Possible DJI MAC\0"),
+    (b"481CB9", b"Possible DJI MAC\0"), (b"E47A2C", b"Possible DJI MAC\0"),
+    (b"58B858", b"Possible DJI MAC\0"), (b"04A85A", b"Possible DJI MAC\0"),
+    (b"8C5823", b"Possible DJI MAC\0"), (b"0C9AE6", b"Possible DJI MAC\0"),
+    (b"882985", b"Possible DJI MAC\0"), (b"4C43F6", b"Possible DJI MAC\0"),
+    (b"9C5A8A", b"Possible DJI MAC\0"), (b"EC72F7", b"Possible DJI MAC\0"),
+    (b"3491F0", b"Possible DJI MAC\0"), (b"C8A162", b"Possible DJI MAC\0"),
+    (b"00121C", b"Possible Parrot MAC\0"), (b"00267E", b"Possible Parrot MAC\0"),
+    (b"9003B7", b"Possible Parrot MAC\0"), (b"903AE6", b"Possible Parrot MAC\0"),
+    (b"A0143D", b"Possible Parrot MAC\0"),
+    (b"381D14", b"Possible Skydio MAC\0"), (b"EC5BCDE", b"Possible Autel MAC\0"),
+    (b"E0B6F58", b"Possible Yuneec MAC\0"), (b"EC715E", b"Possible Freefly MAC\0"),
+    (b"B030C8", b"Possible Teal MAC\0"), (b"001AF9", b"Possible AeroVironment MAC\0"),
+    (b"8C1F64B07", b"Possible AeroVironment MAC\0"), (b"34B5F32", b"Possible Inspired Flight MAC\0"),
+    (b"AC86D17", b"Possible Quantum Sys MAC\0"), (b"8C1F640F1", b"Possible ideaForge MAC\0"),
+    (b"8C1F64A2D", b"Possible ACSL MAC\0"), (b"74B80F", b"Possible Zipline MAC\0"),
+    (b"24A10D7", b"Possible Cyon MAC\0"), (b"B44D43A", b"Possible UAV Navigation MAC\0"),
+    (b"14DD48", b"Possible Shield AI MAC\0"), (b"E8B470C", b"Possible Anduril MAC\0"),
+    (b"98AAFC7", b"Possible Hubsan MAC\0"), (b"6CDFFBE", b"Possible FIMI MAC\0"),
+    (b"848319", b"Possible HOVERAir MAC\0"), (b"C863144", b"Possible HOVERAir MAC\0"),
+    (b"A45129", b"Possible XAG MAC\0"),
+    // uAvionix builds add-on Remote ID and ADS-B modules.
+    (b"04714B1", b"Possible uAvionix module\0"), (b"546F71", b"Possible uAvionix module\0"),
+];
+
+fn prefix_title(mac: &[u8]) -> Option<&'static [u8]> {
+    // A locally administered (randomized) address says nothing about its maker.
+    if mac.len() < 5 || mac[0] & 2 != 0 { return None; }
+    let hex = |n: u8| b"0123456789ABCDEF"[usize::from(n & 15)];
+    let mut digits = [0u8; 9];
+    for (i, d) in digits.iter_mut().enumerate() { *d = hex(mac[i / 2] >> if i % 2 == 0 { 4 } else { 0 }); }
+    PREFIXES.iter().find(|(prefix, _)| digits.starts_with(prefix)).map(|(_, title)| *title)
+}
+
+/// DJI and other makers share blocks with handheld cameras, gimbals, microphones and power stations.
+fn not_aircraft(name: &[u8]) -> bool {
+    [b"osmo" as &[u8], b"mic", b"power", b"ronin", b"pocket"].iter()
+        .any(|word| name.windows(word.len()).any(|part| part.eq_ignore_ascii_case(word)))
+}
+
 fn starts(text: &[u8], prefix: &[u8]) -> bool {
     text.get(..prefix.len()).is_some_and(|head| head.eq_ignore_ascii_case(prefix))
 }
@@ -295,8 +412,7 @@ fn name_title(name: &[u8]) -> Option<&'static [u8]> {
     let (prefix, title) = NAMES.iter().find(|(prefix, _)| starts(name, prefix))?;
     if *prefix == b"DJI" {
         // DJI also makes microphones, cameras and power stations.
-        let other = |word: &[u8]| name.windows(word.len()).any(|part| part.eq_ignore_ascii_case(word));
-        if name.get(3).is_some_and(u8::is_ascii_alphabetic) || other(b"mic") || other(b"osmo") || other(b"power") {
+        if name.get(3).is_some_and(u8::is_ascii_alphabetic) || not_aircraft(name) {
             return None;
         }
     }
@@ -343,7 +459,9 @@ pub unsafe extern "C" fn rust_scout_name_wifi(frame: *const u8, len: usize, out:
         }
         elements = rest;
     }
-    let Some(title) = title else { return core::ptr::null() };
+    // Last resort: the transmitter's address block.
+    let Some(title) = title.or_else(|| if not_aircraft(name) { None } else { prefix_title(&frame[10..16]) })
+        else { return core::ptr::null() };
     keep_name(if name.is_empty() { b"Hidden network" } else { name }, &mut *out);
     title.as_ptr()
 }
