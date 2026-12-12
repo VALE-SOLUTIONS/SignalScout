@@ -1,10 +1,10 @@
 {
   "board": "waveshare-c5-touch169",
-  "sourceRef": "153f1f0c4611cfcdc95e2dac67bae50be4137779",
+  "sourceRef": "10384ac9fcb8d3d16fc3db026bc50c2c26cd69f6",
   "idfVersion": "v6.0.2",
   "version": "1.27.0",
   "sdkconfigSha256": "5418a65d54a9eff628c1bffaaa515b989157ec9d6baee7dcfedbe440f385e43e",
   "embeddedPersonalWallpaper": false,
-  "baseline": "Jamming, hunt mode, repeat sightings, LTE 46 mute and INV fix; docs/releases/v1.27.0.md",
+  "baseline": "Jamming, track mode, repeat sightings, LTE 46 mute and INV fix; docs/releases/v1.27.0.md",
   "validation": "CI host tests and firmware build passed; exact hardware validation pending."
 }
