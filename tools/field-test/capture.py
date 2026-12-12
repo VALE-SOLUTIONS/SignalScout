@@ -10,7 +10,11 @@ import sys, time
 
 def main(port, path):
     import serial  # imported here so metrics.py and the tests need nothing installed
-    with serial.Serial(port, 115200, timeout=1) as link, open(path, "a", encoding="utf-8") as out:
+    link = serial.Serial(timeout=1, baudrate=115200)
+    link.port = port
+    link.dtr = link.rts = False   # set before open: on the C5's USB-Serial/JTAG they hold the chip in download mode
+    link.open()
+    with link, open(path, "a", encoding="utf-8") as out:
         print(f"Saving {port} to {path}. Ctrl+C stops.")
         while True:
             line = link.readline().decode("utf-8", "replace").rstrip()

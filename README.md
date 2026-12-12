@@ -169,7 +169,16 @@ Each type also has its own tone (digital video plays a rising chime). **Test ale
 
 ### Alerts
 
-Open **Alerts** from the menu or **Settings → Alerts & Sound**. On small screens the list continues on a second page: tap **More**. Changing a setting never sets off an alert; use **Test alerts** to hear and see them.
+Open **Alerts** from the menu. Pick a preset with one tap:
+
+| Preset | What you get |
+|---|---|
+| Normal | Voice, Geiger clicks, screen flash, LED and vibration |
+| Quiet | Screen flash, LED and vibration; no voice or clicks |
+| Stealth | Vibration only (see Stealth below) |
+| Loud | Normal with the voice repeating, volume and sensitivity high |
+
+The preset in force is lit. **Advanced** opens every setting on its own row; change one there and no preset is lit (Advanced shows "custom"). On small screens the list continues on a second page: tap **More**. Changing a setting never sets off an alert; use **Test alerts** to hear and see them.
 
 | Option | Choices | Tip |
 |---|---|---|

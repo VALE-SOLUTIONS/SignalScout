@@ -156,7 +156,28 @@ static void test_saver(void) {
     assert(saver_may_rest(SAVER_MAX, now, now - SAVER_TRACK_US, false));
 }
 
+static void test_presets(void) {
+    const scout_alert_setup_t all = {true, true, true, true, true, 1, 1, 1, 1};
+    for (unsigned p = 0; p < SCOUT_PRESETS; p++) assert(scout_preset_match(scout_preset(p), all) == p);
+    scout_alert_setup_t s = scout_preset(SCOUT_PRESET_NORMAL);
+    assert(s.voice && s.clicks && s.flash && s.led && !s.stealth && s.vibe == 1);
+    s = scout_preset(SCOUT_PRESET_QUIET);
+    assert(!s.voice && !s.clicks && s.flash && s.led && s.vibe == 1);
+    s = scout_preset(SCOUT_PRESET_LOUD);
+    assert(s.repeat == 1 && s.volume == 2 && s.sensitivity == 2);
+    s.volume = 0;                                   /* changed in Advanced */
+    assert(scout_preset_match(s, all) == SCOUT_PRESET_CUSTOM);
+    s.stealth = true;                               /* Stealth wins over what is under it */
+    assert(scout_preset_match(s, all) == SCOUT_PRESET_STEALTH);
+    /* A board without speaker, buzzer or motor: Normal and Quiet look the same there, Normal is shown. */
+    const scout_alert_setup_t bare = {.flash = true, .led = true};
+    assert(scout_preset_match(scout_preset(SCOUT_PRESET_QUIET), bare) == SCOUT_PRESET_NORMAL);
+    s = scout_preset(SCOUT_PRESET_NORMAL); s.voice = false;   /* the speaker failed: voice was stored off */
+    assert(scout_preset_match(s, bare) == SCOUT_PRESET_NORMAL);
+}
+
 int main(void) {
+    test_presets();
     test_saver();
     assert(!scout_indicator_rate(false,3000,0));
     assert(!scout_indicator_rate(true,3000,5000001));

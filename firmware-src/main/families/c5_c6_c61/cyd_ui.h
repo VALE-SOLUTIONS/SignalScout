@@ -390,6 +390,7 @@ static bool scout_page_restart;   /* scout_reopen_page: restart the scan even be
  * lifts, and that bounce would tap whatever the new page has under the old button. */
 #define SCOUT_PAGE_QUIET_US 300000
 static int64_t scout_touch_quiet_until;
+static bool scout_alert_advanced;   /* Alerts page: the full list instead of the presets (scout_alerts.h) */
 static void scout_open_page(unsigned page) {
     if (scout.page == SCOUT_BENCH && !scout_bench_close()) {
         scout.dirty = true;
@@ -424,6 +425,7 @@ static void scout_open_page(unsigned page) {
     }
     scout.page = page;
     scout.video_full = false;
+    scout_alert_advanced = false;   /* Alerts opens on its presets */
     if (page == SCOUT_SIGNAL_LOG) {
         scout.log_page = 0;
         scout.log_selection = -1;
