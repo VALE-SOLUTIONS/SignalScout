@@ -66,6 +66,12 @@ static inline bool scout_mute_remove(uint16_t start, uint16_t stop) {
     return false;
 }
 
+static inline bool scout_mute_lte_on(void) {
+    for (unsigned i = 0; i < scout_mute_ranges.count && i < SCOUT_MUTE_RANGE_CAPACITY; i++)
+        if (scout_mute_ranges.range[i].start_mhz == SCOUT_LTE_START_MHZ && scout_mute_ranges.range[i].stop_mhz == SCOUT_LTE_STOP_MHZ) return true;
+    return false;
+}
+
 static inline bool scout_mute_lte_preset(bool enable) {
     if (enable) return scout_mute_add(SCOUT_LTE_START_MHZ, SCOUT_LTE_STOP_MHZ);
     return scout_mute_remove(SCOUT_LTE_START_MHZ, SCOUT_LTE_STOP_MHZ);

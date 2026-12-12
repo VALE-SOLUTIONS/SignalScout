@@ -121,6 +121,9 @@ static void test_names(void) {
     scout_rid_report_t r;
     assert(!strcmp(wifi_name("TELLO-1234",false,&r),"Possible Tello") && !strcmp(r.id,"TELLO-1234"));
     assert(!strcmp(wifi_name("dji-mini-abc",false,&r),"Possible DJI"));
+    assert(!strcmp(wifi_name("Mavic-1A2B3C",false,&r),"Possible DJI") && !strcmp(wifi_name("PHANTOM4_0F12",false,&r),"Possible DJI"));
+    assert(!strcmp(wifi_name("Spark-ab12cd",false,&r),"Possible DJI") && !wifi_name("Sparkle Home",false,&r));
+    assert(!strcmp(wifi_name("FIMI-X8SE-123",false,&r),"Possible FIMI"));
     assert(!strcmp(wifi_name("ExpressLRS TX",false,&r),"ExpressLRS setup"));
     assert(!strcmp(wifi_name("Potensic_0123456789_0123456789",false,&r),"Possible Potensic") && strlen(r.id)==20);
     assert(!wifi_name("HomeNetwork",false,&r) && !wifi_name("",false,&r) && !wifi_name("My TELLO",false,&r));

@@ -124,5 +124,11 @@ int main(int argc, char **argv) {
     assert(scout_rf_finish_sweep(&track) && track.shown.kind == SCOUT_RF_UNKNOWN);
     assert(!scout_rf_finish_sweep(&track));
     assert(scout_rf_finish_sweep(&track) && track.shown.kind == SCOUT_RF_NONE);
+    /* A11: the LTE 46 preset mutes 5150-5925 MHz only, switches off again, and is not added twice. */
+    assert(!scout_mute_lte_on() && !scout_mute_covers(5800));
+    assert(scout_mute_lte_preset(true) && scout_mute_lte_on() && !scout_mute_lte_preset(true));
+    assert(scout_mute_covers(5150) && scout_mute_covers(5800) && scout_mute_covers(5925));
+    assert(!scout_mute_covers(5149) && !scout_mute_covers(5926) && !scout_mute_covers(0));
+    assert(scout_mute_lte_preset(false) && !scout_mute_lte_on() && !scout_mute_covers(5800));
     puts("PASS: RF shape, synthetic O4 and Avatar timing, noise rejection, repeat evidence and alert expiry");
 }

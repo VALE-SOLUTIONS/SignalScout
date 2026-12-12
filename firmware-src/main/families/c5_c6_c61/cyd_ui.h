@@ -11,6 +11,8 @@
 #include "fpv_scan.h"
 #include "scout_video.h"
 #include "scout_spectrum.h"
+#include "scout_sightings.h"
+#include "scout_hunt.h"
 #include "scout_digital.h"
 #include "scout_navigation.h"
 #include "scout_signal_log.h"
@@ -447,6 +449,7 @@ static void scout_open_page(unsigned page) {
     scout.spectrum_held = false;
     scout.spectrum_ever = (scout_peak_t){0};
     scout.spectrum_pick = -1;
+    scout_hunt_stop();
     scout.waterfall_head = scout.waterfall_count = 0;
     if (page == SCOUT_SPECTRUM || page == SCOUT_SCAN_PAGE || page == SCOUT_CONTROL)
         scout.waterfall = heap_caps_malloc(SCOUT_SPEC_W * SCOUT_WATERFALL_ROWS, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -646,6 +649,7 @@ static void scout_navigation_action(int action) {
             scout.spectrum_held = false;
             scout.spectrum_ever = (scout_peak_t){0};
             scout.spectrum_pick = -1;
+            scout_hunt_stop();
             scout.spectrum_valid = false;
             scout.spectrum_step = 0;
             scout.waterfall_head = scout.waterfall_count = 0;
@@ -1096,6 +1100,19 @@ static void scout_input(void) {
     } else if (down && !scout.touching && scout.page == SCOUT_MENU && scout_battery_present && y < 34 && x >= cyd_width() - 80) {
         scout_open_page(SCOUT_BATTERY);   /* the charge in the corner */
         scout.dirty = true;
+    } else if (down && !scout.touching && scout.page == SCOUT_SPECTRUM && scout.spectrum_valid &&
+               y >= SCOUT_SPEC_Y + (cyd_landscape() ? 42 : 60) + 16 && y < SCOUT_SPEC_Y + (cyd_landscape() ? 42 : 60) + 35) {
+        /* A18: a tap on the Peak readout row hunts that peak (the picked one, else the strongest); again stops. */
+        if (scout_hunt_active()) scout_hunt_stop();
+        else {
+            int bin = scout.spectrum_pick;
+            if (bin < 0) { bin = 0; for (int i = 1; i < SCOUT_SPEC_W; i++) if (scout.spectrum_plot[i] > scout.spectrum_plot[bin]) bin = i; }
+            scout_hunt_start(0, scout.spectrum_plot[bin], esp_timer_get_time());
+            scout_hunt.bin = (uint16_t)bin;
+            scout.spectrum_pick = (int16_t)bin;   /* the Peak readout shows the hunted frequency */
+            printf("SCOUT HUNT start bin=%d\n", bin);
+        }
+        scout.dirty = true;
     } else if (down && !scout.touching && scout.page == SCOUT_SPECTRUM && y >= SCOUT_BUTTON_Y && y < SCOUT_BUTTON_Y + SCOUT_BUTTON_H) {
         /* Hold | Next | band. Next steps up the band to the next peak, then back to following the strongest. */
         const int third = (cyd_width() - 24 - 12) / 3, b = (x - 12) / (third + 6);
@@ -1111,6 +1128,10 @@ static void scout_input(void) {
             /* Past the top: the lowest peak, unless that is the strongest, which is where Next started. */
             const int wrap = next >= 0 ? next : scout_peak_next(scout.spectrum_plot, SCOUT_SPEC_W, -1, 1);
             scout.spectrum_pick = (int16_t)(scout.spectrum_pick >= 0 && next < 0 ? -1 : wrap);
+            if (scout_hunt_active()) {   /* hunting: Next moves the hunt; back at "strongest" it stops */
+                if (scout.spectrum_pick < 0) scout_hunt_stop();
+                else { scout_hunt_start(0, scout.spectrum_plot[scout.spectrum_pick], esp_timer_get_time()); scout_hunt.bin = (uint16_t)scout.spectrum_pick; }
+            }
         }
         scout.dirty = true;
     } else if (down && !scout.touching && scout.page == SCOUT_SIGNAL_LOG) {
@@ -1446,6 +1467,7 @@ static void scout_rf_probe(unsigned centre) {
     if (replace || (named && !best_named) || (named == best_named && shape.contrast > best->contrast)) *best = hit;
 }
 #endif
+static void scout_jamming_step(const int16_t *plot, unsigned n, int64_t now);   /* scout_alerts.h */
 static void scout_spectrum_step(int64_t now) {
     scout.spectrum_tick=now;
     if (!scout.spectrum_step) for(unsigned x=0;x<SCOUT_SPEC_W;x++) scout.spectrum_work[x]=INT16_MIN;
@@ -1488,6 +1510,9 @@ static void scout_spectrum_step(int64_t now) {
         scout.spectrum_updated=now;
         if(scout.spectrum_valid) scout.floor_est=floor;
         if(scout.page==SCOUT_SPECTRUM) scout_peak_update(&scout.spectrum_ever,scout.spectrum_plot,SCOUT_SPEC_W);
+        if(scout.page==SCOUT_SPECTRUM && scout_hunt_active() && scout.spectrum_plot[scout_hunt.bin]!=INT16_MIN)
+            scout_hunt_update(scout.spectrum_plot[scout_hunt.bin],now);
+        if(!band24 && scout.page!=SCOUT_SIGNAL_CAL) scout_jamming_step(scout.spectrum_plot,SCOUT_SPEC_W,now);
         scout.spectrum_step=0;
         if (scout.page == SCOUT_SIGNAL_CAL && scout.cal.tool == SCOUT_CAL_DIGITAL &&
             scout.cal.stage == SCOUT_CAL_CHECK) {
@@ -2225,6 +2250,12 @@ static void scout_draw_remote_id(int64_t now) {
             snprintf(details,sizeof(details),"%s  /  %d dBm  /  %u s",transport,p->rssi,age);
             signal[0] = '\0';
         }
+        /* A21: a serial seen on earlier visits says how often. */
+        const int sighting = p->title ? -1 : scout_sighting_find(p->report.id);
+        if (sighting >= 0 && scout_sightings.entry[sighting].count > 1) {
+            const size_t used = strlen(details);
+            snprintf(details + used, sizeof(details) - used, "  /  %ux", scout_sightings.entry[sighting].count);
+        }
         /* Red on the ID too: it stays visible when the details are closed. */
         const uint16_t alarm = !p->title && p->report.status == SCOUT_RID_EMERGENCY ? CYD_RGB(255,70,60) : white;
         const cyd_font_t id_font = SCOUT_NARROW ? scout_fit_font(id,width-40) : CYD_FONT_UI;
@@ -2510,6 +2541,13 @@ static void scout_draw_spectrum_page(int64_t now) {
             snprintf(max_text, sizeof(max_text), SCOUT_NARROW ? "Max%u" : "Max %u", SCOUT_BIN_MHZ(scout.spectrum_ever.bin));
     }
 #undef SCOUT_BIN_MHZ
+    /* A18 hunting: the level now at the left, the best this hunt at the right (whole dB). */
+    char hunt_now[20] = "";
+    const bool hunting = scout_hunt_active();
+    if (hunting) {
+        snprintf(hunt_now, sizeof(hunt_now), SCOUT_NARROW ? "%d" : "Now %d dB", scout_hunt.rssi / 100);
+        snprintf(max_text, sizeof(max_text), SCOUT_NARROW ? "B%d" : "Best %d", scout_hunt.peak / 100);
+    }
 
     const bool refresh = scout.dirty || !scout.last_draw;
     const bool buffered = refresh && cyd_frame_begin();
@@ -2523,7 +2561,7 @@ static void scout_draw_spectrum_page(int64_t now) {
         scout_background(0,height,bg,labels,sizeof(labels)/sizeof(labels[0]));
         scout_back_button(button,white);
         scout_round(width-72,8,60,24,8,pill);
-        const char *state = scout.spectrum_held ? "Hold" : "Live";
+        const char *state = hunting ? "Hunt" : scout.spectrum_held ? "Hold" : "Live";
         cyd_label(width-72+(60-cyd_label_width(state,CYD_FONT_SMALL))/2,12,state,teal,pill,CYD_FONT_SMALL);
         /* Three buttons: Hold | Next (peak) | band. */
         const int third = (width - 24 - 12) / 3;
@@ -2534,7 +2572,7 @@ static void scout_draw_spectrum_page(int64_t now) {
     }
     const uint16_t picked = scout.spectrum_pick >= 0 ? white : teal;
     const scout_bg_label_t readings[] = {
-        {SCOUT_SPEC_X,axes+15,SCOUT_NARROW ? "" : "Waterfall",muted,CYD_FONT_SMALL},
+        {SCOUT_SPEC_X,axes+15,hunting ? hunt_now : SCOUT_NARROW ? "" : "Waterfall",hunting ? white : muted,CYD_FONT_SMALL},
         {(width-cyd_label_width(peak,CYD_FONT_SMALL))/2,axes+15,peak,picked,CYD_FONT_SMALL},
         {width-SCOUT_SPEC_X-cyd_label_width(max_text,CYD_FONT_SMALL),axes+15,max_text,CYD_RGB(255,120,0),CYD_FONT_SMALL},
     };

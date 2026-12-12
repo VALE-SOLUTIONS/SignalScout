@@ -8,6 +8,8 @@
 #include "cyd_voice.h"
 #include "button_gesture.h"
 #include "scout_jamming.h"
+#include "scout_sightings.h"
+#include <time.h>
 
 static bool scout_voice_on, scout_flash_on = true, scout_audio_ok, scout_muted, scout_stealth;
 static uint8_t scout_volume = 1, scout_sensitivity = 1, scout_saver;
@@ -74,6 +76,8 @@ static void scout_apply_mute(void) {
 
 static void scout_load_alerts(void) {
     scout_fleet_load();
+    scout_sightings_load();
+    scout_mute_ranges_load();
     scout_audio_ok = scout_options.speaker != PART_NONE && cyd_audio_init();
     uint8_t voice = 1, flash = 1, volume = CONFIG_CYD_C5_VOLUME_DEFAULT, sensitivity = 1, muted = 0, repeat = 0, repeat_min = 1, opacity = 0, vibe = CONFIG_CYD_C5_VIBRATION_DEFAULT, vibe_level = 2, pack = 0, simple = 0, stealth = 0;
     uint8_t saver = SCOUT_DEVICE == DEVICE_TOUCH169 ? SAVER_SCREEN : SAVER_OFF;   /* the board with a battery connector and gauge */
@@ -144,6 +148,7 @@ static unsigned scout_alert_video_level(unsigned kind, int64_t now, unsigned *ke
         static scout_rf_dwell_t dwell;
         const scout_rf_hit_t rf = scout.page == SCOUT_SCAN_PAGE ? scout.digital.shown : scout.all.digital.shown;
         if (!scout_rf_dwelt(&dwell, rf.kind ? rf.mhz : 0, now)) return SCOUT_LEVEL_NONE;
+        if (scout_mute_covers(rf.mhz)) return SCOUT_LEVEL_NONE;   /* A11: a muted range (e.g. LTE 46) */
         *key = rf.mhz;
         return scout_digital_level(&rf);
     }
@@ -181,6 +186,13 @@ static unsigned scout_alert_level(unsigned kind, int64_t now, unsigned *key) {
              * coming back within SCOUT_RID_GRACE_US. */
             *key = scout_rid_recall(&scout_rid_contacts, &scout_rid->aircraft[i].packet, now);
             if (scout_rid->aircraft[i].packet.rssi > best) best = scout_rid->aircraft[i].packet.rssi;
+            /* A21: the same serial on another visit (gone longer than the grace period) counts again. */
+            const scout_rid_packet_t *p = &scout_rid->aircraft[i].packet;
+            const uint16_t seen = p->title ? 0 : scout_sighting_contact(p->report.id, now, SCOUT_RID_GRACE_US, (uint32_t)time(NULL));
+            if (seen) {
+                printf("SCOUT RID seen id=%s count=%u\n", p->report.id, seen);
+                if (!scout_sightings_save()) printf("SCOUT RID sightings save failed\n");
+            }
         }
         return *key ? scout_rid_level(best) : SCOUT_LEVEL_NONE;
     }
@@ -688,6 +700,8 @@ static void scout_threat_draw(void) {
                         scout.video_full || scout.tuner_open;
     scout_threat_text(text, sizeof(text), hidden ? 0 : scout_threat.kind, scout_threat.key, scout_threat.level);
     if (!hidden && scout_dji_no_rid[scout_threat.kind]) snprintf(text,sizeof(text),"DJI / NO RID HEARD");
+    const bool jam = !hidden && !text[0] && scout_jamming_active();   /* a drone alert outranks it */
+    if (jam) snprintf(text,sizeof(text),"JAMMING");
     const bool changed = strcmp(text, shown) != 0;
     if (!changed && !(text[0] && scout_title_painted)) return;
     scout_title_painted = false;
@@ -700,11 +714,20 @@ static void scout_threat_draw(void) {
     const int x = SCOUT_TOUCH ? 72 : 8, w = cyd_width() - x - 8;
     const int font = cyd_label_width(text, CYD_FONT_UI) <= w - 12 ? CYD_FONT_UI : CYD_FONT_SMALL;
     const scout_bg_label_t label[] = {{x + (w - cyd_label_width(text, font)) / 2, font == CYD_FONT_UI ? 11 : 14, text, CYD_RGB(10,14,20), font}};
-    scout_pill(x, 6, w, 28, colours[scout_threat.kind <= CYD_SIGNAL_REMOTE_ID ? scout_threat.kind : 0], label, 1);
+    scout_pill(x, 6, w, 28, jam ? CYD_RGB(255,96,96) : colours[scout_threat.kind <= CYD_SIGNAL_REMOTE_ID ? scout_threat.kind : 0], label, 1);
 }
 
+/* A18: while hunting, a click that comes faster the stronger the hunted signal is. Mute and Stealth apply. */
+static void scout_hunt_click(int64_t now) {
+    static int64_t next_at;
+    if (!scout_hunt_active() || scout.page != SCOUT_SPECTRUM || !scout_out().clicks) { next_at = 0; return; }
+    if (now < next_at) return;
+    cyd_audio_click(CYD_SIGNAL_ANALOG);
+    next_at = now + scout_hunt_interval_us(scout_hunt.rssi - scout.floor_est);
+}
 static void scout_alerts_step(int64_t now) {
     if (scout_toast_until && now >= scout_toast_until) { scout_toast_until = 0; scout_redraw_page(); }
+    scout_hunt_click(now);
     scout_zero_step(now);
     if (scout.page != SCOUT_BENCH) scout_alert_voice(now);
     scout_threat_draw();
@@ -716,7 +739,7 @@ static void scout_alerts_step(int64_t now) {
 /* ------------------------------------------------------ settings page */
 /* Rows a board cannot use are left out. Switching a setting never plays it: Test alerts does. */
 enum { SCOUT_ALERT_VOICE, SCOUT_ALERT_REPEAT, SCOUT_ALERT_REPEAT_MIN, SCOUT_ALERT_CLICKS, SCOUT_ALERT_FLASH,
-       SCOUT_ALERT_LED, SCOUT_ALERT_VOLUME, SCOUT_ALERT_VIBE, SCOUT_ALERT_VIBE_LEVEL, SCOUT_ALERT_PACK, SCOUT_ALERT_STYLE, SCOUT_ALERT_SENSITIVITY, SCOUT_ALERT_STEALTH, SCOUT_ALERT_TEST, SCOUT_ALERT_MORE,
+       SCOUT_ALERT_LED, SCOUT_ALERT_VOLUME, SCOUT_ALERT_VIBE, SCOUT_ALERT_VIBE_LEVEL, SCOUT_ALERT_PACK, SCOUT_ALERT_STYLE, SCOUT_ALERT_SENSITIVITY, SCOUT_ALERT_STEALTH, SCOUT_ALERT_LTE, SCOUT_ALERT_TEST, SCOUT_ALERT_MORE,
        SCOUT_ALERT_MAX_ROWS };
 #define SCOUT_ALERT_MIN_PITCH 28   /* more rows than fit at this pitch: the list goes over pages ("More") */
 static unsigned scout_alert_page, scout_alert_pages = 1;
@@ -744,6 +767,7 @@ static unsigned scout_alert_rows(uint8_t rows[SCOUT_ALERT_MAX_ROWS]) {
     if (SCOUT_HAS_VIBE && scout_vibe != SCOUT_VIBE_OFF) rows[n++] = SCOUT_ALERT_VIBE_LEVEL;
     rows[n++] = SCOUT_ALERT_SENSITIVITY;
     rows[n++] = SCOUT_ALERT_STEALTH;
+    rows[n++] = SCOUT_ALERT_LTE;
     rows[n++] = SCOUT_ALERT_TEST;
     const unsigned fit = (unsigned)((cyd_height() - SCOUT_ALERT_Y - 2) / SCOUT_ALERT_MIN_PITCH);
     if (n <= fit) { scout_alert_pages = 1; scout_alert_page = 0; return n; }
@@ -800,6 +824,7 @@ static void scout_draw_alert_list(void) {
         case SCOUT_ALERT_VIBE_LEVEL: name = "Vibration level"; on = true; value = volumes[scout_vibe_level]; break;
         case SCOUT_ALERT_SENSITIVITY: name = "Sensitivity"; on = true; value = sensitivities[scout_sensitivity]; break;
         case SCOUT_ALERT_STEALTH: name = "Stealth"; on = scout_stealth; value = on ? "On" : "Off"; break;
+        case SCOUT_ALERT_LTE: name = "Mute LTE 46 digital"; on = scout_mute_lte_on(); value = on ? "On" : "Off"; break;
         case SCOUT_ALERT_TEST: scout_center(16,text_y,card_w,"Test alerts",white,button); continue;
         case SCOUT_ALERT_MORE: {
             char more[16];
@@ -884,6 +909,10 @@ static void scout_alert_list_input(int x, int y) {
         scout_alert_save("sensitivity", scout_sensitivity);
         break;
     case SCOUT_ALERT_STEALTH: scout_set_stealth(!scout_stealth, esp_timer_get_time()); break;
+    case SCOUT_ALERT_LTE:   /* A11: digital alerts 5150-5925 MHz, where LTE band 46 (LAA) looks like a digital link */
+        scout_mute_lte_preset(!scout_mute_lte_on());
+        if (!scout_mute_ranges_save()) scout_toast("Save failed", CYD_RGB(255,192,96), esp_timer_get_time());
+        break;
     case SCOUT_ALERT_TEST: scout_alert_test(); break;
     }
     scout.dirty = true;

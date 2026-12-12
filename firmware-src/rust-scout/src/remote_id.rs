@@ -343,8 +343,11 @@ const MAKERS: [(&[u8], &[u8]); 8] = [
 ];
 
 /// Wi-Fi and Bluetooth names that start like this, and the card title for each.
-const NAMES: [(&[u8], &[u8]); 21] = [
+const NAMES: [(&[u8], &[u8]); 25] = [
     (b"DJI", b"Possible DJI\0"), (b"TELLO", b"Possible Tello\0"), (b"RMTT", b"Possible Tello\0"),
+    // A19: older DJI and FIMI hotspot names. "Spark-" with the dash, so a "Sparkle" home network stays out.
+    (b"Mavic", b"Possible DJI\0"), (b"Phantom", b"Possible DJI\0"), (b"Spark-", b"Possible DJI\0"),
+    (b"FIMI", b"Possible FIMI\0"),
     (b"ANAFI", b"Possible Parrot\0"), (b"Bebop", b"Possible Parrot\0"), (b"Skycontroller", b"Possible Parrot\0"),
     (b"Skydio", b"Possible Skydio\0"), (b"Autel", b"Possible Autel\0"), (b"Potensic", b"Possible Potensic\0"),
     (b"HolyStone", b"Possible Holy Stone\0"), (b"Holy Stone", b"Possible Holy Stone\0"),

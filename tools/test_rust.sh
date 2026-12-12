@@ -7,7 +7,7 @@ out=build-rust-host
 mkdir -p "$out"
 # The host staticlib still names the unwinding personality although the core aborts on panic.
 echo 'void rust_eh_personality(void) {}' > "$out/eh.c"
-for t in clock battery occupancy scout navigation spectrum indicator composite digital remote_id fleet_storage video zero; do
+for t in clock battery occupancy scout navigation spectrum indicator composite digital remote_id fleet_storage jamming sightings hunt video zero; do
     [ -f "firmware-src/tests/scout/test_$t.c" ] || continue
     extra=""
     [ "$t" = video ] && extra="firmware-src/components/cyd_c5/cyd_font_smooth.c"

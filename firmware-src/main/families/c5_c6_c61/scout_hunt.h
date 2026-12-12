@@ -1,13 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * Hunt mode: lock on one signal, show a big RSSI, hold the peak,
- * and let pitch follow level so the body can be used as a shield.
+ * Hunt mode: lock on one signal, show its level, hold the peak,
+ * and let the click rate follow level so the body can be used as a shield.
  */
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
 
 typedef struct {
-    uint16_t mhz;
+    uint16_t mhz, bin;     /* bin: the spectrum column being hunted */
     int16_t rssi;          /* current, 0.01 dB or dBFS */
     int16_t peak;          /* strongest seen this hunt */
     int64_t locked_at;
@@ -29,11 +29,11 @@ static inline void scout_hunt_update(int16_t rssi, int64_t now) {
 
 static inline void scout_hunt_stop(void) { scout_hunt.active = false; }
 
-/* Pitch in Hz: higher when closer. Base 400 Hz, +2 Hz per 0.1 dB over -80. */
-static inline unsigned scout_hunt_pitch(void) {
-    if (!scout_hunt.active) return 0;
-    const int over = scout_hunt.rssi + 8000;   /* -80 dB = 0 */
-    return over > 0 ? 400 + (unsigned)over / 5 : 400;
-}
-
 static inline bool scout_hunt_active(void) { return scout_hunt.active; }
+
+/* Click spacing from the level over the noise floor (0.01 dB): 1 s at the floor, faster as it rises,
+ * 80 ms from 37 dB up. The CYD has no free-pitch tone, so the rate stands in for pitch. */
+static inline int64_t scout_hunt_interval_us(int32_t over_floor_cdb) {
+    const int64_t us = 1000000LL - (int64_t)(over_floor_cdb > 0 ? over_floor_cdb : 0) * 250;
+    return us < 80000 ? 80000 : us;
+}
