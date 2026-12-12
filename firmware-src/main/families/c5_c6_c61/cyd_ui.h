@@ -411,6 +411,10 @@ static void scout_open_page(unsigned page) {
      * moving between those leaves it alone. Opening a detail page (video, control, Remote ID, ...)
      * scans only that; coming back from one restarts the cycle. */
     const bool from_menu = SCOUT_BACKGROUND_PAGE(scout.page), to_background = SCOUT_BACKGROUND_PAGE(page);
+    /* A video channel that is locked on the page being left (read before scout.page changes). */
+    const bool was_locked = scout.page == SCOUT_SCAN_PAGE && scout.scan.mode == FPV_LOCK && scout.channel;
+    const unsigned locked_channel = scout.channel;
+    const int locked_polarity = scout.scan.polarity;
     if (from_menu && to_background && !scout_page_restart) {
         scout.page = page;
         scout.tuner_open = false;
@@ -425,7 +429,9 @@ static void scout_open_page(unsigned page) {
         return;
     }
     scout_rest_end();
-    if (scout.page == SCOUT_REMOTE_ID || scout.page == SCOUT_SIGNAL_CAL ||
+    /* Back to the menu from Remote ID: stop listening but keep what was heard, so its warning stays up. */
+    if (scout.page == SCOUT_REMOTE_ID && to_background) scout_rid_suspend();
+    else if (scout.page == SCOUT_REMOTE_ID || scout.page == SCOUT_SIGNAL_CAL ||
         (from_menu && page != SCOUT_REMOTE_ID)) scout_rid_stop();
     if (scout.page == SCOUT_SIGNAL_CAL || page == SCOUT_SIGNAL_CAL) scout_cal_clear();
     if (scout.page == SCOUT_SPECTRUM || scout.page == SCOUT_SCAN_PAGE || scout.page == SCOUT_CONTROL) {
@@ -467,7 +473,19 @@ static void scout_open_page(unsigned page) {
     }
     if (to_background) {   /* back from a detail page: the all-signal cycle starts over */
         scout_menu_stale = true;
+        /* The warnings stay up across the page change: carry the analog and digital detections over
+         * (they age out on their own), and take a locked video channel along from the page just left. */
+        const scout_all_t kept = scout.all;
         scout.all = (scout_all_t){0};
+        scout.all.analog_channel = kept.analog_channel;
+        scout.all.analog_polarity = kept.analog_polarity;
+        scout.all.analog_at = kept.analog_at;
+        scout.all.digital = kept.digital;
+        if (was_locked) {
+            scout.all.analog_channel = locked_channel;
+            scout.all.analog_polarity = locked_polarity;
+            scout.all.analog_at = esp_timer_get_time();
+        }
         memset(scout.rid_log_seen,0,sizeof(scout.rid_log_seen));
         scout_start_auto(false);
     }
@@ -2378,8 +2396,10 @@ static void scout_draw_all(int64_t now) {
                      !scout_friendly(CYD_SIGNAL_CONTROL,2,scout_control_level(scout.control.dji.dbfs),now);
     const unsigned remote_count = scout_rid_wanted_count(scout_rid ? scout_rid->aircraft : NULL,now);
     const unsigned name_count = scout_rid_wanted_count(scout_rid ? scout_rid->names : NULL,now);
-    if (remote_count) snprintf(remote,sizeof(remote),"%u recent %s",remote_count,remote_count == 1 ? "report" : "reports");
-    else if (name_count) snprintf(remote,sizeof(remote),"%u drone %s",name_count,name_count == 1 ? "name" : "names");
+    if (remote_count) scout_rid_now_text(remote,sizeof(remote),remote_count,
+                                         scout_rid ? scout_rid_newest_age(scout_rid->aircraft,now) : 0,SCOUT_NARROW ? "drone" : "Remote ID");
+    else if (name_count) scout_rid_now_text(remote,sizeof(remote),name_count,
+                                            scout_rid ? scout_rid_newest_age(scout_rid->names,now) : 0,"drone name");
     const char *const results[] = {analog, digital,
         elrs && dji ? (SCOUT_NARROW ? "Likely ELRS" : "ELRS and DJI-like activity") :
         elrs ? "Likely ELRS" : dji ? "DJI-like activity" : "",
@@ -3532,6 +3552,11 @@ static void scout_all_step(int64_t now) {
         break;
     case SCOUT_ALL_RID:
         if (now >= all->rid_until) {
+            if (scout_rid) {   /* contacts this window did not hear: after two in a row they are gone */
+                const int64_t window = all->rid_until - SCOUT_ALL_RID_US;
+                const unsigned gone = scout_rid_sweep(scout_rid->aircraft,window) + scout_rid_sweep(scout_rid->names,window);
+                if (gone) { scout.dirty = true; printf("SCOUT RID gone=%u\n",gone); }
+            }
             scout_rid_suspend();
             if (saver_may_rest(scout_saver, now, scout_alert_live_at, scout_zero.until != 0) && esp_wifi_stop() == ESP_OK) {
                 scout_radio_resting = true;

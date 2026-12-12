@@ -345,6 +345,38 @@ static void test_details(void) {
     assert(!rust_scout_rid_ble(packed,sizeof(packed),&r));
 }
 
+/* A contact that goes silent: its alarm stops after two listening windows, not after the 30 s expiry. */
+static void test_sweep(void) {
+    const int64_t s = 1000000, window = 100 * s;
+    scout_rid_entry_t list[SCOUT_RID_CAPACITY] = {0};
+    scout_rid_packet_t a = {.source={0x60,1,1,1,1,1},.transport=3,.rssi=-70};
+    scout_rid_store(list,a,90*s);                                   /* heard before this window only */
+    scout_rid_packet_t b = {.source={0x60,2,2,2,2,2},.transport=3,.rssi=-70};
+    scout_rid_store(list,b,102*s);                                  /* heard in this window */
+    assert(scout_rid_sweep(list,window) == 0 && list[0].missed == 1 && list[1].missed == 0);
+    assert(scout_rid_fresh(&list[0],110*s));                        /* one miss is not gone (Wi-Fi hops channels) */
+    scout_rid_store(list,a,103*s);                                  /* heard again: the count resets */
+    assert(list[0].missed == 0);
+    assert(scout_rid_sweep(list,window + 20*s) == 0);               /* both silent through one window */
+    assert(list[0].missed == 1 && list[1].missed == 1);
+    assert(scout_rid_sweep(list,window + 40*s) == 2 && !list[0].seen && !list[1].seen);   /* a second one: gone */
+    assert(scout_rid_sweep(list,window + 60*s) == 0);               /* nothing left to drop */
+    assert(!scout_rid_fresh(&list[0],200*s) && scout_rid_newest_age(list,200*s) < 0);
+}
+
+/* The menu card says whether the contact is live now, not that it was recent. */
+static void test_now_text(void) {
+    const int64_t s = 1000000;
+    char t[48];
+    scout_rid_now_text(t,sizeof(t),1,2*s,"Remote ID");  assert(!strcmp(t,"1 Remote ID now"));
+    scout_rid_now_text(t,sizeof(t),2,0,"Remote ID");    assert(!strcmp(t,"2 Remote IDs now"));
+    scout_rid_now_text(t,sizeof(t),1,12*s,"drone");     assert(!strcmp(t,"1 drone, last 12s ago"));
+    scout_rid_now_text(t,sizeof(t),0,0,"drone");        assert(!t[0]);
+    scout_rid_entry_t list[SCOUT_RID_CAPACITY] = {{.seen=50*s},{.seen=58*s}};
+    assert(scout_rid_newest_age(list,60*s) == 2*s);
+    assert(scout_rid_newest_age(list,90*s) < 0);                    /* both past the 30 s expiry */
+}
+
 /* A drone that drops out and returns within the grace period is the same contact. */
 static void test_recall(void) {
     scout_rid_recall_t r = {0};
@@ -369,6 +401,8 @@ static void test_recall(void) {
 int main(void) {
     test_enhanced();
     test_recall();
+    test_sweep();
+    test_now_text();
     const uint8_t pack[28] = {0xf2,25,1,0x02,0x12,'T','E','S','T','-','R','I','D'};
     uint8_t beacon[71] = {0x80};
     const uint8_t vendor[] = {221,33,0xfa,0x0b,0xbc,0x0d,0};

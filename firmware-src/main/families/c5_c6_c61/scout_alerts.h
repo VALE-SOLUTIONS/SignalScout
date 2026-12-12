@@ -659,11 +659,9 @@ static void scout_alert_voice(int64_t now) {
 static void scout_alert_flash(int64_t now) {
     unsigned strength = 0;
     cyd_signal_t kind = CYD_SIGNAL_NONE;
-    /* Not over video that reaches the screen edges (full screen, landscape preview): every video row
-     * would cover the flash and send it again, which flickers. */
-    const bool edge_video = scout.page == SCOUT_SCAN_PAGE &&
-                            (scout_full_view || (scout.video_live && SCOUT_VIDEO_X < 18));
-    if (scout_out().flash && !scout_dark && !edge_video) {
+    /* Also over video that reaches the screen edges (full screen, landscape preview): cyd_blit blends
+     * the flash into each video row it sends, so it neither flickers nor stops. */
+    if (scout_out().flash && !scout_dark) {
         int64_t at;
         kind = cyd_indicator_last_flash(&at);
         const int64_t age = now - at;
