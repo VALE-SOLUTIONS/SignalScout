@@ -28,7 +28,7 @@ for artifact, (board, folder) in boards.items():
     (target / 'SHA256SUMS.txt').write_text(''.join(sums))
     info = dict(board=board, sourceRef=source, idfVersion='v6.0.2', version=version,
                 sdkconfigSha256=digest(config.read_bytes()), embeddedPersonalWallpaper=False,
-                baseline='Jamming, hunt mode, repeat sightings, LTE 46 mute and INV fix; docs/releases/v1.27.0.md',
+                baseline='Jamming, track mode, repeat sightings, LTE 46 mute and INV fix; docs/releases/v1.27.0.md',
                 validation='CI host tests and firmware build passed; exact hardware validation pending.')
     (target / 'build-info.json').write_text(json.dumps(info, indent=2) + '\n')
     print(board, version, source)

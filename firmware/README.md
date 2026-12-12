@@ -1,7 +1,7 @@
 # Firmware images
 
 **SignalScout 1.27.0** rebuilds the three display-board packages with the jamming alert,
-hunt mode, repeat Remote ID sightings and the INV fix. The headless package is unchanged from
+track mode, repeat Remote ID sightings and the INV fix. The headless package is unchanged from
 1.21.0. No package embeds a private wallpaper. [Release notes](../docs/releases/v1.27.0.md).
 
 The three display boards are labeled Stable (user-reported).

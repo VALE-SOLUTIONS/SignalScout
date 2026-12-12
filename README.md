@@ -1,7 +1,7 @@
 # SignalScout
 
 [SignalScout 1.27.0](https://github.com/VALE-SOLUTIONS/SignalScout/releases/tag/v1.27.0)
-adds a jamming alert, hunt mode, repeat Remote ID sightings and the INV fix. [Release notes](docs/releases/v1.27.0.md).
+adds a jamming alert, track mode, repeat Remote ID sightings and the INV fix. [Release notes](docs/releases/v1.27.0.md).
 
 **A pocket, receive-only drone signal scanner for the ESP32-C5.** SignalScout listens on 2.4 and 5.8 GHz and tells you, on screen and out loud, when analog FPV video, digital video (DJI / Walksnail), control links (ExpressLRS, DJI) or Remote ID broadcasts are nearby. It never transmits.
 
