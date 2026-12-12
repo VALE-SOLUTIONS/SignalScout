@@ -77,6 +77,7 @@ static void scout_apply_mute(void) {
 static void scout_load_alerts(void) {
     scout_fleet_load();
     scout_sightings_load();
+    scout_mute_ranges_load();
     scout_audio_ok = scout_options.speaker != PART_NONE && cyd_audio_init();
     uint8_t voice = 1, flash = 1, volume = CONFIG_CYD_C5_VOLUME_DEFAULT, sensitivity = 1, muted = 0, repeat = 0, repeat_min = 1, opacity = 0, vibe = CONFIG_CYD_C5_VIBRATION_DEFAULT, vibe_level = 2, pack = 0, simple = 0, stealth = 0;
     uint8_t saver = SCOUT_DEVICE == DEVICE_TOUCH169 ? SAVER_SCREEN : SAVER_OFF;   /* the board with a battery connector and gauge */
@@ -147,6 +148,7 @@ static unsigned scout_alert_video_level(unsigned kind, int64_t now, unsigned *ke
         static scout_rf_dwell_t dwell;
         const scout_rf_hit_t rf = scout.page == SCOUT_SCAN_PAGE ? scout.digital.shown : scout.all.digital.shown;
         if (!scout_rf_dwelt(&dwell, rf.kind ? rf.mhz : 0, now)) return SCOUT_LEVEL_NONE;
+        if (scout_mute_covers(rf.mhz)) return SCOUT_LEVEL_NONE;   /* A11: a muted range (e.g. LTE 46) */
         *key = rf.mhz;
         return scout_digital_level(&rf);
     }
@@ -737,7 +739,7 @@ static void scout_alerts_step(int64_t now) {
 /* ------------------------------------------------------ settings page */
 /* Rows a board cannot use are left out. Switching a setting never plays it: Test alerts does. */
 enum { SCOUT_ALERT_VOICE, SCOUT_ALERT_REPEAT, SCOUT_ALERT_REPEAT_MIN, SCOUT_ALERT_CLICKS, SCOUT_ALERT_FLASH,
-       SCOUT_ALERT_LED, SCOUT_ALERT_VOLUME, SCOUT_ALERT_VIBE, SCOUT_ALERT_VIBE_LEVEL, SCOUT_ALERT_PACK, SCOUT_ALERT_STYLE, SCOUT_ALERT_SENSITIVITY, SCOUT_ALERT_STEALTH, SCOUT_ALERT_TEST, SCOUT_ALERT_MORE,
+       SCOUT_ALERT_LED, SCOUT_ALERT_VOLUME, SCOUT_ALERT_VIBE, SCOUT_ALERT_VIBE_LEVEL, SCOUT_ALERT_PACK, SCOUT_ALERT_STYLE, SCOUT_ALERT_SENSITIVITY, SCOUT_ALERT_STEALTH, SCOUT_ALERT_LTE, SCOUT_ALERT_TEST, SCOUT_ALERT_MORE,
        SCOUT_ALERT_MAX_ROWS };
 #define SCOUT_ALERT_MIN_PITCH 28   /* more rows than fit at this pitch: the list goes over pages ("More") */
 static unsigned scout_alert_page, scout_alert_pages = 1;
@@ -765,6 +767,7 @@ static unsigned scout_alert_rows(uint8_t rows[SCOUT_ALERT_MAX_ROWS]) {
     if (SCOUT_HAS_VIBE && scout_vibe != SCOUT_VIBE_OFF) rows[n++] = SCOUT_ALERT_VIBE_LEVEL;
     rows[n++] = SCOUT_ALERT_SENSITIVITY;
     rows[n++] = SCOUT_ALERT_STEALTH;
+    rows[n++] = SCOUT_ALERT_LTE;
     rows[n++] = SCOUT_ALERT_TEST;
     const unsigned fit = (unsigned)((cyd_height() - SCOUT_ALERT_Y - 2) / SCOUT_ALERT_MIN_PITCH);
     if (n <= fit) { scout_alert_pages = 1; scout_alert_page = 0; return n; }
@@ -821,6 +824,7 @@ static void scout_draw_alert_list(void) {
         case SCOUT_ALERT_VIBE_LEVEL: name = "Vibration level"; on = true; value = volumes[scout_vibe_level]; break;
         case SCOUT_ALERT_SENSITIVITY: name = "Sensitivity"; on = true; value = sensitivities[scout_sensitivity]; break;
         case SCOUT_ALERT_STEALTH: name = "Stealth"; on = scout_stealth; value = on ? "On" : "Off"; break;
+        case SCOUT_ALERT_LTE: name = "Mute LTE 46 digital"; on = scout_mute_lte_on(); value = on ? "On" : "Off"; break;
         case SCOUT_ALERT_TEST: scout_center(16,text_y,card_w,"Test alerts",white,button); continue;
         case SCOUT_ALERT_MORE: {
             char more[16];
@@ -905,6 +909,10 @@ static void scout_alert_list_input(int x, int y) {
         scout_alert_save("sensitivity", scout_sensitivity);
         break;
     case SCOUT_ALERT_STEALTH: scout_set_stealth(!scout_stealth, esp_timer_get_time()); break;
+    case SCOUT_ALERT_LTE:   /* A11: digital alerts 5150-5925 MHz, where LTE band 46 (LAA) looks like a digital link */
+        scout_mute_lte_preset(!scout_mute_lte_on());
+        if (!scout_mute_ranges_save()) scout_toast("Save failed", CYD_RGB(255,192,96), esp_timer_get_time());
+        break;
     case SCOUT_ALERT_TEST: scout_alert_test(); break;
     }
     scout.dirty = true;
