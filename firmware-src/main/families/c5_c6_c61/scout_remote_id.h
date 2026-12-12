@@ -121,6 +121,43 @@ static inline void scout_rid_store(scout_rid_entry_t list[SCOUT_RID_CAPACITY], s
     scout_rid_trend_add(&list[slot], now);
 }
 
+/* Contacts: an aircraft that drops out for a while (a tree line, a missed listening window) and
+ * comes back within the grace period is the same contact, so it is not announced as new. Matched on
+ * its ID or on its radio, since the ID often arrives a packet or two after the first one. */
+#define SCOUT_RID_GRACE_US 90000000LL
+#define SCOUT_RID_RECALL 8
+typedef struct {
+    uint32_t id[SCOUT_RID_RECALL], radio[SCOUT_RID_RECALL];
+    int64_t seen[SCOUT_RID_RECALL];
+    uint32_t contacts;   /* grows by one for every new contact */
+} scout_rid_recall_t;
+
+static inline uint32_t scout_rid_hash(const uint8_t *bytes, size_t n) {
+    uint32_t hash = 2166136261u;   /* FNV-1a; 0 is kept for "none" */
+    for (size_t i = 0; i < n; i++) hash = (hash ^ bytes[i]) * 16777619u;
+    return hash ? hash : 1;
+}
+/* Notes the aircraft and returns the contact count; it only grows when this one is new. */
+static inline uint32_t scout_rid_recall(scout_rid_recall_t *r, const scout_rid_packet_t *p, int64_t now) {
+    const uint32_t id = p->report.id[0] ? scout_rid_hash((const uint8_t *)p->report.id, strlen(p->report.id)) : 0;
+    const uint32_t radio = scout_rid_hash(p->source, sizeof(p->source)) ^ (p->transport == 3);
+    unsigned slot = 0;
+    for (unsigned i = 0; i < SCOUT_RID_RECALL; i++) {
+        const bool recent = r->seen[i] && now - r->seen[i] < SCOUT_RID_GRACE_US;
+        if (recent && ((id && r->id[i] == id) || r->radio[i] == radio)) {
+            if (id) r->id[i] = id;
+            r->radio[i] = radio;
+            r->seen[i] = now;
+            return r->contacts;
+        }
+        if (r->seen[i] < r->seen[slot]) slot = i;
+    }
+    r->id[slot] = id;
+    r->radio[slot] = radio;
+    r->seen[slot] = now;
+    return ++r->contacts;
+}
+
 typedef struct {
     unsigned matches, ble_matches, name_matches;
     uint8_t next_channel, channel;

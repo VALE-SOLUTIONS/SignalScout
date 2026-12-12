@@ -110,7 +110,13 @@ fn pack(bytes: &[u8], out: &mut Report) -> bool {
         !(1..=9).contains(count) || data.len() != usize::from(*count) * MESSAGE_SIZE {
         return false;
     }
-    data.chunks_exact(MESSAGE_SIZE).all(|msg| message(msg, out))
+    // One message we cannot read (a future type or version) must not hide the rest of the pack,
+    // as long as an ID or a position decoded.
+    let (mut bad, mut core) = (false, false);
+    for msg in data.chunks_exact(MESSAGE_SIZE) {
+        if message(msg, out) { core |= msg[0] >> 4 <= 1 } else { bad = true }
+    }
+    !bad || core
 }
 
 fn beacon(mut elements: &[u8], out: &mut Report) -> bool {

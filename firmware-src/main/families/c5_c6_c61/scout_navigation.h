@@ -68,3 +68,13 @@ static int scout_navigation(unsigned page,int x,int y,bool landscape) {
 }
 
 #endif
+
+/* Signal Log drag: the first entry shown after moving travel rows (up = later entries). At either end,
+ * or with everything on one screen, it stays put and the caller turns the swipe into a page change, so
+ * the page cycle never dead-ends here. */
+static inline int scout_log_scroll(int first, int count, int rows, int travel, int up) {
+    int next = first + (up ? travel : -travel);
+    if (next > count - rows) next = count - rows;
+    if (next < 0) next = 0;
+    return next;
+}

@@ -5,7 +5,18 @@
 bool cyd_landscape(void) { return false; }
 #define portrait(page,x,y) scout_navigation(page,x,y,false)
 #define landscape(page,x,y) scout_navigation(page,x,y,true)
+static void test_log_scroll(void) {
+    /* 30 entries, 8 rows on screen. */
+    assert(scout_log_scroll(0, 30, 8, 3, 1) == 3);
+    assert(scout_log_scroll(20, 30, 8, 5, 1) == 22);    /* clamps at the last screen */
+    assert(scout_log_scroll(22, 30, 8, 1, 1) == 22);    /* at the end: unchanged, so the swipe changes page */
+    assert(scout_log_scroll(0, 30, 8, 1, 0) == 0);      /* at the top, swiping down: page change */
+    assert(scout_log_scroll(0, 5, 8, 2, 1) == 0);       /* all on one screen: every swipe changes page */
+    assert(scout_log_scroll(0, 0, 8, 2, 0) == 0);       /* empty log, the case seen on the CYD */
+}
+
 int main(void) {
+    test_log_scroll();
     assert(portrait(SCOUT_MENU,120,60)==SCOUT_NAV_HOME_ANALOG);
     assert(portrait(SCOUT_MENU,120,105)==SCOUT_NAV_NONE);
     assert(portrait(SCOUT_MENU,120,120)==SCOUT_NAV_HOME_DIGITAL);

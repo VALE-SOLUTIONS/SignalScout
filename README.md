@@ -28,7 +28,15 @@ adds a Battery saver, and Mute now covers vibration. [Release notes](docs/releas
 - Video scanner (auto-sweep, manual band/channel, frequency entry, RSSI/LQ readouts)
 - Signal log with real dates and times once the clock is set (up to 32 detections, scrollable, export to microSD as CSV)
 - Tap cards to open detailed scanners
-- One main button on every board: press = screen on / off, double press = mute, hold = Zero (mark what is on air as friendly)
+- One main button on every board: press = screen on / off, double press = mute, triple press = mute just the signals on air for 10 min / 1 h / until restart, hold = Zero (mark what is on air as friendly)
+- Stealth: voice, clicks, screen flash and LED off, vibration on
+- A returning Remote ID drone (within 90 s) is not announced again as a new one
+- Digital signals must stay on air 2 s before they alert, which keeps passing Wi-Fi bursts quiet
+- INV marks analog video sent upside down, a sign the pilot is hiding the feed
+- Spectrum peak hold: the strongest frequency so far stays marked (orange, Max at the right); **Next** steps the centre Peak through the other peaks, then back to the strongest
+- Each signal page in its colour theme: analog video yellow, digital orange, control links green, Remote ID blue
+- The current threat stays in the title bar of every page (a pill in the signal's colour), so it is never off screen
+- [Field-test tools](tools/field-test) that turn a serial capture into detection rate, time to alert and false callouts per hour
 - Several signals at once take turns on the LED and screen edge, each in its own color
 - Power button (blank screen / power off)
 - Support for multiple ESP32-C5 boards (NM-CYD-C5, Waveshare 1.69, Waveshare 1.47, NiceMCU Mini)
@@ -125,19 +133,26 @@ These 1.21 screenshots use the Waveshare 1.69 layout with a demo R5 signal and g
 
 ### The main button
 
-The same three actions on every board:
+The same actions on every board:
 
 | Press | What it does |
 |---|---|
 | **Once** | Screen off / on. Scanning, sound, LED and vibration go on, and the panel sleeps to save power |
 | **Twice** | Mute / unmute voice, clicks and vibration |
+| **Three times** | **Signal mute:** only what is alerting now goes quiet, for 10 minutes. Three times again, with nothing new on air: 1 hour, then until restart, then off |
 | **Hold 0.8 s** | **Zero:** learns everything on air for 15 seconds and marks it friendly |
+
+A single press now waits 0.4 s longer to make sure no third press follows.
 
 It is **BOOT** on the NM-CYD-C5 and Waveshare 1.69, the added button on IO27 and IO9 on the Waveshare 1.47, and the click switch on the headless Mini (lights instead of screen). On the Waveshare 1.47, BOOT still changes pages. **PWR** on the Waveshare 1.69 also turns the screen off and on.
 
 **Zero** works like a tare button. Run it from the main menu, which listens for every signal type. Friendly signals stay quiet and disappear from the menu, so a new signal is not hidden behind them. A friendly signal alerts again when it comes right up close. Hold again to add new signals. Hold while everything is quiet to clear the list; restarting clears it too.
 
-> ExpressLRS links cannot be told apart, so zeroing one covers them all until one is very close. The same goes for DJI control links, and for two video transmitters on the same channel.
+**One signal at a time (touch boards):** hold a warning's card on the main menu for about a second (under 1.5 s, which mutes everything) and that signal becomes friendly. Hold a card that shows nothing to forget that kind's friendlies and signal mutes.
+
+**Signal mute** is a Zero with a timer, for a nuisance you can't switch off: a friend's video channel, a fixed camera, a neighbour's link. Everything else still alerts, and a muted signal alerts again when it comes right up close. Zero's hold clears signal mutes too.
+
+> ExpressLRS links cannot be told apart, so zeroing or muting one covers them all until one is very close. The same goes for DJI control links, and for two video transmitters on the same channel. A Remote ID drone that has sent no ID yet from a randomized Bluetooth address has nothing stable to remember, so Zero and Signal mute skip it until its ID arrives.
 ### What the voice says
 
 Each callout is **type + confidence**, never a frequency:
@@ -158,7 +173,16 @@ Each type also has its own tone (digital video plays a rising chime). **Test ale
 
 ### Alerts
 
-Open **Alerts** from the menu or **Settings → Alerts & Sound**. On small screens the list continues on a second page: tap **More**. Changing a setting never sets off an alert; use **Test alerts** to hear and see them.
+Open **Alerts** from the menu. Pick a preset with one tap:
+
+| Preset | What you get |
+|---|---|
+| Normal | Voice, Geiger clicks, screen flash, LED and vibration |
+| Quiet | Screen flash, LED and vibration; no voice or clicks |
+| Stealth | Vibration only (see Stealth below) |
+| Loud | Normal with the voice repeating, volume and sensitivity high |
+
+The preset in force is lit. **Advanced** opens every setting on its own row; change one there and no preset is lit (Advanced shows "custom"). On small screens the list continues on a second page: tap **More**. Changing a setting never sets off an alert; use **Test alerts** to hear and see them.
 
 | Option | Choices | Tip |
 |---|---|---|
@@ -174,6 +198,7 @@ Open **Alerts** from the menu or **Settings → Alerts & Sound**. On small scree
 | Vibration | Off / Alerts / + Geiger | With a vibration motor wired through a MOSFET module to IO4 on the CYD or IO5 on the 1.47. 1 buzz for *possible* / *likely*, 2 for *close*, 3 long ones for *imminent*; *+ Geiger* adds a short buzz per click. Silent when muted, apart from the short buzz that confirms a button press |
 | Vibration level | Low / Medium / High | Motor strength (41 / 68 / 100 % PWM); each buzz starts with a short full-power kick so the motor always spins up |
 | Sensitivity | Low / Medium / High | **Low** = only *close* and *imminent* · **Medium** = from *likely* · **High** = everything, including *possible* |
+| Stealth | On / Off | Voice, clicks, screen flash and LED off, so nothing is seen or heard from a distance; vibration stays on. Your other settings come back when you turn it off |
 
 <p align="center">
   <img src="docs/img/1.21.0/waveshare-c5-touch169/scout-alerts.png" width="240" alt="1.21 voice and sound settings on the Waveshare 1.69">
@@ -202,6 +227,7 @@ Open **Settings → Display** for orientation, wallpaper, button opacity, startu
 - *Quiet but alert, e.g. at a field with friends:* Sensitivity **Low**, Voice repeat **Single**.
 - *Watching for anything new:* Sensitivity **High**, Voice repeat **Limited**, every **2 min**.
 - *Silent, visual only:* Voice **Off**, Geiger clicks **Off**, keep Screen flash **On**.
+- *Not to be noticed:* **Stealth On** with a vibration motor fitted, and press the main button once to turn the screen off.
 
 ## Battery (Waveshare 1.69)
 
@@ -230,7 +256,7 @@ In landscape only the icon is shown. Without a battery the firmware version is s
 
 ### Spectrum
 
-Live trace, peak frequency and waterfall for 2.4 or 5.8 GHz. **Hold** freezes it.
+Live trace, peak frequency and waterfall for 2.4 or 5.8 GHz. **Hold** freezes it. A dashed orange line keeps the strongest frequency since the page opened, and **Max** names it when it differs from the peak now.
 
 <p align="center">
   <img src="docs/img/1.21.0/nm-cyd-c5/scout-spectrum.png" width="240" alt="Spectrum page with the live sweep and waterfall">
@@ -251,6 +277,17 @@ Each aircraft gets a card with its ID, maker, flight status, altitude, speed, he
 ### Signal Log
 
 Up to 32 detections kept across restarts, each with the time it was first logged, last seen and lost. [Set the clock](docs/scanner.md#setting-the-clock) to get real dates and times. Drag to scroll, tap for details, save to microSD as CSV.
+
+## What it cannot see
+
+- **RF-silent drones.** A drone flying a preprogrammed route with its links off, or an FPV on a fiber-optic cable, sends nothing to detect. No RF detector sees them.
+- **Bands outside 2.4 and 5.8 GHz.** 900 MHz control links (ELRS 900, Crossfire), and 1.2, 3.3 and 4.9 GHz video need other hardware.
+- **Field is not bench.** Range, body blocking and antenna angle change everything. Results from a desk do not carry over; use the [field-test tools](tools/field-test) to measure your own.
+- **Indoors and in vehicles** the small onboard antennas lose most of their range.
+
+## Operator location
+
+Remote ID broadcasts the pilot's or takeoff position. SignalScout shows it only on its own screen, never sends it anywhere, and keeps it out of the Signal Log and its CSV. Treat it with care: it can point to people, not just aircraft.
 
 ## Docs
 

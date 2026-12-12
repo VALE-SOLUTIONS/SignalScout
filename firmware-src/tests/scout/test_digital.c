@@ -26,7 +26,18 @@ static void make_symbols(unsigned lag, unsigned period) {
         for (unsigned i = 0; i < period - lag; i++) samples[index + i] = samples[index + i + lag];
 }
 
+/* A digital link must hold a frequency for the dwell time; a wandering centre is the same link. */
+static void test_dwell(void) {
+    scout_rf_dwell_t d = {0};
+    assert(!scout_rf_dwelt(&d, 5745, 1000000) && !scout_rf_dwelt(&d, 5752, 2500000));
+    assert(scout_rf_dwelt(&d, 5748, 3000000));
+    /* A jump to another frequency starts over; so does a gap. */
+    assert(!scout_rf_dwelt(&d, 5800, 3100000) && !scout_rf_dwelt(&d, 5800, 5000000) && scout_rf_dwelt(&d, 5800, 5100000));
+    assert(!scout_rf_dwelt(&d, 0, 5200000) && !scout_rf_dwelt(&d, 5800, 5300000));
+}
+
 int main(int argc, char **argv) {
+    test_dwell();
     for (unsigned i = 0; i < 1024; i++) sine[i] = (int16_t)lround(16383 * sin(i * 6.283185307179586 / 1024));
     if (argc == 3 && !strcmp(argv[2],"elrs")) {
         FILE *file = fopen(argv[1],"rb");

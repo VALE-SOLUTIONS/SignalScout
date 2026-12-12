@@ -103,6 +103,8 @@ static struct {
     scout_control_t control;
     int64_t spectrum_tick, spectrum_updated;
     int16_t spectrum_work[SCOUT_SPEC_W], spectrum_plot[SCOUT_SPEC_W];
+    scout_peak_t spectrum_ever;   /* Spectrum page: the strongest bin since it opened */
+    int16_t spectrum_pick;        /* Spectrum page: the peak picked with < >, -1 = the strongest now */
     unsigned channel, sweeps, skipped_mhz, errors, capture_errors, captures;
     uint16_t manual_mhz, tuner_mhz;
     uint8_t tuner_channel;
@@ -387,8 +389,15 @@ static void scout_rest_end(void) {
 static bool scout_page_restart;   /* scout_reopen_page: restart the scan even between background pages */
 /* A touch starting this soon after a page opens is ignored: a resistive panel can bounce as the finger
  * lifts, and that bounce would tap whatever the new page has under the old button. */
-#define SCOUT_PAGE_QUIET_US 300000
+#define SCOUT_PAGE_QUIET_US 100000   /* touch lift-off is debounced (TOUCH_LIFT_US), so this only covers the redraw */
 static int64_t scout_touch_quiet_until;
+/* Each signal page in its kind's colour: analog video yellow, digital orange, control links green, Remote ID blue. */
+static uint16_t scout_page_accent(void);
+/* The whole page leans to its colour: background, buttons and cards tinted toward the accent. */
+#define SCOUT_THEME_BG(accent) scout_tint(CYD_RGB(10,14,20), (accent), 34)
+#define SCOUT_THEME_BUTTON(accent) scout_tint(CYD_RGB(27,38,54), (accent), 80)
+#define SCOUT_THEME_CARD(accent) scout_tint(CYD_RGB(17,24,35), (accent), 52)
+static bool scout_alert_advanced;   /* Alerts page: the full list instead of the presets (scout_alerts.h) */
 static void scout_open_page(unsigned page) {
     if (scout.page == SCOUT_BENCH && !scout_bench_close()) {
         scout.dirty = true;
@@ -423,6 +432,7 @@ static void scout_open_page(unsigned page) {
     }
     scout.page = page;
     scout.video_full = false;
+    scout_alert_advanced = false;   /* Alerts opens on its presets */
     if (page == SCOUT_SIGNAL_LOG) {
         scout.log_page = 0;
         scout.log_selection = -1;
@@ -435,6 +445,8 @@ static void scout_open_page(unsigned page) {
     scout.tuner_open = false;
     scout.spectrum_valid = false;
     scout.spectrum_held = false;
+    scout.spectrum_ever = (scout_peak_t){0};
+    scout.spectrum_pick = -1;
     scout.waterfall_head = scout.waterfall_count = 0;
     if (page == SCOUT_SPECTRUM || page == SCOUT_SCAN_PAGE || page == SCOUT_CONTROL)
         scout.waterfall = heap_caps_malloc(SCOUT_SPEC_W * SCOUT_WATERFALL_ROWS, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -504,6 +516,7 @@ static void scout_load_indicator(void) {
 }
 /* Settings: flips the LED (sound: false) or Sound (sound: true) setting, saves it, and on
  * switching it on plays the colour test so the result is visible / audible at once. */
+static void scout_apply_mute(void);   /* scout_alerts.h */
 static void scout_toggle_indicator(bool sound) {
     bool *setting = sound ? &scout_sound_on : &scout_led_on;
     nvs_handle_t nvs;
@@ -515,7 +528,7 @@ static void scout_toggle_indicator(bool sound) {
     }
     if (err != ESP_OK) { printf("SCOUT %s save failed: %d\n", sound ? "sound" : "LED", (int)err); return; }
     *setting = !*setting;
-    cyd_indicator_enable(scout_led_on, scout_sound_on);
+    scout_apply_mute();   /* keeps Mute and Stealth in force */
     if (*setting) cyd_indicator_test();
     scout.dirty = true;
 }
@@ -631,6 +644,8 @@ static void scout_navigation_action(int action) {
         } else if (scout.page == SCOUT_SPECTRUM) {
             scout.spectrum_24 = !scout.spectrum_24;
             scout.spectrum_held = false;
+            scout.spectrum_ever = (scout_peak_t){0};
+            scout.spectrum_pick = -1;
             scout.spectrum_valid = false;
             scout.spectrum_step = 0;
             scout.waterfall_head = scout.waterfall_count = 0;
@@ -1000,6 +1015,9 @@ static bool scout_wake(void);
 enum { SCOUT_SWIPE_NONE, SCOUT_SWIPE_LEFT, SCOUT_SWIPE_RIGHT, SCOUT_SWIPE_UP, SCOUT_SWIPE_DOWN };
 static uint8_t scout_swipe;   /* set by scout_touch_gate when a touch moved instead of tapping */
 static int scout_swipe_dy;    /* that swipe's vertical travel in px (negative = upward) */
+static int64_t scout_tap_held_us;   /* how long the last tap was held */
+#define SCOUT_FRIEND_HOLD_US 600000LL   /* a menu card held this long (under the 1.5 s slap): friend / unfriend */
+static void scout_friend_card(unsigned kind, int64_t now);   /* scout_alerts.h */
 #define SCOUT_DOUBLE_TAP_US 400000LL
 static int64_t scout_plot_tap_at;   /* a sweep-strip tap waiting to see if it is a double tap */
 /* The added Back button: press = previous page (known on release), hold 0.7 s = main menu. */
@@ -1027,6 +1045,8 @@ static void scout_input(void) {
     if (scout_swipe) {
         const uint8_t swipe = scout_swipe;
         scout_swipe = SCOUT_SWIPE_NONE;
+        static const char *const swipes[] = {"", "left", "right", "up", "down"};
+        printf("SCOUT INPUT swipe=%s page=%u\n", swipes[swipe], scout.page);
         if (swipe == SCOUT_SWIPE_LEFT && scout_full_view) scout_full_set(SCOUT_FULL_NONE);   /* back to the overview */
         else if (swipe == SCOUT_SWIPE_LEFT && scout.page == SCOUT_MENU) {
             /* Forward swipe on the menu: the page of what is detected (analog > digital > control > RID). */
@@ -1044,17 +1064,16 @@ static void scout_input(void) {
             y = 20;
             down = true;
             scout.touching = false;
-        } else if ((swipe == SCOUT_SWIPE_UP || swipe == SCOUT_SWIPE_DOWN) && scout.page == SCOUT_SIGNAL_LOG) {
-            /* Signal Log: a drag scrolls the entries with the finger (up = later entries), not pages. */
-            if (scout.log_selection < 0 && !scout.log_clear_confirm) {
-                const int rows = SCOUT_LOG_ROWS(cyd_height()), count = (int)scout_log.count;
-                const int travel = abs(scout_swipe_dy) / SCOUT_LOG_ROW_H > 0 ? abs(scout_swipe_dy) / SCOUT_LOG_ROW_H : 1;
-                int first = (int)scout.log_page + (swipe == SCOUT_SWIPE_UP ? travel : -travel);
-                if (first > count - rows) first = count - rows;
-                if (first < 0) first = 0;
-                scout.log_page = (unsigned)first;
-                scout.dirty = true;
-            }
+        } else if ((swipe == SCOUT_SWIPE_UP || swipe == SCOUT_SWIPE_DOWN) && scout.page == SCOUT_SIGNAL_LOG &&
+                   scout.log_selection < 0 && !scout.log_clear_confirm &&
+                   scout_log_scroll((int)scout.log_page, (int)scout_log.count, SCOUT_LOG_ROWS(cyd_height()),
+                                    abs(scout_swipe_dy) / SCOUT_LOG_ROW_H > 0 ? abs(scout_swipe_dy) / SCOUT_LOG_ROW_H : 1,
+                                    swipe == SCOUT_SWIPE_UP) != (int)scout.log_page) {
+            /* Signal Log: a drag scrolls the entries with the finger (up = later entries); at an end it changes page. */
+            scout.log_page = (unsigned)scout_log_scroll((int)scout.log_page, (int)scout_log.count, SCOUT_LOG_ROWS(cyd_height()),
+                                    abs(scout_swipe_dy) / SCOUT_LOG_ROW_H > 0 ? abs(scout_swipe_dy) / SCOUT_LOG_ROW_H : 1,
+                                    swipe == SCOUT_SWIPE_UP);
+            scout.dirty = true;
         } else if ((swipe == SCOUT_SWIPE_UP || swipe == SCOUT_SWIPE_DOWN) && !scout.tuner_open) {
             scout_full_set(SCOUT_FULL_NONE);
             scout_cycle_page(swipe == SCOUT_SWIPE_UP);   /* up: next page, down: previous */
@@ -1070,6 +1089,23 @@ static void scout_input(void) {
     } else if (down && !scout.touching && scout.page == SCOUT_MENU && scout_battery_present && y < 34 && x >= cyd_width() - 80) {
         scout_open_page(SCOUT_BATTERY);   /* the charge in the corner */
         scout.dirty = true;
+    } else if (down && !scout.touching && scout.page == SCOUT_SPECTRUM && y >= SCOUT_BUTTON_Y && y < SCOUT_BUTTON_Y + SCOUT_BUTTON_H) {
+        /* Hold | Next | band. Next steps up the band to the next peak, then back to following the strongest. */
+        const int third = (cyd_width() - 24 - 12) / 3, b = (x - 12) / (third + 6);
+        if (b <= 0) scout_navigation_action(SCOUT_NAV_LEFT);
+        else if (b >= 2) scout_navigation_action(SCOUT_NAV_RIGHT);
+        else if (scout.spectrum_valid) {
+            int from = scout.spectrum_pick;
+            if (from < 0) {
+                from = 0;
+                for (int i = 1; i < SCOUT_SPEC_W; i++) if (scout.spectrum_plot[i] > scout.spectrum_plot[from]) from = i;
+            }
+            const int next = scout_peak_next(scout.spectrum_plot, SCOUT_SPEC_W, from, 1);
+            /* Past the top: the lowest peak, unless that is the strongest, which is where Next started. */
+            const int wrap = next >= 0 ? next : scout_peak_next(scout.spectrum_plot, SCOUT_SPEC_W, -1, 1);
+            scout.spectrum_pick = (int16_t)(scout.spectrum_pick >= 0 && next < 0 ? -1 : wrap);
+        }
+        scout.dirty = true;
     } else if (down && !scout.touching && scout.page == SCOUT_SIGNAL_LOG) {
         scout_log_input(x,y);
     } else if (down && !scout.touching && scout.page == SCOUT_SIGNAL_CAL) {
@@ -1082,7 +1118,11 @@ static void scout_input(void) {
         const int action = single && x >= 12 && x < cyd_width() - 12 &&
                            y >= SCOUT_BUTTON_Y && y < SCOUT_BUTTON_Y + SCOUT_BUTTON_H
             ? SCOUT_NAV_LEFT : scout_navigation(scout.page, x, y, cyd_landscape());
-        if (action == SCOUT_NAV_SCAN_DISPLAY && scout.page == SCOUT_SCAN_PAGE) {
+        const unsigned card = action == SCOUT_NAV_HOME_ANALOG ? CYD_SIGNAL_ANALOG : action == SCOUT_NAV_HOME_DIGITAL ? CYD_SIGNAL_DIGITAL :
+                              action == SCOUT_NAV_CONTROL ? CYD_SIGNAL_CONTROL : action == SCOUT_NAV_REMOTE_ID ? CYD_SIGNAL_REMOTE_ID : 0;
+        if (scout.page == SCOUT_MENU && card && scout_tap_held_us >= SCOUT_FRIEND_HOLD_US) {
+            scout_friend_card(card, esp_timer_get_time());
+        } else if (action == SCOUT_NAV_SCAN_DISPLAY && scout.page == SCOUT_SCAN_PAGE) {
             /* Sweep / waterfall strip: a double tap opens it full screen; a single tap (known once
              * no second one follows) switches sweep <-> waterfall, below. */
             const int64_t now = esp_timer_get_time();
@@ -1184,9 +1224,11 @@ static void scout_labels_row(uint16_t *row, int x, int y, int width,
                               labels[i].text, labels[i].color, labels[i].font);
 }
 
+static bool scout_title_painted;   /* the title bar was painted over: the threat readout goes back on top */
 static void scout_strip(int from, int to, uint16_t bg, bool wallpaper,
                         const scout_bg_label_t *labels, size_t count) {
     const int width = cyd_width(), height = cyd_height();
+    if (from < 36 && to > 4) scout_title_painted = true;
     uint16_t *band = cyd_band();
     for (int y = from; y < to; y += CYD_BAND_LINES) {
         int rows = to - y < CYD_BAND_LINES ? to - y : CYD_BAND_LINES;
@@ -1232,9 +1274,12 @@ static void scout_plot_label(uint16_t *row, int y, int width, const char *view) 
 }
 static void scout_spectrum_draw_at(int X, int Y, int W, int H, const char *view) {
     const uint16_t bg = CYD_RGB(10,14,20), grid = CYD_RGB(25,36,49);
-    const uint16_t fill = CYD_RGB(18,65,69), trace = CYD_RGB(64,218,190);
+    const uint16_t trace = scout_page_accent(), fill = scout_tint(CYD_RGB(10,14,20), trace, 70);   /* teal off the signal pages */
     uint16_t top[CYD_MAX_W];   /* 16 bit: a full-screen portrait sweep is 280 rows */
     const int marker = scout_marker_x(W);
+    /* Spectrum page: a dashed orange line where the strongest signal so far was. */
+    const int ever = scout.page == SCOUT_SPECTRUM && scout.spectrum_ever.valid ? scout.spectrum_ever.bin * W / SCOUT_SPEC_W : -1;
+    const int pick = scout.page == SCOUT_SPECTRUM && scout.spectrum_pick >= 0 ? scout.spectrum_pick * W / SCOUT_SPEC_W : -1;
     for (int x = 0; x < W; x++) {
         int bin = x * SCOUT_SPEC_W / W;
         int32_t value = scout.spectrum_plot[bin];
@@ -1256,6 +1301,8 @@ static void scout_spectrum_draw_at(int X, int Y, int W, int H, const char *view)
                         (y < top[x] && y >= top[x-1])))) color = trace;
                 }
                 if (view && x == marker && y%4<2) color=CYD_RGB(255,192,96);
+                if (x == ever && y%4>=2) color=CYD_RGB(255,120,0);
+                if (x == pick && y%4<2) color=CYD_RGB(238,243,250);   /* the peak picked with < > */
                 row[x] = color;
             }
             scout_plot_label(row, y, W, view);
@@ -1383,7 +1430,7 @@ static void scout_rf_probe(unsigned centre) {
     scout_rf_hit_t *best = menu ? &scout.all.digital.best : &scout.digital.best;
     /* Zeroed signals stay off the menu, and never hide another one on the scanner page. */
     const int64_t probed = esp_timer_get_time();
-    const bool friendly = !cal_digital && (scout_friendly_analog_near(mhz) ||
+    const bool friendly = !cal_digital && (scout_friendly_analog_near(mhz,probed) ||
                           scout_friendly(CYD_SIGNAL_DIGITAL,mhz,scout_digital_level(&hit),probed));
     if (friendly && (menu || best->kind)) return;
     const bool replace = best->kind && !friendly && !cal_digital &&
@@ -1433,6 +1480,7 @@ static void scout_spectrum_step(int64_t now) {
         scout.spectrum_valid=floor!=INT32_MAX;
         scout.spectrum_updated=now;
         if(scout.spectrum_valid) scout.floor_est=floor;
+        if(scout.page==SCOUT_SPECTRUM) scout_peak_update(&scout.spectrum_ever,scout.spectrum_plot,SCOUT_SPEC_W);
         scout.spectrum_step=0;
         if (scout.page == SCOUT_SIGNAL_CAL && scout.cal.tool == SCOUT_CAL_DIGITAL &&
             scout.cal.stage == SCOUT_CAL_CHECK) {
@@ -1470,7 +1518,7 @@ static void scout_draw_scan_channel(bool sweeping) {
     if (scout_full_view) return;   /* no channel strip over a full-screen view */
     const int width = cyd_width();
     const uint16_t white = CYD_RGB(238,243,250), muted = CYD_RGB(145,161,182);
-    const uint16_t backdrop = CYD_RGB(6,9,14);
+    const uint16_t backdrop = scout_tint(CYD_RGB(6,9,14), scout_page_accent(), 34);
     char frequency[24], progress[16];
     const scout_channel_t channel = scout_current_channel();
     const char *detail = scout.video_live ? (scout.video_pal ? "PAL" : "NTSC") : "Video";
@@ -1531,16 +1579,16 @@ static void scout_draw(int64_t now) {
     unsigned mode = scout.scan.mode;
     bool hit = mode == FPV_HIT, locked = mode == FPV_LOCK;
     bool sync = scout.scan.last_sync && now - scout.scan.last_sync < 1000000;
-    const uint16_t bg = CYD_RGB(10,14,20);
+    const uint16_t teal = scout_page_accent(), amber = CYD_RGB(255,192,96);
+    const uint16_t bg = SCOUT_THEME_BG(teal);
     const uint16_t muted = CYD_RGB(145,161,182), white = CYD_RGB(238,243,250);
-    const uint16_t teal = CYD_RGB(64,218,190), amber = CYD_RGB(255,192,96);
-    const uint16_t button = CYD_RGB(27,38,54);
+    const uint16_t button = SCOUT_THEME_BUTTON(teal);
     bool recovering = locked && scout.scan.last_sync &&
         (sync ? sv_v.last_row_us && now - sv_v.last_row_us >= 1000000 :
                 now - scout.scan.last_sync < sv_FRAME_HOLD_US);
     bool error = scout.errors >= 3, lost = locked && (!sync || recovering || scout.rechecking);
     uint16_t accent = error || lost ? amber : teal;
-    uint16_t pill = error || lost ? CYD_RGB(57,40,23) : CYD_RGB(17,48,44);
+    uint16_t pill = accent;   /* solid, with dark text: readable in sunlight */
     const char *status = scout.rechecking ? "Rechecking" : error ? "Error" : scout.comparing ? "Comparing" : hit ? "Detected" : locked ? (recovering ? "Recovering" : sync ? "Locked" : scout.scan.last_sync ? "Sync lost" : "Checking") : mode == FPV_VERIFY ? "Checking" : scout.manual ? "Manual" : "Scanning";
     bool ready = scout_wallpaper_visible() && cyd_frame_ready();
     bool animated = ready && cyd_wallpaper_update(now);
@@ -1566,7 +1614,8 @@ static void scout_draw(int64_t now) {
     if (refresh) {
         const bool compact_title = locked;
         const scout_bg_label_t top[] = {
-            {SCOUT_TOUCH ? (compact_title ? 72 : 78) : SCOUT_TITLE_X,compact_title ? 11 : 8,cyd_landscape() ? "" : "Video",white,
+            {SCOUT_TOUCH ? (compact_title ? 72 : 78) : SCOUT_TITLE_X,compact_title ? 11 : 8,
+             cyd_landscape() ? "" : (hit || locked) && fpv_inverted(scout.scan.polarity) ? "Video INV" : "Video",teal,
              compact_title ? CYD_FONT_SMALL : CYD_FONT_TITLE},
             {12,scale_y,"5.362",muted,CYD_FONT_SMALL},
             {(width-cyd_label_width(middle,CYD_FONT_SMALL))/2,scale_y,middle,white,CYD_FONT_SMALL},
@@ -1596,9 +1645,9 @@ static void scout_draw(int64_t now) {
     }
     const scout_bg_label_t badge[] = {
         {pill_x + (pill_w - cyd_label_width(status, CYD_FONT_SMALL)) / 2,
-         status_y, status, accent, CYD_FONT_SMALL},
+         status_y, status, CYD_RGB(10,14,20), CYD_FONT_SMALL},
         {pill_x + (pill_w - cyd_label_width(strength, CYD_FONT_SMALL)) / 2,
-         21, strength, white, CYD_FONT_SMALL},
+         21, strength, CYD_RGB(10,14,20), CYD_FONT_SMALL},
     };
     scout_pill(pill_x, locked ? 4 : 8, pill_w, locked ? 32 : 24, pill, badge, status_y == 6 ? 2 : 1);
     scout_draw_scan_plot();
@@ -2054,11 +2103,12 @@ static void scout_draw_remote_id(int64_t now) {
     const int width = cyd_width(), height = cyd_height();
     const int top = 64, pitch = SCOUT_NARROW ? 70 : cyd_landscape() ? 42 : 54;
     const unsigned max_shown = (unsigned)((height - top) / pitch);
-    const uint16_t bg = CYD_RGB(10,14,20), button = CYD_RGB(27,38,54), card = CYD_RGB(17,24,35);
+    const uint16_t accent = scout_page_accent();
+    const uint16_t bg = SCOUT_THEME_BG(accent), button = SCOUT_THEME_BUTTON(accent), card = SCOUT_THEME_CARD(accent);
     const uint16_t white = CYD_RGB(238,243,250), muted = CYD_RGB(145,161,182);
     const bool buffered = scout.dirty && cyd_frame_begin();
     if (scout.dirty) {
-        const scout_bg_label_t title[] = {{SCOUT_TITLE_X,8,"RemoteID Check",white,CYD_FONT_TITLE}};
+        const scout_bg_label_t title[] = {{SCOUT_TITLE_X,8,"RemoteID Check",scout_page_accent(),CYD_FONT_TITLE}};
         scout_background(0,41,bg,title,1);
         scout_back_button(button,white);
     }
@@ -2210,7 +2260,9 @@ static void scout_draw_all(int64_t now) {
     const scout_channel_t ch = scout_channels[scout.all.analog_channel];
     if (scout.all.analog_at && now - scout.all.analog_at < SCOUT_ALL_ANALOG_AGE_US &&
         !scout_friendly(CYD_SIGNAL_ANALOG,ch.mhz,SCOUT_LEVEL_LIKELY,now)) {
-        snprintf(analog,sizeof(analog),"%s / %u MHz",ch.name,ch.mhz);
+        if (fpv_inverted(scout.all.analog_polarity))   /* narrow panels drop "MHz" to make room */
+            snprintf(analog,sizeof(analog),SCOUT_NARROW ? "%s / %u INV" : "%s / %u MHz INV",ch.name,ch.mhz);
+        else snprintf(analog,sizeof(analog),"%s / %u MHz",ch.name,ch.mhz);
     }
     if (rf.kind && rf.mhz && !scout_friendly(CYD_SIGNAL_DIGITAL,rf.mhz,scout_digital_level(&rf),now)) {
         const char *label = scout_rf_name(rf.kind);
@@ -2291,8 +2343,8 @@ static void scout_draw_all(int64_t now) {
 static void scout_draw_control_card(int x, int y, int card_w, int height, const char *name, const char *status,
                                     bool active, bool identified, const scout_control_reading_t *signal) {
     const int left = x + 10, right = x + card_w - 10;   /* text inside the card */
-    const uint16_t card=CYD_RGB(17,24,35), white=CYD_RGB(238,243,250);
-    const uint16_t muted=CYD_RGB(145,161,182), teal=CYD_RGB(64,218,190);
+    const uint16_t teal=scout_page_accent(), card=SCOUT_THEME_CARD(teal), white=CYD_RGB(238,243,250);
+    const uint16_t muted=CYD_RGB(145,161,182);
     char prob[16]="Prob --", rssi[18]="RSSI --", lq[14]="LQ --";
     if (active) {
         snprintf(prob,sizeof(prob),"Prob %u%%",scout_control_probability(signal,scout.control.passes));
@@ -2319,10 +2371,16 @@ static void scout_draw_control_card(int x, int y, int card_w, int height, const 
     scout_pill(x,y,card_w,height,card,labels,sizeof(wide)/sizeof(wide[0]));
 }
 
+static uint16_t scout_page_accent(void) {
+    if (scout.page == SCOUT_SCAN_PAGE) return scout.manual ? CYD_RGB(255,120,0) : CYD_RGB(255,210,0);
+    if (scout.page == SCOUT_CONTROL) return CYD_RGB(0,230,90);
+    if (scout.page == SCOUT_REMOTE_ID) return CYD_RGB(40,110,255);
+    return CYD_RGB(64,218,190);
+}
 static void scout_draw_control(bool waterfall_changed) {
     const int width = cyd_width(), height = cyd_height();
     const bool landscape = cyd_landscape();
-    const uint16_t bg = CYD_RGB(10,14,20), button = CYD_RGB(27,38,54);
+    const uint16_t bg = SCOUT_THEME_BG(scout_page_accent()), button = SCOUT_THEME_BUTTON(scout_page_accent());
     const uint16_t white = CYD_RGB(238,243,250), muted = CYD_RGB(145,161,182);
     const scout_control_t *c = &scout.control;
     /* Short screens (320 x 172) put the two cards side by side above the waterfall. */
@@ -2335,7 +2393,7 @@ static void scout_draw_control(bool waterfall_changed) {
     if (full) {
         const char *plot_title = CYD_W < 200 ? "2.4 GHz" : "2.4 GHz waterfall";   /* between 2400 and 2490 */
         const scout_bg_label_t labels[] = {
-            {SCOUT_TITLE_X,8,"Control Links",white,CYD_FONT_TITLE},
+            {SCOUT_TITLE_X,8,"Control Links",scout_page_accent(),CYD_FONT_TITLE},
             {12,scale_y,"2400",muted,CYD_FONT_SMALL},
             {(width-cyd_label_width(plot_title,CYD_FONT_SMALL))/2,scale_y,plot_title,white,CYD_FONT_SMALL},
             {width-12-cyd_label_width("2490",CYD_FONT_SMALL),scale_y,"2490",muted,CYD_FONT_SMALL},
@@ -2360,24 +2418,28 @@ static void scout_draw_spectrum_page(int64_t now) {
     const int width = cyd_width(), height = cyd_height(), plot_h = landscape ? 42 : 60;
     const int axes = SCOUT_SPEC_Y + plot_h + 4, waterfall_y = axes + 31;
     const int waterfall_h = SCOUT_BUTTON_Y - waterfall_y - 8;
-    const int button_w = width / 2 - 18;
     const uint16_t bg = CYD_RGB(10,14,20), button = CYD_RGB(27,38,54);
     const uint16_t white = CYD_RGB(238,243,250), muted = CYD_RGB(145,161,182);
     const uint16_t teal = CYD_RGB(64,218,190), pill = CYD_RGB(17,48,44);
     const char *low = band24 ? "2.400" : "5.362";
     const char *middle = band24 ? "2.445 GHz" : "5.8 GHz";
     const char *high = band24 ? "2.490" : "5.945";
-    char peak[32] = "";
+    char peak[24] = "", max_text[24] = "";
+    const unsigned midpoint = SCOUT_SPEC_W / 2;
+#define SCOUT_BIN_MHZ(bin) (band24 ? SCOUT_BAND_24_LOW + (bin) * (SCOUT_BAND_24_HIGH - SCOUT_BAND_24_LOW) / (SCOUT_SPEC_W - 1) : \
+        (bin) <= midpoint ? SCOUT_BAND_LOW + (bin) * (SCOUT_BAND_MIDDLE - SCOUT_BAND_LOW) / midpoint : \
+        SCOUT_BAND_MIDDLE + ((bin) - midpoint) * (SCOUT_BAND_HIGH - SCOUT_BAND_MIDDLE) / (SCOUT_SPEC_W - 1 - midpoint))
     if (scout.spectrum_valid) {
         unsigned bin = 0;
         for (unsigned i = 1; i < SCOUT_SPEC_W; i++)
             if (scout.spectrum_plot[i] > scout.spectrum_plot[bin]) bin = i;
-        const unsigned midpoint = SCOUT_SPEC_W / 2;
-        const unsigned mhz = band24 ? SCOUT_BAND_24_LOW + bin * (SCOUT_BAND_24_HIGH - SCOUT_BAND_24_LOW) / (SCOUT_SPEC_W - 1) :
-            bin <= midpoint ? SCOUT_BAND_LOW + bin * (SCOUT_BAND_MIDDLE - SCOUT_BAND_LOW) / midpoint :
-            SCOUT_BAND_MIDDLE + (bin - midpoint) * (SCOUT_BAND_HIGH - SCOUT_BAND_MIDDLE) / (SCOUT_SPEC_W - 1 - midpoint);
-        snprintf(peak, sizeof(peak), SCOUT_NARROW ? "%u MHz" : "Peak %u MHz", mhz);   /* beside "Waterfall" */
+        if (scout.spectrum_pick >= 0) bin = (unsigned)scout.spectrum_pick;
+        /* Fixed places so nothing jumps: the peak in the middle between < >, the strongest so far at the right. */
+        snprintf(peak, sizeof(peak), SCOUT_NARROW ? "%u" : "Peak %u", SCOUT_BIN_MHZ(bin));
+        if (scout.spectrum_ever.valid)
+            snprintf(max_text, sizeof(max_text), SCOUT_NARROW ? "Max%u" : "Max %u", SCOUT_BIN_MHZ(scout.spectrum_ever.bin));
     }
+#undef SCOUT_BIN_MHZ
 
     const bool refresh = scout.dirty || !scout.last_draw;
     const bool buffered = refresh && cyd_frame_begin();
@@ -2393,15 +2455,18 @@ static void scout_draw_spectrum_page(int64_t now) {
         scout_round(width-72,8,60,24,8,pill);
         const char *state = scout.spectrum_held ? "Hold" : "Live";
         cyd_label(width-72+(60-cyd_label_width(state,CYD_FONT_SMALL))/2,12,state,teal,pill,CYD_FONT_SMALL);
-        scout_round(12,SCOUT_BUTTON_Y,button_w,SCOUT_BUTTON_H,8,button);
-        scout_round(width/2+6,SCOUT_BUTTON_Y,button_w,SCOUT_BUTTON_H,8,button);
-        scout_center(12,SCOUT_BUTTON_Y+7,button_w,scout.spectrum_held ? "Resume" : "Hold",white,button);
-        scout_center(width/2+6,SCOUT_BUTTON_Y+7,button_w,
-                     SCOUT_NARROW ? (band24 ? "5.8 GHz" : "2.4 GHz") : band24 ? "Use 5.8 GHz" : "Use 2.4 GHz",white,button);
+        /* Three buttons: Hold | Next (peak) | band. */
+        const int third = (width - 24 - 12) / 3;
+        for (int b = 0; b < 3; b++) scout_round(12 + b * (third + 6),SCOUT_BUTTON_Y,third,SCOUT_BUTTON_H,8,button);
+        scout_center(12,SCOUT_BUTTON_Y+7,third,scout.spectrum_held ? "Resume" : "Hold",white,button);
+        scout_center(12 + third + 6,SCOUT_BUTTON_Y+7,third,"Next",white,button);
+        scout_center(12 + 2 * (third + 6),SCOUT_BUTTON_Y+7,third,band24 ? "5.8 GHz" : "2.4 GHz",white,button);
     }
+    const uint16_t picked = scout.spectrum_pick >= 0 ? white : teal;
     const scout_bg_label_t readings[] = {
-        {SCOUT_SPEC_X,axes+15,"Waterfall",muted,CYD_FONT_SMALL},
-        {width-SCOUT_SPEC_X-cyd_label_width(peak,CYD_FONT_SMALL),axes+15,peak,teal,CYD_FONT_SMALL},
+        {SCOUT_SPEC_X,axes+15,SCOUT_NARROW ? "" : "Waterfall",muted,CYD_FONT_SMALL},
+        {(width-cyd_label_width(peak,CYD_FONT_SMALL))/2,axes+15,peak,picked,CYD_FONT_SMALL},
+        {width-SCOUT_SPEC_X-cyd_label_width(max_text,CYD_FONT_SMALL),axes+15,max_text,CYD_RGB(255,120,0),CYD_FONT_SMALL},
     };
     scout_spectrum_draw(plot_h, NULL);
     scout_background(axes+15,waterfall_y,bg,readings,sizeof(readings)/sizeof(readings[0]));
@@ -3420,6 +3485,20 @@ static void scout_indicator_update(int64_t now) {
 static void scout_page_step(int64_t now);
 static void cyd_ui_step(void) {
     if (!scout.up) return;
+    {   /* "SCOUT LOOP": the slowest step each 10 s. Buttons and swipes are sampled once a step, so a slow
+         * step drops short presses and turns swipes into taps. */
+        static int64_t last, window, worst;
+        static unsigned steps;
+        const int64_t t = esp_timer_get_time();
+        if (last && t - last > worst) worst = t - last;
+        last = t;
+        steps++;
+        if (!window) window = t;
+        if (t - window >= 10000000) {
+            printf("SCOUT LOOP steps=%u max_ms=%lld page=%u\n", steps, (long long)(worst / 1000), scout.page);
+            window = t; worst = 0; steps = 0;
+        }
+    }
     if (scout_power_step(esp_timer_get_time())) { scout_smartaudio_active(false); vTaskDelay(pdMS_TO_TICKS(40)); return; }   /* powered down */
     /* Nothing to do but wait, with nobody looking: listening for Remote ID, or the radio resting. */
     const bool waiting = scout_saver != SAVER_OFF && scout_dark && SCOUT_BACKGROUND_PAGE(scout.page) &&
