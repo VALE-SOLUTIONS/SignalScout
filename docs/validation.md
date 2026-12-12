@@ -26,7 +26,9 @@ not yours.
 | Mute stops the vibration motor | Code review and build | Mute with a signal nearby and confirm the motor stays still |
 | Buzzer on IO5 (Waveshare 1.47), speaker or motor set to "Not fitted" | Configuration record and browser tests | Each choice written by the Flasher to a real board |
 | Alert confidence levels | Display scales picked by hand | Known transmitters at known distances |
-| Signal mute (triple press): 10 min, 1 h, until restart, off | Host tests of the timer and the press pattern; builds for all three display boards | A friendly VTX muted on a real board, checked at each step, and the 0.4 s longer single press judged in use |
+| Signal mute (triple press): 10 min, 1 h, until restart, off | Host tests; on the NM-CYD-C5 a triple press during a 5.8 GHz alert muted it (stage 1) | The 1 h and until-restart steps, and the 0.4 s longer single press judged in use |
+| Swipes on resistive touch (NM-CYD-C5): a drag that loses contact for under 60 ms stays one swipe; Signal Log swipes change page at the end of the list | Host tests built from a CYD serial capture | Swipes through the whole page cycle on the CYD, and taps still landing where pressed |
+| Alert presets (Normal, Quiet, Stealth, Loud) and Advanced | Host tests of the preset table | Each preset on a board with speaker, buzzer and motor, and Custom shown after changing one setting |
 | Remote ID grace: a drone back within 90 s is not announced again | Host tests with made-up packets | A real aircraft that drops behind cover and returns |
 | Remote ID packs with one unreadable message | Constructed packs | A real broadcast from a newer protocol version |
 | Digital signals wait 2 s before alerting | Host tests | False digital alerts per hour near busy Wi-Fi, before and after, with tools/field-test |

@@ -28,3 +28,16 @@ static inline unsigned gesture_step(gesture_t *g, bool down, int64_t now) {
     g->down = down;
     return result;
 }
+
+/* A resistive panel loses contact for a few ms mid-drag (seen on the NM-CYD-C5: one swipe arrived as
+ * up to eight touches of 0-30 ms). The touch counts as lifted only after this long without contact. */
+#define TOUCH_LIFT_US 60000LL
+typedef struct { bool down, lost; int64_t lost_at; } touch_lift_t;
+static inline bool touch_lift_step(touch_lift_t *t, bool raw, int64_t now) {
+    if (raw) { t->down = true; t->lost = false; }
+    else if (t->down) {
+        if (!t->lost) { t->lost = true; t->lost_at = now; }
+        else if (now - t->lost_at >= TOUCH_LIFT_US) t->down = false;
+    }
+    return t->down;
+}

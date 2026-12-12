@@ -381,11 +381,13 @@ static bool scout_wake(void) {
  * or when the battery saver turned it off, a touch wakes the screen. A waking or slapping touch is swallowed until released. */
 #define SCOUT_SWIPE_PX 50   /* a touch that moved this far is a swipe, not a tap */
 #define SCOUT_SLAP_STILL_PX 30   /* a slap is a hold that stays put */
-static bool scout_touch_gate(bool down, int *x, int *y) {
+static bool scout_touch_gate(bool raw, int *x, int *y) {
     static bool pressed, swallow, tap;
     static int64_t down_at;
     static int tap_x, tap_y, last_x, last_y, moved;
+    static touch_lift_t lift;
     const int64_t now = esp_timer_get_time();
+    const bool down = touch_lift_step(&lift, raw, now);   /* a drag that skips contact for a moment stays one touch */
     if (tap) { tap = false; return false; }   /* the tap's one-step press ends: the page sees a release */
     if (scout_dark) {
         if (down && !pressed && (scout_auto_dark || (scout_alert_live_at && now - scout_alert_live_at < SCOUT_WAKE_WINDOW_US))) {
@@ -399,7 +401,7 @@ static bool scout_touch_gate(bool down, int *x, int *y) {
         down_at = now; tap_x = last_x = *x; tap_y = last_y = *y; moved = 0;
         if (now < scout_touch_quiet_until) swallow = true;   /* lift-off bounce right after a page change */
     }
-    if (down) {
+    if (raw) {   /* the position is only read while touching */
         scout_active_at = now;
         last_x = *x;
         last_y = *y;

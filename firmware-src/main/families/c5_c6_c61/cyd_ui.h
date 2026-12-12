@@ -1052,17 +1052,16 @@ static void scout_input(void) {
             y = 20;
             down = true;
             scout.touching = false;
-        } else if ((swipe == SCOUT_SWIPE_UP || swipe == SCOUT_SWIPE_DOWN) && scout.page == SCOUT_SIGNAL_LOG) {
-            /* Signal Log: a drag scrolls the entries with the finger (up = later entries), not pages. */
-            if (scout.log_selection < 0 && !scout.log_clear_confirm) {
-                const int rows = SCOUT_LOG_ROWS(cyd_height()), count = (int)scout_log.count;
-                const int travel = abs(scout_swipe_dy) / SCOUT_LOG_ROW_H > 0 ? abs(scout_swipe_dy) / SCOUT_LOG_ROW_H : 1;
-                int first = (int)scout.log_page + (swipe == SCOUT_SWIPE_UP ? travel : -travel);
-                if (first > count - rows) first = count - rows;
-                if (first < 0) first = 0;
-                scout.log_page = (unsigned)first;
-                scout.dirty = true;
-            }
+        } else if ((swipe == SCOUT_SWIPE_UP || swipe == SCOUT_SWIPE_DOWN) && scout.page == SCOUT_SIGNAL_LOG &&
+                   scout.log_selection < 0 && !scout.log_clear_confirm &&
+                   scout_log_scroll((int)scout.log_page, (int)scout_log.count, SCOUT_LOG_ROWS(cyd_height()),
+                                    abs(scout_swipe_dy) / SCOUT_LOG_ROW_H > 0 ? abs(scout_swipe_dy) / SCOUT_LOG_ROW_H : 1,
+                                    swipe == SCOUT_SWIPE_UP) != (int)scout.log_page) {
+            /* Signal Log: a drag scrolls the entries with the finger (up = later entries); at an end it changes page. */
+            scout.log_page = (unsigned)scout_log_scroll((int)scout.log_page, (int)scout_log.count, SCOUT_LOG_ROWS(cyd_height()),
+                                    abs(scout_swipe_dy) / SCOUT_LOG_ROW_H > 0 ? abs(scout_swipe_dy) / SCOUT_LOG_ROW_H : 1,
+                                    swipe == SCOUT_SWIPE_UP);
+            scout.dirty = true;
         } else if ((swipe == SCOUT_SWIPE_UP || swipe == SCOUT_SWIPE_DOWN) && !scout.tuner_open) {
             scout_full_set(SCOUT_FULL_NONE);
             scout_cycle_page(swipe == SCOUT_SWIPE_UP);   /* up: next page, down: previous */

@@ -156,6 +156,25 @@ static void test_saver(void) {
     assert(saver_may_rest(SAVER_MAX, now, now - SAVER_TRACK_US, false));
 }
 
+static void test_touch_lift(void) {
+    touch_lift_t t = {0};
+    /* The CYD capture: a swipe whose contact drops for 20 ms twice stays one touch. */
+    assert(touch_lift_step(&t, true, 1000000));
+    assert(touch_lift_step(&t, false, 1010000));
+    assert(touch_lift_step(&t, false, 1030000));
+    assert(touch_lift_step(&t, true, 1040000));
+    assert(touch_lift_step(&t, false, 1050000));
+    assert(touch_lift_step(&t, true, 1070000));
+    /* A real lift ends it once contact has been gone TOUCH_LIFT_US. */
+    assert(touch_lift_step(&t, false, 1100000));
+    assert(touch_lift_step(&t, false, 1100000 + TOUCH_LIFT_US - 1));
+    assert(!touch_lift_step(&t, false, 1100000 + TOUCH_LIFT_US));
+    assert(!touch_lift_step(&t, false, 2000000));
+    /* A lift at time 0 still counts. */
+    touch_lift_t z = {0};
+    assert(touch_lift_step(&z, true, 0) && touch_lift_step(&z, false, 0) && !touch_lift_step(&z, false, TOUCH_LIFT_US));
+}
+
 static void test_presets(void) {
     const scout_alert_setup_t all = {true, true, true, true, true, 1, 1, 1, 1};
     for (unsigned p = 0; p < SCOUT_PRESETS; p++) assert(scout_preset_match(scout_preset(p), all) == p);
@@ -178,6 +197,7 @@ static void test_presets(void) {
 
 int main(void) {
     test_presets();
+    test_touch_lift();
     test_saver();
     assert(!scout_indicator_rate(false,3000,0));
     assert(!scout_indicator_rate(true,3000,5000001));
