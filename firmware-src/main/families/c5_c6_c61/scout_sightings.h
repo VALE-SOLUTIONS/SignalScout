@@ -49,6 +49,23 @@ static inline uint16_t scout_sighting_observe(const char *id, uint32_t now_s) {
     return scout_sightings.entry[slot].count;
 }
 
+/* One sighting per visit: an ID heard again within gap_us of its last packet is the same visit.
+ * Returns the new count when this is a new visit, else 0. The visit times are RAM only, so after a
+ * restart the first packet of each ID counts again. */
+static int64_t scout_sighting_heard_us[SCOUT_SIGHTING_CAPACITY];
+static inline uint16_t scout_sighting_contact(const char *id, int64_t now_us, int64_t gap_us, uint32_t now_s) {
+    int slot = scout_sighting_find(id);
+    if (slot >= 0 && scout_sighting_heard_us[slot] && now_us - scout_sighting_heard_us[slot] < gap_us) {
+        scout_sighting_heard_us[slot] = now_us;
+        return 0;
+    }
+    /* shortcut: a full list ignores new IDs; evict the least recent if 24 proves too few. */
+    const uint16_t count = scout_sighting_observe(id, now_s);
+    slot = scout_sighting_find(id);
+    if (slot >= 0) scout_sighting_heard_us[slot] = now_us;
+    return count;
+}
+
 #ifdef ESP_PLATFORM
 #include "nvs.h"
 static bool scout_sightings_save(void) {

@@ -8,6 +8,8 @@
 #include "cyd_voice.h"
 #include "button_gesture.h"
 #include "scout_jamming.h"
+#include "scout_sightings.h"
+#include <time.h>
 
 static bool scout_voice_on, scout_flash_on = true, scout_audio_ok, scout_muted, scout_stealth;
 static uint8_t scout_volume = 1, scout_sensitivity = 1, scout_saver;
@@ -74,6 +76,7 @@ static void scout_apply_mute(void) {
 
 static void scout_load_alerts(void) {
     scout_fleet_load();
+    scout_sightings_load();
     scout_audio_ok = scout_options.speaker != PART_NONE && cyd_audio_init();
     uint8_t voice = 1, flash = 1, volume = CONFIG_CYD_C5_VOLUME_DEFAULT, sensitivity = 1, muted = 0, repeat = 0, repeat_min = 1, opacity = 0, vibe = CONFIG_CYD_C5_VIBRATION_DEFAULT, vibe_level = 2, pack = 0, simple = 0, stealth = 0;
     uint8_t saver = SCOUT_DEVICE == DEVICE_TOUCH169 ? SAVER_SCREEN : SAVER_OFF;   /* the board with a battery connector and gauge */
@@ -181,6 +184,13 @@ static unsigned scout_alert_level(unsigned kind, int64_t now, unsigned *key) {
              * coming back within SCOUT_RID_GRACE_US. */
             *key = scout_rid_recall(&scout_rid_contacts, &scout_rid->aircraft[i].packet, now);
             if (scout_rid->aircraft[i].packet.rssi > best) best = scout_rid->aircraft[i].packet.rssi;
+            /* A21: the same serial on another visit (gone longer than the grace period) counts again. */
+            const scout_rid_packet_t *p = &scout_rid->aircraft[i].packet;
+            const uint16_t seen = p->title ? 0 : scout_sighting_contact(p->report.id, now, SCOUT_RID_GRACE_US, (uint32_t)time(NULL));
+            if (seen) {
+                printf("SCOUT RID seen id=%s count=%u\n", p->report.id, seen);
+                if (!scout_sightings_save()) printf("SCOUT RID sightings save failed\n");
+            }
         }
         return *key ? scout_rid_level(best) : SCOUT_LEVEL_NONE;
     }

@@ -11,6 +11,7 @@
 #include "fpv_scan.h"
 #include "scout_video.h"
 #include "scout_spectrum.h"
+#include "scout_sightings.h"
 #include "scout_digital.h"
 #include "scout_navigation.h"
 #include "scout_signal_log.h"
@@ -2226,6 +2227,12 @@ static void scout_draw_remote_id(int64_t now) {
         } else {
             snprintf(details,sizeof(details),"%s  /  %d dBm  /  %u s",transport,p->rssi,age);
             signal[0] = '\0';
+        }
+        /* A21: a serial seen on earlier visits says how often. */
+        const int sighting = p->title ? -1 : scout_sighting_find(p->report.id);
+        if (sighting >= 0 && scout_sightings.entry[sighting].count > 1) {
+            const size_t used = strlen(details);
+            snprintf(details + used, sizeof(details) - used, "  /  %ux", scout_sightings.entry[sighting].count);
         }
         /* Red on the ID too: it stays visible when the details are closed. */
         const uint16_t alarm = !p->title && p->report.status == SCOUT_RID_EMERGENCY ? CYD_RGB(255,70,60) : white;
