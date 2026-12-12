@@ -7,6 +7,15 @@ on:
 permissions:
   contents: read
 jobs:
+  host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup default 1.100.0
+      - run: sh tools/test_rust.sh
+      - run: python3 tools/field-test/test_metrics.py
+      - run: python3 tools/test_signal_log_storage.py
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -44,7 +53,7 @@ jobs:
             build-release/flasher_args.json
             build-release/sdkconfig
   package:
-    needs: build
+    needs: [host, build]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -67,7 +76,7 @@ jobs:
           python tools/package_display_release.py release-artifacts "$GITHUB_SHA"
           mkdir -p offline-packages
           npm pack esptool-js@0.7.1 pako@2.1.0 atob-lite@2.0.0 spark-md5@3.0.2 --pack-destination offline-packages
-          python tools/offline-flasher/build.py offline-packages firmware/SignalScout-1.27.0-Offline-Flasher.html
+          python tools/offline-flasher/build.py offline-packages firmware/SignalScout-1.27.1-Offline-Flasher.html
       - uses: ./.github/actions/check-installer
       - name: Commit checked packages and request publication
         env:
@@ -76,6 +85,6 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add firmware
-          git commit -m 'Package tested SignalScout 1.27.0 display firmware and offline installer'
+          git commit -m 'Package tested SignalScout 1.27.1 display firmware and offline installer'
           git push origin HEAD:main
           gh workflow run release-installer.yml --ref main -f publish=true

@@ -25,7 +25,7 @@ Source revisions and build configuration are recorded under `firmware/variants/`
 
 For an internet-connected install, open the [online installer](https://vale-solutions.github.io/SignalScout/) in desktop Chrome or Edge. Select your exact board model. The page downloads and verifies that board's images before enabling connection. Its **Download offline installer** link saves a self-contained HTML containing all four board packages.
 
-Download the [latest offline installer](https://vale-solutions.github.io/SignalScout/SignalScout-1.27.0-Offline-Flasher.html)
+Download the [latest offline installer](https://vale-solutions.github.io/SignalScout/SignalScout-1.27.1-Offline-Flasher.html)
 and open it directly in desktop Chrome or Edge. It has the same board selector,
 firmware packages and checksum checks. The page runs from disk without an internet
 connection or server.
@@ -56,12 +56,12 @@ release images against their SHA-256 checksums.
 ```powershell
 New-Item -ItemType Directory -Force offline-packages
 npm pack esptool-js@0.7.1 pako@2.1.0 atob-lite@2.0.0 spark-md5@3.0.2 --pack-destination offline-packages
-python tools/offline-flasher/build.py offline-packages SignalScout-1.27.0-Offline-Flasher.html
+python tools/offline-flasher/build.py offline-packages SignalScout-1.27.1-Offline-Flasher.html
 ```
 
 For the hosted online installer, pass `--online`. This writes `index.html`, the
 four packages under `firmware/<board-id>/`, and the versioned
-`SignalScout-1.27.0-Offline-Flasher.html` download next to the online page. It also writes
+`SignalScout-1.27.1-Offline-Flasher.html` download next to the online page. It also writes
 `installer-manifest.json` with the board/image metadata and
 `installer-SHA256SUMS.txt` for the offline HTML and manifest:
 

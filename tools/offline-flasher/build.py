@@ -14,7 +14,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 FIRMWARE = HERE.parents[1] / "firmware"
-INSTALLER_VERSION = "1.27.0"
+INSTALLER_VERSION = "1.27.1"
 OFFLINE_INSTALLER_NAME = f"SignalScout-{INSTALLER_VERSION}-Offline-Flasher.html"
 PACKAGES = {
     "esptool-js-0.7.1": ("2fec38259eaeb65aacfac87806625c2da6d2296da59c6dfaee7debba9f63f6b9", "LICENSE"),
