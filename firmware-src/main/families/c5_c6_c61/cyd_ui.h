@@ -1446,6 +1446,7 @@ static void scout_rf_probe(unsigned centre) {
     if (replace || (named && !best_named) || (named == best_named && shape.contrast > best->contrast)) *best = hit;
 }
 #endif
+static void scout_jamming_step(const int16_t *plot, unsigned n, int64_t now);   /* scout_alerts.h */
 static void scout_spectrum_step(int64_t now) {
     scout.spectrum_tick=now;
     if (!scout.spectrum_step) for(unsigned x=0;x<SCOUT_SPEC_W;x++) scout.spectrum_work[x]=INT16_MIN;
@@ -1488,6 +1489,7 @@ static void scout_spectrum_step(int64_t now) {
         scout.spectrum_updated=now;
         if(scout.spectrum_valid) scout.floor_est=floor;
         if(scout.page==SCOUT_SPECTRUM) scout_peak_update(&scout.spectrum_ever,scout.spectrum_plot,SCOUT_SPEC_W);
+        if(!band24 && scout.page!=SCOUT_SIGNAL_CAL) scout_jamming_step(scout.spectrum_plot,SCOUT_SPEC_W,now);
         scout.spectrum_step=0;
         if (scout.page == SCOUT_SIGNAL_CAL && scout.cal.tool == SCOUT_CAL_DIGITAL &&
             scout.cal.stage == SCOUT_CAL_CHECK) {

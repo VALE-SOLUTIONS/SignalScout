@@ -17,7 +17,7 @@
 typedef struct {
     int16_t baseline[SCOUT_JAM_BINS];
     int64_t elevated_since;
-    bool active;
+    bool active, seeded;
 } scout_jamming_t;
 
 static scout_jamming_t scout_jamming;
@@ -32,10 +32,12 @@ static inline bool scout_jamming_update(const int16_t *plot, unsigned n, int64_t
         if (v == INT16_MIN) continue;
         valid++;
         int16_t *base = &scout_jamming.baseline[b];
-        if (*base == 0) *base = v;
-        else *base += (v - *base) / SCOUT_JAM_BASELINE_ALPHA;
+        if (!scout_jamming.seeded) *base = v;
+        /* An elevated bin keeps its baseline: following it would absorb a real rise before the hold ends. */
         if (v > *base + SCOUT_JAM_RISE_CDB) elevated++;
+        else *base += (v - *base) / SCOUT_JAM_BASELINE_ALPHA;
     }
+    if (valid) scout_jamming.seeded = true;
     const bool broad = valid >= 8 && elevated * 1000 / valid >= SCOUT_JAM_ELEVATED_PERMILLE;
     if (broad) {
         if (!scout_jamming.elevated_since) scout_jamming.elevated_since = now;

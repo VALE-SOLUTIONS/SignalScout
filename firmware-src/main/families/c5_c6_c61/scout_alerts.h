@@ -688,6 +688,8 @@ static void scout_threat_draw(void) {
                         scout.video_full || scout.tuner_open;
     scout_threat_text(text, sizeof(text), hidden ? 0 : scout_threat.kind, scout_threat.key, scout_threat.level);
     if (!hidden && scout_dji_no_rid[scout_threat.kind]) snprintf(text,sizeof(text),"DJI / NO RID HEARD");
+    const bool jam = !hidden && !text[0] && scout_jamming_active();   /* a drone alert outranks it */
+    if (jam) snprintf(text,sizeof(text),"JAMMING");
     const bool changed = strcmp(text, shown) != 0;
     if (!changed && !(text[0] && scout_title_painted)) return;
     scout_title_painted = false;
@@ -700,7 +702,7 @@ static void scout_threat_draw(void) {
     const int x = SCOUT_TOUCH ? 72 : 8, w = cyd_width() - x - 8;
     const int font = cyd_label_width(text, CYD_FONT_UI) <= w - 12 ? CYD_FONT_UI : CYD_FONT_SMALL;
     const scout_bg_label_t label[] = {{x + (w - cyd_label_width(text, font)) / 2, font == CYD_FONT_UI ? 11 : 14, text, CYD_RGB(10,14,20), font}};
-    scout_pill(x, 6, w, 28, colours[scout_threat.kind <= CYD_SIGNAL_REMOTE_ID ? scout_threat.kind : 0], label, 1);
+    scout_pill(x, 6, w, 28, jam ? CYD_RGB(255,96,96) : colours[scout_threat.kind <= CYD_SIGNAL_REMOTE_ID ? scout_threat.kind : 0], label, 1);
 }
 
 static void scout_alerts_step(int64_t now) {
