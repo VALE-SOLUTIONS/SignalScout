@@ -310,10 +310,9 @@ static uint16_t border_colour;
 static unsigned border_strength;
 static bool border_dirty;
 
+static bool border_hits(int x, int y, int w, int h);
 static void border_touch(int x, int y, int w, int h) {
-    if (border_strength && (x < BORDER_W || y < BORDER_W ||
-                            x + w > cyd_width() - BORDER_W || y + h > cyd_height() - BORDER_W))
-        border_dirty = true;   /* the draw covered part of the flash: send it again */
+    if (border_hits(x, y, w, h)) border_dirty = true;   /* the draw covered part of the flash: send it again */
 }
 
 static uint16_t blend(uint16_t wire, uint16_t colour_wire, unsigned alpha) {
@@ -325,21 +324,30 @@ static uint16_t blend(uint16_t wire, uint16_t colour_wire, unsigned alpha) {
     return (uint16_t)(v >> 8 | v << 8);
 }
 
-static void border_strip(int x0, int y0, int sw, int sh) {
+/* The flash over one pixel: quadratic fade, solid at the edge, gone at BORDER_W. */
+static uint16_t border_px(uint16_t px, int x, int y) {
     const int width = cyd_width(), height = cyd_height();
+    int d = x < y ? x : y;
+    if (width - 1 - x < d) d = width - 1 - x;
+    if (height - 1 - y < d) d = height - 1 - y;
+    if (!border_strength || d >= BORDER_W) return px;
+    const unsigned depth = (unsigned)(BORDER_W - d);
+    return blend(px, border_colour, border_strength * depth * depth / (BORDER_W * BORDER_W));
+}
+/* Does a draw of this rectangle reach the flash? */
+static bool border_hits(int x, int y, int w, int h) {
+    return border_strength && (x < BORDER_W || y < BORDER_W ||
+                               x + w > cyd_width() - BORDER_W || y + h > cyd_height() - BORDER_W);
+}
+
+static void border_strip(int x0, int y0, int sw, int sh) {
+    const int width = cyd_width();
     const size_t capacity = CYD_MAX_W * CYD_BAND_LINES;
     size_t n = 0;
     lcd_window(x0, y0, sw, sh);
     for (int y = y0; y < y0 + sh; y++)
         for (int x = x0; x < x0 + sw; x++) {
-            uint16_t px = frame_buf[y * width + x];
-            int d = x < y ? x : y;
-            if (width - 1 - x < d) d = width - 1 - x;
-            if (height - 1 - y < d) d = height - 1 - y;
-            if (border_strength && d < BORDER_W) {   /* quadratic fade: solid at the edge, gone at BORDER_W */
-                const unsigned depth = (unsigned)(BORDER_W - d);
-                px = blend(px, border_colour, border_strength * depth * depth / (BORDER_W * BORDER_W));
-            }
+            uint16_t px = border_px(frame_buf[y * width + x], x, y);
             band_buf[n++] = px;
             if (n == capacity) { lcd_data(band_buf, n * 2); n = 0; }
         }
@@ -409,6 +417,17 @@ static void blit_plain(int x, int y, int w, int h, const uint16_t *px) {
     if (frame_buf && x >= 0 && y >= 0 && w <= cyd_width() - x && h <= cyd_height() - y) {
         for (int row = 0; row < h; row++)   /* keep the shadow copy current */
             memcpy(frame_buf + (y + row) * cyd_width() + x, px + row * w, (size_t)w * sizeof(*px));
+        if (border_hits(x, y, w, h) && tl_buf && w <= CYD_MAX_W) {
+            /* Video and other busy draws: send each row with the flash already blended in, so the flash
+             * stays up and nothing has to be sent twice (the shadow copy stays unflashed). */
+            for (int row = 0; row < h; row++) {
+                if (px + row * w != tl_buf) memcpy(tl_buf, px + row * w, (size_t)w * sizeof(*px));
+                for (int col = 0; col < w; col++) tl_buf[col] = border_px(tl_buf[col], x + col, y + row);
+                lcd_window(x, y + row, w, 1);
+                lcd_data(tl_buf, (size_t)w * 2);
+            }
+            return;
+        }
         border_touch(x, y, w, h);
     }
     lcd_window(x, y, w, h);

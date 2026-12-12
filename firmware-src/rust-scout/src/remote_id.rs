@@ -34,8 +34,24 @@ pub struct Report {
     self_type: u8,
     operator_id: [u8; 21],
     self_id: [u8; 24],
+    /// Vertical speed in decimetres per second (the wire carries 0.5 m/s steps), barometric altitude,
+    /// the operating area's ceiling and floor, and the operator's altitude, all in metres.
+    vspeed_dms: i16, baro_m: i16, ceiling_m: i16, floor_m: i16, op_alt_m: i16,
+    area_count: u16, area_radius_m: u16,
+    /// Accuracy codes straight from the wire (ASTM F3411 tables); 0 is unknown.
+    h_acc: u8, v_acc: u8, s_acc: u8,
+    /// Classification: region (1 EU), category (1 open, 2 specific, 3 certified), class (EU C0 to C6 as 1 to 7).
+    region: u8, category: u8, class: u8,
+    /// Which of the groups above arrived: the MORE_* bits.
+    more: u8,
 }
-const _: () = assert!(core::mem::size_of::<Report>() == 100);
+const _: () = assert!(core::mem::size_of::<Report>() == 120);
+const MORE_VSPEED: u8 = 1;
+const MORE_BARO: u8 = 2;
+const MORE_ACC: u8 = 4;
+const MORE_AREA: u8 = 8;
+const MORE_CLASS: u8 = 16;
+const MORE_OPALT: u8 = 32;
 
 // Presence bits distinguish an explicit empty update from a missing message.
 const BASIC: u8 = 1;
@@ -87,6 +103,17 @@ fn location(bytes: &[u8], out: &mut Report) {
         out.speed_cms = if fast { speed * 75 + 6375 } else { speed * 25 };
         out.fields |= SPEED;
     }
+    // 126 (63 m/s) is the format's "unknown".
+    if bytes[4] as i8 != 126 {
+        out.vspeed_dms = i16::from(bytes[4] as i8) * 5;
+        out.more |= MORE_VSPEED;
+    }
+    if let Some(baro) = metres(&bytes[13..15]) {
+        out.baro_m = baro;
+        out.more |= MORE_BARO;
+    }
+    (out.v_acc, out.h_acc, out.s_acc) = (bytes[19] >> 4, bytes[19] & 15, bytes[20] & 15);
+    if out.v_acc | out.h_acc | out.s_acc != 0 { out.more |= MORE_ACC; }
     let heading = u16::from(bytes[2]) + if bytes[1] & 2 != 0 { 180 } else { 0 };
     if heading <= 360 {
         out.heading = heading % 360;
@@ -129,6 +156,19 @@ fn message(bytes: &[u8], out: &mut Report) -> bool {
                 (out.pilot_lat, out.pilot_lon) = (lat, lon);
                 out.takeoff = bytes[1] & 3 == 0;
                 out.fields |= PILOT;
+            }
+            let count = u16::from_le_bytes([bytes[10], bytes[11]]);
+            if count > 1 || bytes[12] != 0 {
+                (out.area_count, out.area_radius_m) = (count, u16::from(bytes[12]) * 10);
+                out.ceiling_m = metres(&bytes[13..15]).unwrap_or(0);
+                out.floor_m = metres(&bytes[15..17]).unwrap_or(0);
+                out.more |= MORE_AREA;
+            }
+            (out.region, out.category, out.class) = ((bytes[1] >> 2) & 7, bytes[17] >> 4, bytes[17] & 15);
+            if out.region != 0 && out.category | out.class != 0 { out.more |= MORE_CLASS; }
+            if let Some(alt) = metres(&bytes[18..20]) {
+                out.op_alt_m = alt;
+                out.more |= MORE_OPALT;
             }
         }
         _ => {}

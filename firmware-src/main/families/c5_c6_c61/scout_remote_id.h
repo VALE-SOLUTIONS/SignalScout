@@ -2,6 +2,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #define SCOUT_RID_CAPACITY 4
@@ -25,8 +26,37 @@ typedef struct {
     bool serial;    /* the ID is a serial number, so its prefix names the maker */
     uint8_t meta, ua_type, operator_type, self_type;
     char operator_id[21], self_id[24];
+    int16_t vspeed_dms, baro_m, ceiling_m, floor_m, op_alt_m;   /* vertical speed in 0.1 m/s; the rest metres */
+    uint16_t area_count, area_radius_m;
+    uint8_t h_acc, v_acc, s_acc;   /* ASTM F3411 accuracy codes, 0 unknown */
+    uint8_t region, category, class_;   /* region 1 EU; category 1 open, 2 specific, 3 certified; class 1..7 = C0..C6 */
+    uint8_t more;   /* SCOUT_RID_MORE_* */
 } scout_rid_report_t;
-_Static_assert(sizeof(scout_rid_report_t) == 100, "must match the Rust Report");
+_Static_assert(sizeof(scout_rid_report_t) == 120, "must match the Rust Report");
+enum { SCOUT_RID_MORE_VSPEED = 1, SCOUT_RID_MORE_BARO = 2, SCOUT_RID_MORE_ACC = 4, SCOUT_RID_MORE_AREA = 8,
+       SCOUT_RID_MORE_CLASS = 16, SCOUT_RID_MORE_OPALT = 32 };
+
+/* Accuracy bands from the ASTM F3411 tables; "" for unknown or a code the table does not have. */
+static inline const char *scout_rid_hacc_text(unsigned code) {
+    static const char *const t[] = {"","<18 km","<7.4 km","<3.7 km","<1.9 km","<926 m","<556 m","<185 m","<93 m","<30 m","<10 m","<3 m","<1 m"};
+    return code < sizeof(t)/sizeof(t[0]) ? t[code] : "";
+}
+static inline const char *scout_rid_vacc_text(unsigned code) {
+    static const char *const t[] = {"","<150 m","<45 m","<25 m","<10 m","<3 m","<1 m"};
+    return code < sizeof(t)/sizeof(t[0]) ? t[code] : "";
+}
+static inline const char *scout_rid_sacc_text(unsigned code) {
+    static const char *const t[] = {"","<10 m/s","<3 m/s","<1 m/s","<0.3 m/s"};
+    return code < sizeof(t)/sizeof(t[0]) ? t[code] : "";
+}
+/* "EU Open C2"; empty when the drone did not say. */
+static inline void scout_rid_class_text(char *out, size_t size, const scout_rid_report_t *r) {
+    static const char *const cat[] = {"","Open","Specific","Certified"};
+    out[0] = 0;
+    if (!(r->more & SCOUT_RID_MORE_CLASS) || r->region != 1 || r->category > 3) return;
+    if (r->class_ >= 1 && r->class_ <= 7) snprintf(out,size,"EU %s C%u",cat[r->category],r->class_-1);
+    else snprintf(out,size,"EU %s",cat[r->category]);
+}
 enum { SCOUT_RID_BASIC = 1, SCOUT_RID_OPERATOR = 2, SCOUT_RID_SELF = 4, SCOUT_RID_DECODED = 8 };
 extern uint8_t rust_scout_rid_wifi_heard(const uint8_t *, size_t);
 extern bool rust_scout_rid_ble_heard(const uint8_t *, size_t);
@@ -46,6 +76,7 @@ typedef struct {
     int64_t trend_from, trend_at;
     int32_t fast, slow;   /* signal strength averages, 1/256 dB */
     bool trend_ble;
+    uint8_t missed;   /* listening windows in a row that did not hear it (scout_rid_sweep) */
 } scout_rid_entry_t;
 
 /* Bluetooth sends one message per packet: keep what an earlier one said until its kind repeats. */
@@ -72,6 +103,11 @@ static inline void scout_rid_merge(scout_rid_report_t *report, const scout_rid_r
         report->height_m = old->height_m;
         report->speed_cms = old->speed_cms;
         report->heading = old->heading;
+        report->vspeed_dms = old->vspeed_dms;
+        report->baro_m = old->baro_m;
+        report->h_acc = old->h_acc; report->v_acc = old->v_acc; report->s_acc = old->s_acc;
+        report->more = (uint8_t)((report->more & ~(SCOUT_RID_MORE_VSPEED | SCOUT_RID_MORE_BARO | SCOUT_RID_MORE_ACC)) |
+                                 (old->more & (SCOUT_RID_MORE_VSPEED | SCOUT_RID_MORE_BARO | SCOUT_RID_MORE_ACC)));
         report->fields |= old->fields & (SCOUT_RID_POSITION | SCOUT_RID_ALTITUDE | SCOUT_RID_HEIGHT |
                                          SCOUT_RID_SPEED | SCOUT_RID_HEADING);
     }
@@ -79,6 +115,11 @@ static inline void scout_rid_merge(scout_rid_report_t *report, const scout_rid_r
         report->pilot_lat = old->pilot_lat;
         report->pilot_lon = old->pilot_lon;
         report->takeoff = old->takeoff;
+        report->ceiling_m = old->ceiling_m; report->floor_m = old->floor_m; report->op_alt_m = old->op_alt_m;
+        report->area_count = old->area_count; report->area_radius_m = old->area_radius_m;
+        report->region = old->region; report->category = old->category; report->class_ = old->class_;
+        report->more = (uint8_t)((report->more & ~(SCOUT_RID_MORE_AREA | SCOUT_RID_MORE_CLASS | SCOUT_RID_MORE_OPALT)) |
+                                 (old->more & (SCOUT_RID_MORE_AREA | SCOUT_RID_MORE_CLASS | SCOUT_RID_MORE_OPALT)));
         report->fields |= old->fields & SCOUT_RID_PILOT;
     }
 }
@@ -117,6 +158,43 @@ static inline bool scout_rid_same_radio(const scout_rid_packet_t *a, const scout
     return (a->transport == 3) == (b->transport == 3) && !memcmp(a->source, b->source, sizeof(a->source));
 }
 
+/* The all-signal cycle listens in one window at a time, so a contact is not heard again for a whole
+ * cycle and an entry has to outlive the 30 s expiry. After each window, ones that stayed silent
+ * through two windows in a row are gone for good: their alarm stops now, not 30 s later.
+ * Returns how many were dropped. */
+#define SCOUT_RID_MISSED_WINDOWS 2
+static inline unsigned scout_rid_sweep(scout_rid_entry_t list[SCOUT_RID_CAPACITY], int64_t window_start) {
+    unsigned dropped = 0;
+    for (unsigned i = 0; i < SCOUT_RID_CAPACITY; i++) {
+        if (!list[i].seen || list[i].seen >= window_start) continue;
+        if (++list[i].missed >= SCOUT_RID_MISSED_WINDOWS) { list[i].seen = 0; dropped++; }
+    }
+    return dropped;
+}
+
+/* What the menu card says about live contacts: "2 reports now" while one was heard in the last few
+ * seconds, otherwise how long ago the newest one was. */
+#define SCOUT_RID_LIVE_US 6000000LL
+static inline void scout_rid_now_text(char *out, size_t size, unsigned count, int64_t newest_age_us, const char *noun) {
+    char text[64];
+    if (!size) return;
+    if (!count) { out[0] = 0; return; }
+    if (count > 99) count = 99;
+    const unsigned age = newest_age_us > 99000000LL ? 99 : (unsigned)(newest_age_us / 1000000);
+    if (newest_age_us < SCOUT_RID_LIVE_US) snprintf(text, sizeof(text), "%u %.20s%s now", count, noun, count == 1 ? "" : "s");
+    else snprintf(text, sizeof(text), "%u %.20s%s, last %us ago", count, noun, count == 1 ? "" : "s", age);
+    snprintf(out, size, "%.*s", (int)size - 1, text);
+}
+/* Age of the newest entry that is fresh, or -1. */
+static inline int64_t scout_rid_newest_age(const scout_rid_entry_t list[SCOUT_RID_CAPACITY], int64_t now) {
+    int64_t best = -1;
+    for (unsigned i = 0; i < SCOUT_RID_CAPACITY; i++) {
+        if (!list[i].seen || now - list[i].seen >= SCOUT_RID_EXPIRY_US) continue;
+        if (best < 0 || now - list[i].seen < best) best = now - list[i].seen;
+    }
+    return best;
+}
+
 /* Update the matching entry, or replace the oldest one. */
 static inline void scout_rid_store(scout_rid_entry_t list[SCOUT_RID_CAPACITY], scout_rid_packet_t packet, int64_t now) {
     unsigned slot = 0;
@@ -136,6 +214,7 @@ static inline void scout_rid_store(scout_rid_entry_t list[SCOUT_RID_CAPACITY], s
     if (!known) list[slot] = (scout_rid_entry_t){0};
     list[slot].packet = packet;
     list[slot].seen = now;
+    list[slot].missed = 0;
     scout_rid_trend_add(&list[slot], now);
 }
 
