@@ -7,7 +7,17 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
-
+#ifndef SCOUT_ALERT_RAM   /* as in scout_zero.h: RTC RAM on boards without PSRAM, where main RAM is full */
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
+#if !defined(ESP_PLATFORM) || CONFIG_SPIRAM
+#define SCOUT_ALERT_RAM
+#else
+#include "esp_attr.h"
+#define SCOUT_ALERT_RAM RTC_DATA_ATTR
+#endif
+#endif
 #define SCOUT_SIGHTING_CAPACITY 24
 #define SCOUT_SIGHTING_ID_LEN 21
 
@@ -22,7 +32,7 @@ typedef struct {
     scout_sighting_t entry[SCOUT_SIGHTING_CAPACITY];
 } scout_sightings_t;
 
-static scout_sightings_t scout_sightings;
+static SCOUT_ALERT_RAM scout_sightings_t scout_sightings;
 static bool scout_sightings_dirty;
 
 static inline int scout_sighting_find(const char *id) {
@@ -52,7 +62,7 @@ static inline uint16_t scout_sighting_observe(const char *id, uint32_t now_s) {
 /* One sighting per visit: an ID heard again within gap_us of its last packet is the same visit.
  * Returns the new count when this is a new visit, else 0. The visit times are RAM only, so after a
  * restart the first packet of each ID counts again. */
-static int64_t scout_sighting_heard_us[SCOUT_SIGHTING_CAPACITY];
+static SCOUT_ALERT_RAM int64_t scout_sighting_heard_us[SCOUT_SIGHTING_CAPACITY];
 static inline uint16_t scout_sighting_contact(const char *id, int64_t now_us, int64_t gap_us, uint32_t now_s) {
     int slot = scout_sighting_find(id);
     if (slot >= 0 && scout_sighting_heard_us[slot] && now_us - scout_sighting_heard_us[slot] < gap_us) {

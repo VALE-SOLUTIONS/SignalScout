@@ -7,7 +7,17 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <limits.h>
-
+#ifndef SCOUT_ALERT_RAM   /* as in scout_zero.h: RTC RAM on boards without PSRAM, where main RAM is full */
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
+#if !defined(ESP_PLATFORM) || CONFIG_SPIRAM
+#define SCOUT_ALERT_RAM
+#else
+#include "esp_attr.h"
+#define SCOUT_ALERT_RAM RTC_DATA_ATTR
+#endif
+#endif
 #define SCOUT_JAM_BINS 64
 #define SCOUT_JAM_ELEVATED_PERMILLE 400   /* 40 % of bins must be up */
 #define SCOUT_JAM_RISE_CDB 800            /* 8 dB over baseline */
@@ -20,7 +30,7 @@ typedef struct {
     bool active, seeded;
 } scout_jamming_t;
 
-static scout_jamming_t scout_jamming;
+static SCOUT_ALERT_RAM scout_jamming_t scout_jamming;
 
 /* Feed one finished sweep (plot in 0.01 dB, INT16_MIN = empty). Returns true if jamming is active. */
 static inline bool scout_jamming_update(const int16_t *plot, unsigned n, int64_t now) {
