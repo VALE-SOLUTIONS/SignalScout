@@ -175,6 +175,24 @@ static void test_touch_lift(void) {
     assert(touch_lift_step(&z, true, 0) && touch_lift_step(&z, false, 0) && !touch_lift_step(&z, false, TOUCH_LIFT_US));
 }
 
+static void test_friend(void) {
+    scout_zero_t z = {0};
+    /* A hold on a warning card: the signal becomes a friend, a second hold on the same signal adds nothing. */
+    assert(scout_friend_add(&z, CYD_SIGNAL_ANALOG, 5809, SCOUT_LEVEL_LIKELY));
+    assert(!scout_friend_add(&z, CYD_SIGNAL_ANALOG, 5805, SCOUT_LEVEL_LIKELY));   /* same transmitter, next channel */
+    assert(z.count == 1 && !z.entry[0].until);
+    /* A signal mute on a signal turns into a friend instead of a second entry. */
+    assert(scout_hush_add(&z, CYD_SIGNAL_DIGITAL, 5740, SCOUT_LEVEL_LIKELY, 1000000));
+    assert(z.entry[1].until);
+    assert(scout_friend_add(&z, CYD_SIGNAL_DIGITAL, 5745, SCOUT_LEVEL_LIKELY));
+    assert(z.count == 2 && !z.entry[1].until);
+    assert(scout_friend_add(&z, CYD_SIGNAL_CONTROL, 1, SCOUT_LEVEL_LIKELY));
+    /* A hold on an empty card forgets only that kind. */
+    assert(scout_zero_forget(&z, CYD_SIGNAL_ANALOG) == 1);
+    assert(z.count == 2 && z.entry[0].kind == CYD_SIGNAL_DIGITAL && z.entry[1].kind == CYD_SIGNAL_CONTROL);
+    assert(scout_zero_forget(&z, CYD_SIGNAL_ANALOG) == 0);
+}
+
 static void test_presets(void) {
     const scout_alert_setup_t all = {true, true, true, true, true, 1, 1, 1, 1};
     for (unsigned p = 0; p < SCOUT_PRESETS; p++) assert(scout_preset_match(scout_preset(p), all) == p);
@@ -198,6 +216,7 @@ static void test_presets(void) {
 int main(void) {
     test_presets();
     test_touch_lift();
+    test_friend();
     test_saver();
     assert(!scout_indicator_rate(false,3000,0));
     assert(!scout_indicator_rate(true,3000,5000001));

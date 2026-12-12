@@ -260,22 +260,49 @@ static void scout_zero_step(int64_t now) {
 }
 /* Signal mute (triple press): whatever is alerting now stays quiet for 10 minutes. Pressed again
  * with nothing new on air it steps the same signals to an hour, until restart, then lifts it. */
-static void scout_hush_press(int64_t now) {
+/* Mark what kind k has alerting now: as a 10 minute signal mute, or as a friend. Returns how many were new. */
+static unsigned scout_mark(unsigned k, int64_t now, bool as_friend) {
     unsigned key, added = 0;
+    const unsigned level = scout_alert_level(k, now, &key);
+    if (!level) return 0;
+#define SCOUT_MARK(key_, level_) (added += as_friend ? scout_friend_add(&scout_zero, k, (key_), (level_)) \
+                                                  : scout_hush_add(&scout_zero, k, (key_), (level_), now))
+    if (k == CYD_SIGNAL_CONTROL) {
+        for (unsigned bit = 1; bit <= 2; bit <<= 1)
+            if (key & bit) SCOUT_MARK(bit, level);
+    } else if (k == CYD_SIGNAL_REMOTE_ID) {
+        for (unsigned i = 0; scout_rid && i < SCOUT_RID_CAPACITY; ++i)
+            if (scout_rid_wanted(&scout_rid->aircraft[i], now) && scout_rid_stable(&scout_rid->aircraft[i].packet))
+                SCOUT_MARK(scout_rid_key(&scout_rid->aircraft[i].packet), scout_rid_level(scout_rid->aircraft[i].packet.rssi));
+    } else SCOUT_MARK(key, level);
+#undef SCOUT_MARK
+    return added;
+}
+/* A hold on a menu card: what that card warns about becomes friendly. Held on a card with nothing to
+ * warn about (friends are hidden), that kind's friends and signal mutes are forgotten. */
+static void scout_friend_card(unsigned k, int64_t now) {
+    static const char *const kinds[] = {"", "Analog", "Digital", "Control", "Remote ID"};
+    char text[40];
     cyd_audio_stop();
-    for (unsigned k = CYD_SIGNAL_ANALOG; k < SCOUT_KINDS; k++) {
-        const unsigned level = scout_alert_level(k, now, &key);
-        if (!level) continue;
-        if (k == CYD_SIGNAL_CONTROL) {
-            for (unsigned bit = 1; bit <= 2; bit <<= 1)
-                if (key & bit) added += scout_hush_add(&scout_zero, k, bit, level, now);
-        } else if (k == CYD_SIGNAL_REMOTE_ID) {
-            for (unsigned i = 0; scout_rid && i < SCOUT_RID_CAPACITY; ++i)
-                if (scout_rid_wanted(&scout_rid->aircraft[i], now) && scout_rid_stable(&scout_rid->aircraft[i].packet))
-                    added += scout_hush_add(&scout_zero, k, scout_rid_key(&scout_rid->aircraft[i].packet),
-                                            scout_rid_level(scout_rid->aircraft[i].packet.rssi), now);
-        } else added += scout_hush_add(&scout_zero, k, key, level, now);
+    const unsigned added = scout_mark(k, now, true);
+    if (added) {
+        snprintf(text, sizeof(text), "%s: %u friendly", kinds[k], added);
+        scout_say(CYD_VOICE_IGNORED);
+        scout_toast(text, CYD_RGB(64,218,190), now);
+    } else {
+        const unsigned gone = scout_zero_forget(&scout_zero, k);
+        scout_said[k].key = 0;   /* a forgotten friend is announced again */
+        snprintf(text, sizeof(text), gone ? "%s friendlies cleared" : "%s: no friendlies", kinds[k]);
+        if (gone) scout_say(CYD_VOICE_REACKNOWLEDGED);
+        scout_toast(text, CYD_RGB(255,192,96), now);
     }
+    printf("SCOUT ALERT friend kind=%u added=%u\n", k, added);
+    scout_redraw_page();
+}
+static void scout_hush_press(int64_t now) {
+    unsigned added = 0;
+    cyd_audio_stop();
+    for (unsigned k = CYD_SIGNAL_ANALOG; k < SCOUT_KINDS; k++) added += scout_mark(k, now, false);
     static const char *const stages[] = {"Signal mute off", "Muted for 10 min", "Muted for 1 hour", "Muted until restart"};
     unsigned stage = SCOUT_HUSH_10_MIN;
     if (!added) {
@@ -423,6 +450,7 @@ static bool scout_touch_gate(bool raw, int *x, int *y) {
     if (abs(dy) >= SCOUT_SWIPE_PX) { scout_swipe = dy < 0 ? SCOUT_SWIPE_UP : SCOUT_SWIPE_DOWN; scout_swipe_dy = dy; return false; }
     *x = tap_x;
     *y = tap_y;
+    scout_tap_held_us = now - down_at;
     tap = true;
     return true;
 }

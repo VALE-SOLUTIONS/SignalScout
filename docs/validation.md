@@ -28,6 +28,8 @@ not yours.
 | Alert confidence levels | Display scales picked by hand | Known transmitters at known distances |
 | Signal mute (triple press): 10 min, 1 h, until restart, off | Host tests; on the NM-CYD-C5 a triple press during a 5.8 GHz alert muted it (stage 1) | The 1 h and until-restart steps, and the 0.4 s longer single press judged in use |
 | Swipes on resistive touch (NM-CYD-C5): a drag that loses contact for under 60 ms stays one swipe; Signal Log swipes change page at the end of the list | Host tests built from a CYD serial capture | Swipes through the whole page cycle on the CYD, and taps still landing where pressed |
+| Friend or unfriend one signal: hold its menu card about 1 s | Host tests of the friend list | A friendly VTX added and removed this way on the CYD, and a hold over 1.5 s still muting |
+| Spectrum < > peak stepping | Host tests with a made-up sweep | Two or more real transmitters on the band, checking every one is reached and noise is skipped |
 | Alert presets (Normal, Quiet, Stealth, Loud) and Advanced | Host tests of the preset table | Each preset on a board with speaker, buzzer and motor, and Custom shown after changing one setting |
 | Remote ID grace: a drone back within 90 s is not announced again | Host tests with made-up packets | A real aircraft that drops behind cover and returns |
 | Remote ID packs with one unreadable message | Constructed packs | A real broadcast from a newer protocol version |

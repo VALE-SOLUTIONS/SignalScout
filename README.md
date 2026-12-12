@@ -33,7 +33,8 @@ adds a Battery saver, and Mute now covers vibration. [Release notes](docs/releas
 - A returning Remote ID drone (within 90 s) is not announced again as a new one
 - Digital signals must stay on air 2 s before they alert, which keeps passing Wi-Fi bursts quiet
 - INV marks analog video sent upside down, a sign the pilot is hiding the feed
-- Spectrum peak hold: the strongest frequency so far stays marked
+- Spectrum peak hold: the strongest frequency so far stays marked (orange, Max at the right); < > beside the peak step through the other peaks, a tap on the peak goes back to the strongest
+- Each signal page in its colour: analog video yellow, digital orange, control links green, Remote ID blue
 - [Field-test tools](tools/field-test) that turn a serial capture into detection rate, time to alert and false callouts per hour
 - Several signals at once take turns on the LED and screen edge, each in its own color
 - Power button (blank screen / power off)
@@ -145,6 +146,8 @@ A single press now waits 0.4 s longer to make sure no third press follows.
 It is **BOOT** on the NM-CYD-C5 and Waveshare 1.69, the added button on IO27 and IO9 on the Waveshare 1.47, and the click switch on the headless Mini (lights instead of screen). On the Waveshare 1.47, BOOT still changes pages. **PWR** on the Waveshare 1.69 also turns the screen off and on.
 
 **Zero** works like a tare button. Run it from the main menu, which listens for every signal type. Friendly signals stay quiet and disappear from the menu, so a new signal is not hidden behind them. A friendly signal alerts again when it comes right up close. Hold again to add new signals. Hold while everything is quiet to clear the list; restarting clears it too.
+
+**One signal at a time (touch boards):** hold a warning's card on the main menu for about a second (under 1.5 s, which mutes everything) and that signal becomes friendly. Hold a card that shows nothing to forget that kind's friendlies and signal mutes.
 
 **Signal mute** is a Zero with a timer, for a nuisance you can't switch off: a friend's video channel, a fixed camera, a neighbour's link. Everything else still alerts, and a muted signal alerts again when it comes right up close. Zero's hold clears signal mutes too.
 

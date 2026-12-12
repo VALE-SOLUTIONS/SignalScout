@@ -20,7 +20,26 @@ static void test_peak(void) {
     assert(ever.bin == 6 && ever.level == 400);
 }
 
+static void test_peak_next(void) {
+    int16_t plot[60];
+    for (unsigned i = 0; i < 60; i++) plot[i] = (int16_t)(i % 3 * 20);   /* noise, under 3 dB */
+    plot[10] = 900; plot[11] = 700;                 /* signal A at 10 */
+    plot[30] = 500; plot[31] = 500;                 /* flat-topped B: its first bin, 30 */
+    plot[50] = 1200;                                /* C, the strongest */
+    plot[52] = 1000;                                /* a shoulder of C within the span: not a peak */
+    assert(scout_peak_next(plot, 60, 50, -1) == 30);
+    assert(scout_peak_next(plot, 60, 30, -1) == 10);
+    assert(scout_peak_next(plot, 60, 10, -1) == -1);   /* nothing below A */
+    assert(scout_peak_next(plot, 60, 10, 1) == 30);
+    assert(scout_peak_next(plot, 60, 30, 1) == 50);
+    assert(scout_peak_next(plot, 60, 50, 1) == -1);
+    assert(scout_peak_next(plot, 60, -1, 1) == 10);    /* from the left edge */
+    for (unsigned i = 0; i < 60; i++) plot[i] = INT16_MIN;
+    assert(scout_peak_next(plot, 60, 0, 1) == -1);     /* no sweep yet */
+}
+
 int main(void) {
+    test_peak_next();
     test_peak();
     assert(scout_frequency_x(SCOUT_BAND_LOW*1000)==0);
     assert(scout_frequency_x(SCOUT_BAND_MIDDLE*1000)==SCOUT_SPEC_W/2);

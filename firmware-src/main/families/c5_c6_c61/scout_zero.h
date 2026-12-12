@@ -67,6 +67,30 @@ static inline void scout_zero_add(scout_zero_t *zero, unsigned kind, uint32_t ke
     zero->entry[zero->count++].level = (uint8_t)level;
 }
 
+/* Friend one signal (a hold on its menu card). A signal mute on it becomes a friend. Returns true
+ * if it was not a friend already. */
+static inline bool scout_friend_add(scout_zero_t *zero, unsigned kind, uint32_t key, unsigned level) {
+    for (unsigned i = 0; i < zero->count; i++)
+        if (zero->entry[i].kind == kind && scout_zero_near(kind, key, zero->entry[i].key)) {
+            if (level > zero->entry[i].level) zero->entry[i].level = (uint8_t)level;
+            if (!zero->entry[i].until) return false;
+            zero->entry[i].until = 0;
+            return true;
+        }
+    const unsigned before = zero->count;
+    scout_zero_add(zero, kind, key, level);
+    return zero->count > before;
+}
+/* Forget every friend and signal mute of one kind. Returns how many went. */
+static inline unsigned scout_zero_forget(scout_zero_t *zero, unsigned kind) {
+    unsigned kept = 0;
+    for (unsigned i = 0; i < zero->count; i++)
+        if (zero->entry[i].kind != kind) zero->entry[kept++] = zero->entry[i];
+    const unsigned gone = zero->count - kept;
+    zero->count = kept;
+    return gone;
+}
+
 /* Signal mute. Expired mutes give their slots back first; a Zero friend is never shortened. */
 static inline void scout_hush_prune(scout_zero_t *zero, uint32_t second) {
     unsigned kept = 0;

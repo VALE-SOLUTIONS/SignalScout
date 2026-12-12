@@ -16,6 +16,24 @@ static inline void scout_peak_update(scout_peak_t *ever, const int16_t *plot, un
     if (plot[bin] == INT16_MIN || (ever->valid && plot[bin] <= ever->level)) return;
     *ever = (scout_peak_t){.level = plot[bin], .bin = (uint16_t)bin, .valid = 1};
 }
+/* Spectrum page < >: the next peak below (dir -1) or above (dir +1) bin from, or -1 if none. A peak is
+ * the highest bin within SCOUT_PEAK_SPAN either side (the first of a flat top) and stands
+ * SCOUT_PEAK_RISE (0.01 dB) over the sweep's floor, so the noise between signals is skipped. */
+#define SCOUT_PEAK_SPAN 4
+#define SCOUT_PEAK_RISE 300
+static inline int scout_peak_next(const int16_t *plot, unsigned n, int from, int dir) {
+    int16_t floor = INT16_MAX;
+    for (unsigned i = 0; i < n; i++) if (plot[i] != INT16_MIN && plot[i] < floor) floor = plot[i];
+    if (floor == INT16_MAX) return -1;
+    for (int i = from + dir; i >= 0 && i < (int)n; i += dir) {
+        if (plot[i] == INT16_MIN || plot[i] - floor < SCOUT_PEAK_RISE) continue;
+        bool top = true;
+        for (int j = i - SCOUT_PEAK_SPAN; top && j <= i + SCOUT_PEAK_SPAN; j++)
+            if (j >= 0 && j < (int)n && j != i && (plot[j] > plot[i] || (j < i && plot[j] == plot[i]))) top = false;
+        if (top) return i;
+    }
+    return -1;
+}
 #ifdef SCOUT_RUST_CORE
 extern int rust_scout_frequency_x(int);
 extern void rust_scout_spectrum_add(int16_t *,unsigned,const int16_t *);
