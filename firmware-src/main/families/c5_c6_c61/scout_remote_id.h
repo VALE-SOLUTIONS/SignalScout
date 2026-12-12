@@ -26,8 +26,37 @@ typedef struct {
     bool serial;    /* the ID is a serial number, so its prefix names the maker */
     uint8_t meta, ua_type, operator_type, self_type;
     char operator_id[21], self_id[24];
+    int16_t vspeed_dms, baro_m, ceiling_m, floor_m, op_alt_m;   /* vertical speed in 0.1 m/s; the rest metres */
+    uint16_t area_count, area_radius_m;
+    uint8_t h_acc, v_acc, s_acc;   /* ASTM F3411 accuracy codes, 0 unknown */
+    uint8_t region, category, class_;   /* region 1 EU; category 1 open, 2 specific, 3 certified; class 1..7 = C0..C6 */
+    uint8_t more;   /* SCOUT_RID_MORE_* */
 } scout_rid_report_t;
-_Static_assert(sizeof(scout_rid_report_t) == 100, "must match the Rust Report");
+_Static_assert(sizeof(scout_rid_report_t) == 120, "must match the Rust Report");
+enum { SCOUT_RID_MORE_VSPEED = 1, SCOUT_RID_MORE_BARO = 2, SCOUT_RID_MORE_ACC = 4, SCOUT_RID_MORE_AREA = 8,
+       SCOUT_RID_MORE_CLASS = 16, SCOUT_RID_MORE_OPALT = 32 };
+
+/* Accuracy bands from the ASTM F3411 tables; "" for unknown or a code the table does not have. */
+static inline const char *scout_rid_hacc_text(unsigned code) {
+    static const char *const t[] = {"","<18 km","<7.4 km","<3.7 km","<1.9 km","<926 m","<556 m","<185 m","<93 m","<30 m","<10 m","<3 m","<1 m"};
+    return code < sizeof(t)/sizeof(t[0]) ? t[code] : "";
+}
+static inline const char *scout_rid_vacc_text(unsigned code) {
+    static const char *const t[] = {"","<150 m","<45 m","<25 m","<10 m","<3 m","<1 m"};
+    return code < sizeof(t)/sizeof(t[0]) ? t[code] : "";
+}
+static inline const char *scout_rid_sacc_text(unsigned code) {
+    static const char *const t[] = {"","<10 m/s","<3 m/s","<1 m/s","<0.3 m/s"};
+    return code < sizeof(t)/sizeof(t[0]) ? t[code] : "";
+}
+/* "EU Open C2"; empty when the drone did not say. */
+static inline void scout_rid_class_text(char *out, size_t size, const scout_rid_report_t *r) {
+    static const char *const cat[] = {"","Open","Specific","Certified"};
+    out[0] = 0;
+    if (!(r->more & SCOUT_RID_MORE_CLASS) || r->region != 1 || r->category > 3) return;
+    if (r->class_ >= 1 && r->class_ <= 7) snprintf(out,size,"EU %s C%u",cat[r->category],r->class_-1);
+    else snprintf(out,size,"EU %s",cat[r->category]);
+}
 enum { SCOUT_RID_BASIC = 1, SCOUT_RID_OPERATOR = 2, SCOUT_RID_SELF = 4, SCOUT_RID_DECODED = 8 };
 extern uint8_t rust_scout_rid_wifi_heard(const uint8_t *, size_t);
 extern bool rust_scout_rid_ble_heard(const uint8_t *, size_t);
@@ -74,6 +103,11 @@ static inline void scout_rid_merge(scout_rid_report_t *report, const scout_rid_r
         report->height_m = old->height_m;
         report->speed_cms = old->speed_cms;
         report->heading = old->heading;
+        report->vspeed_dms = old->vspeed_dms;
+        report->baro_m = old->baro_m;
+        report->h_acc = old->h_acc; report->v_acc = old->v_acc; report->s_acc = old->s_acc;
+        report->more = (uint8_t)((report->more & ~(SCOUT_RID_MORE_VSPEED | SCOUT_RID_MORE_BARO | SCOUT_RID_MORE_ACC)) |
+                                 (old->more & (SCOUT_RID_MORE_VSPEED | SCOUT_RID_MORE_BARO | SCOUT_RID_MORE_ACC)));
         report->fields |= old->fields & (SCOUT_RID_POSITION | SCOUT_RID_ALTITUDE | SCOUT_RID_HEIGHT |
                                          SCOUT_RID_SPEED | SCOUT_RID_HEADING);
     }
@@ -81,6 +115,11 @@ static inline void scout_rid_merge(scout_rid_report_t *report, const scout_rid_r
         report->pilot_lat = old->pilot_lat;
         report->pilot_lon = old->pilot_lon;
         report->takeoff = old->takeoff;
+        report->ceiling_m = old->ceiling_m; report->floor_m = old->floor_m; report->op_alt_m = old->op_alt_m;
+        report->area_count = old->area_count; report->area_radius_m = old->area_radius_m;
+        report->region = old->region; report->category = old->category; report->class_ = old->class_;
+        report->more = (uint8_t)((report->more & ~(SCOUT_RID_MORE_AREA | SCOUT_RID_MORE_CLASS | SCOUT_RID_MORE_OPALT)) |
+                                 (old->more & (SCOUT_RID_MORE_AREA | SCOUT_RID_MORE_CLASS | SCOUT_RID_MORE_OPALT)));
         report->fields |= old->fields & SCOUT_RID_PILOT;
     }
 }

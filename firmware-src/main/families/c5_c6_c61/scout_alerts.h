@@ -715,7 +715,7 @@ static void scout_threat_draw(void) {
     scout_pill(x, 6, w, 28, jam ? CYD_RGB(255,96,96) : colours[scout_threat.kind <= CYD_SIGNAL_REMOTE_ID ? scout_threat.kind : 0], label, 1);
 }
 
-/* A18: while hunting, a click that comes faster the stronger the hunted signal is. Mute and Stealth apply. */
+/* A18: while tracking, a click that comes faster the stronger the tracked signal is. Mute and Stealth apply. */
 static void scout_hunt_click(int64_t now) {
     static int64_t next_at;
     if (!scout_hunt_active() || scout.page != SCOUT_SPECTRUM || !scout_out().clicks) { next_at = 0; return; }
