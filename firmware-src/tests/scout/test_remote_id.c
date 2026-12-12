@@ -365,6 +365,42 @@ static void test_sweep(void) {
 }
 
 /* The menu card says whether the contact is live now, not that it was recent. */
+static void test_more_fields(void) {
+    uint8_t loc[25] = {0x12,0x20};   /* airborne */
+    loc[4] = (uint8_t)-6;            /* climb: -3 m/s */
+    loc[13] = 0x30; loc[14] = 0x08;  /* baro raw 2096: 48 m */
+    loc[19] = 0x6a;                  /* vertical <1 m, horizontal <10 m */
+    loc[20] = 0x03;                  /* speed <1 m/s */
+    scout_rid_report_t r = ble_message(loc);
+    assert(r.more & SCOUT_RID_MORE_VSPEED && r.vspeed_dms == -30);
+    assert(r.more & SCOUT_RID_MORE_BARO && r.baro_m == 48);
+    assert(r.more & SCOUT_RID_MORE_ACC && r.h_acc == 10 && r.v_acc == 6 && r.s_acc == 3);
+    assert(!strcmp(scout_rid_hacc_text(r.h_acc),"<10 m") && !strcmp(scout_rid_vacc_text(r.v_acc),"<1 m"));
+    loc[4] = 126; loc[13] = loc[14] = 0; loc[19] = loc[20] = 0;
+    r = ble_message(loc);
+    assert(!(r.more & (SCOUT_RID_MORE_VSPEED | SCOUT_RID_MORE_BARO | SCOUT_RID_MORE_ACC)));   /* unknowns stay unset */
+
+    uint8_t sys[25] = {0x42,0x04};   /* region 1 (EU) */
+    sys[10] = 3; sys[12] = 50;       /* 3 aircraft, 500 m radius */
+    sys[13] = 0xe8; sys[14] = 0x08;  /* ceiling raw 2280: 140 m */
+    sys[15] = 0xd0; sys[16] = 0x07;  /* floor raw 2000: 0 m */
+    sys[17] = 0x13;                  /* open, class 3 = C2 */
+    sys[18] = 0x30; sys[19] = 0x08;  /* operator altitude 48 m */
+    r = ble_message(sys);
+    char text[24];
+    scout_rid_class_text(text,sizeof(text),&r);
+    assert(!strcmp(text,"EU Open C2"));
+    assert(r.more & SCOUT_RID_MORE_AREA && r.area_count == 3 && r.area_radius_m == 500 && r.ceiling_m == 140 && r.floor_m == 0);
+    assert(r.more & SCOUT_RID_MORE_OPALT && r.op_alt_m == 48);
+
+    /* A later message of the other kind keeps what an earlier one said. */
+    scout_rid_report_t loc_only = ble_message(loc), merged = loc_only;
+    scout_rid_merge(&merged,&r);
+    assert(merged.more & SCOUT_RID_MORE_CLASS && merged.area_count == 3);
+    scout_rid_merge(&r,&loc_only);
+    assert(r.more & SCOUT_RID_MORE_CLASS);
+}
+
 static void test_now_text(void) {
     const int64_t s = 1000000;
     char t[48];
@@ -403,6 +439,7 @@ int main(void) {
     test_recall();
     test_sweep();
     test_now_text();
+    test_more_fields();
     const uint8_t pack[28] = {0xf2,25,1,0x02,0x12,'T','E','S','T','-','R','I','D'};
     uint8_t beacon[71] = {0x80};
     const uint8_t vendor[] = {221,33,0xfa,0x0b,0xbc,0x0d,0};

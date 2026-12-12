@@ -1120,15 +1120,15 @@ static void scout_input(void) {
         scout.dirty = true;
     } else if (down && !scout.touching && scout.page == SCOUT_SPECTRUM && scout.spectrum_valid &&
                y >= SCOUT_SPEC_Y + (cyd_landscape() ? 42 : 60) + 16 && y < SCOUT_SPEC_Y + (cyd_landscape() ? 42 : 60) + 35) {
-        /* A18: a tap on the Peak readout row hunts that peak (the picked one, else the strongest); again stops. */
+        /* A18: a tap on the Peak readout row tracks that peak (the picked one, else the strongest); again stops. */
         if (scout_hunt_active()) scout_hunt_stop();
         else {
             int bin = scout.spectrum_pick;
             if (bin < 0) { bin = 0; for (int i = 1; i < SCOUT_SPEC_W; i++) if (scout.spectrum_plot[i] > scout.spectrum_plot[bin]) bin = i; }
             scout_hunt_start(0, scout.spectrum_plot[bin], esp_timer_get_time());
             scout_hunt.bin = (uint16_t)bin;
-            scout.spectrum_pick = (int16_t)bin;   /* the Peak readout shows the hunted frequency */
-            printf("SCOUT HUNT start bin=%d\n", bin);
+            scout.spectrum_pick = (int16_t)bin;   /* the Peak readout shows the tracked frequency */
+            printf("SCOUT TRACK start bin=%d\n", bin);
         }
         scout.dirty = true;
     } else if (down && !scout.touching && scout.page == SCOUT_SPECTRUM && y >= SCOUT_BUTTON_Y && y < SCOUT_BUTTON_Y + SCOUT_BUTTON_H) {
@@ -1146,7 +1146,7 @@ static void scout_input(void) {
             /* Past the top: the lowest peak, unless that is the strongest, which is where Next started. */
             const int wrap = next >= 0 ? next : scout_peak_next(scout.spectrum_plot, SCOUT_SPEC_W, -1, 1);
             scout.spectrum_pick = (int16_t)(scout.spectrum_pick >= 0 && next < 0 ? -1 : wrap);
-            if (scout_hunt_active()) {   /* hunting: Next moves the hunt; back at "strongest" it stops */
+            if (scout_hunt_active()) {   /* tracking: Next moves the track; back at "strongest" it stops */
                 if (scout.spectrum_pick < 0) scout_hunt_stop();
                 else { scout_hunt_start(0, scout.spectrum_plot[scout.spectrum_pick], esp_timer_get_time()); scout_hunt.bin = (uint16_t)scout.spectrum_pick; }
             }
@@ -2089,7 +2089,7 @@ static void scout_rid_distance(char *out, size_t size, const scout_rid_report_t 
     else snprintf(out,size,"%u km",metres / 1000);
 }
 
-enum { SCOUT_RID_LINES = 12 };
+enum { SCOUT_RID_LINES = 17 };
 /* What a card says under its heading, as small text lines; returns how many were filled. */
 static unsigned scout_rid_details(const scout_rid_entry_t *entry, int64_t now, char lines[SCOUT_RID_LINES][48]) {
     static const char *const states[] = {"","On ground","Airborne","EMERGENCY","Remote ID fault"};
@@ -2145,6 +2145,26 @@ static unsigned scout_rid_details(const scout_rid_entry_t *entry, int64_t now, c
         if (SCOUT_NARROW) strcpy(lines[n++],"Drone");
         snprintf(lines[n++],48,"%s%s",SCOUT_NARROW ? "" : "Drone  ",place);
     }
+    if (r->more & (SCOUT_RID_MORE_BARO | SCOUT_RID_MORE_VSPEED)) {
+        char baro[16] = "", climb[20] = "";
+        if (r->more & SCOUT_RID_MORE_BARO) snprintf(baro,sizeof(baro),"Baro %d m",r->baro_m);
+        if (r->more & SCOUT_RID_MORE_VSPEED)
+            snprintf(climb,sizeof(climb),"Climb %+d.%u m/s",r->vspeed_dms/10,(unsigned)(r->vspeed_dms < 0 ? -r->vspeed_dms : r->vspeed_dms)%10);
+        snprintf(lines[n++],48,"%s%s%s",baro,*baro && *climb ? "   " : "",climb);
+    }
+    if (r->more & SCOUT_RID_MORE_ACC) {
+        char acc[40] = "";
+        snprintf(acc,sizeof(acc),"Acc %s",scout_rid_hacc_text(r->h_acc));
+        if (*scout_rid_vacc_text(r->v_acc)) snprintf(acc+strlen(acc),sizeof(acc)-strlen(acc)," / %s",scout_rid_vacc_text(r->v_acc));
+        if (r->h_acc | r->v_acc) snprintf(lines[n++],48,"%s",acc);
+        if (*scout_rid_sacc_text(r->s_acc) && !SCOUT_NARROW) snprintf(lines[n++],48,"Speed acc %s",scout_rid_sacc_text(r->s_acc));
+    }
+    char klass[24];
+    scout_rid_class_text(klass,sizeof(klass),r);
+    if (*klass) snprintf(lines[n++],48,"Class: %s",klass);
+    if (r->more & SCOUT_RID_MORE_AREA)
+        snprintf(lines[n++],48,"Area r%u m  %d to %d m%s",r->area_radius_m,r->floor_m,r->ceiling_m,r->area_count > 1 ? "  swarm" : "");
+    if (r->more & SCOUT_RID_MORE_OPALT) snprintf(lines[n++],48,"Pilot alt %d m",r->op_alt_m);
     if (r->fields & SCOUT_RID_PILOT) {
         const char *who = r->takeoff ? "Takeoff" : "Pilot";
         if (r->fields & SCOUT_RID_POSITION) scout_rid_distance(distance,sizeof(distance),r);
@@ -2561,7 +2581,7 @@ static void scout_draw_spectrum_page(int64_t now) {
             snprintf(max_text, sizeof(max_text), SCOUT_NARROW ? "Max%u" : "Max %u", SCOUT_BIN_MHZ(scout.spectrum_ever.bin));
     }
 #undef SCOUT_BIN_MHZ
-    /* A18 hunting: the level now at the left, the best this hunt at the right (whole dB). */
+    /* A18 tracking: the level now at the left, the best this track at the right (whole dB). */
     char hunt_now[20] = "";
     const bool hunting = scout_hunt_active();
     if (hunting) {
@@ -2581,7 +2601,7 @@ static void scout_draw_spectrum_page(int64_t now) {
         scout_background(0,height,bg,labels,sizeof(labels)/sizeof(labels[0]));
         scout_back_button(button,white);
         scout_round(width-72,8,60,24,8,pill);
-        const char *state = hunting ? "Hunt" : scout.spectrum_held ? "Hold" : "Live";
+        const char *state = hunting ? "Track" : scout.spectrum_held ? "Hold" : "Live";
         cyd_label(width-72+(60-cyd_label_width(state,CYD_FONT_SMALL))/2,12,state,teal,pill,CYD_FONT_SMALL);
         /* Three buttons: Hold | Next (peak) | band. */
         const int third = (width - 24 - 12) / 3;
