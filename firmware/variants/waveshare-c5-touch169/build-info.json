@@ -1,10 +1,10 @@
 {
   "board": "waveshare-c5-touch169",
-  "sourceRef": "10384ac9fcb8d3d16fc3db026bc50c2c26cd69f6",
+  "sourceRef": "95b295f66742bdb7fef54546aa169cf89c46f6e3",
   "idfVersion": "v6.0.2",
-  "version": "1.27.0",
+  "version": "1.27.1",
   "sdkconfigSha256": "5418a65d54a9eff628c1bffaaa515b989157ec9d6baee7dcfedbe440f385e43e",
   "embeddedPersonalWallpaper": false,
-  "baseline": "Jamming, track mode, repeat sightings, LTE 46 mute and INV fix; docs/releases/v1.27.0.md",
+  "baseline": "Round 5 scanner fixes and expanded Remote ID; docs/releases/v1.27.1.md",
   "validation": "CI host tests and firmware build passed; exact hardware validation pending."
 }
