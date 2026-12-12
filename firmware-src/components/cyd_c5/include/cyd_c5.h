@@ -205,6 +205,7 @@ static inline uint16_t cyd_rgb(unsigned r, unsigned g, unsigned b) {
 esp_err_t cyd_init(void);
 /* Run the SD setup after the shared SPI bus opens, before sending LCD commands. */
 esp_err_t cyd_init_with_bus_hook(void (*setup)(void));
+esp_err_t cyd_init_dark_with_bus_hook(void (*setup)(void));
 /* Re-claim the LCD/touch pads after another driver reset or rerouted them. */
 void cyd_reclaim_pins(void);
 

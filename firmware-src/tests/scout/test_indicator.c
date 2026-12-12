@@ -149,6 +149,12 @@ static void test_saver(void) {
     assert(saver_screen(SAVER_SCREEN, SAVER_DIM_US) == SCREEN_DIM);
     assert(saver_screen(SAVER_MAX, SAVER_DARK_US - 1) == SCREEN_DIM);
     assert(saver_screen(SAVER_MAX, SAVER_DARK_US) == SCREEN_OFF);
+    /* Touch-board timeout is independent of the radio saver. */
+    assert(saver_touch_screen(SAVER_OFF, 30, SAVER_DIM_US - 1) == SCREEN_FULL);
+    assert(saver_touch_screen(SAVER_OFF, 30, SAVER_DIM_US) == SCREEN_OFF);
+    assert(saver_touch_screen(SAVER_SCREEN, 60, SAVER_DIM_US) == SCREEN_DIM);
+    assert(saver_touch_screen(SAVER_SCREEN, 60, 60000000) == SCREEN_OFF);
+    assert(saver_touch_screen(SAVER_MAX, 0, 300000000) == SCREEN_FULL);
     const int64_t now = 100000000;
     assert(saver_may_rest(SAVER_MAX, now, 0, false));
     assert(!saver_may_rest(SAVER_SCREEN, now, 0, false) && !saver_may_rest(SAVER_OFF, now, 0, false));

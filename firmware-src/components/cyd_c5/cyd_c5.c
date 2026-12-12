@@ -697,14 +697,15 @@ void cyd_touch_calibrate(bool force) {
 /* ------------------------------------------------------------- init */
 esp_err_t cyd_init(void) { return cyd_init_with_bus_hook(NULL); }
 
-esp_err_t cyd_init_with_bus_hook(void (*setup)(void)) {
+static esp_err_t cyd_init_panel(void (*setup)(void), bool light) {
+    gpio_reset_pin(CYD_PIN_BL);
+    gpio_set_level(CYD_PIN_BL, 0);
+    gpio_set_direction(CYD_PIN_BL, GPIO_MODE_OUTPUT);
     if (!band_buf) band_buf = heap_caps_malloc(CYD_MAX_XFER, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
     if (!band_buf) return ESP_ERR_NO_MEM;
     cyd_frame_ready();   /* from the first draw on, the PSRAM frame buffer shadows the screen */
     if (!tl_buf) tl_buf = heap_caps_malloc(CYD_MAX_W * sizeof(*tl_buf), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-    gpio_reset_pin(CYD_PIN_BL);
     ctl_pins();
-    gpio_set_level(CYD_PIN_BL, 0);
     esp_err_t e = bus_open();
     if (e != ESP_OK) return e;
 #if CYD_TOUCH_I2C
@@ -738,6 +739,8 @@ esp_err_t cyd_init_with_bus_hook(void (*setup)(void)) {
     lcd_cmd(0x13, NULL, 0);                  /* NORON */
     cyd_fill(0, 0, cyd_width(), cyd_height(), CYD_BLACK);
     lcd_cmd(0x29, NULL, 0);                  /* DISPON */
-    cyd_backlight(true);
+    if (light) cyd_backlight(true);
     return ESP_OK;
 }
+esp_err_t cyd_init_with_bus_hook(void (*setup)(void)) { return cyd_init_panel(setup, true); }
+esp_err_t cyd_init_dark_with_bus_hook(void (*setup)(void)) { return cyd_init_panel(setup, false); }

@@ -74,6 +74,11 @@ static void scout_apply_mute(void) {
     cyd_vibrate_geiger(scout_vibe == SCOUT_VIBE_GEIGER && out.vibrate);
 }
 
+enum { SCOUT_TIMEOUT_OFF, SCOUT_TIMEOUT_30S, SCOUT_TIMEOUT_1M, SCOUT_TIMEOUT_2M, SCOUT_TIMEOUT_5M, SCOUT_TIMEOUT_COUNT };
+static const uint16_t scout_timeout_seconds[] = {0, 30, 60, 120, 300};
+static const char *const scout_timeout_labels[] = {"Off", "30 s", "1 min", "2 min", "5 min"};
+static uint8_t scout_timeout = SCOUT_TIMEOUT_2M;
+
 static void scout_load_alerts(void) {
     scout_fleet_load();
     scout_sightings_load();
@@ -96,6 +101,11 @@ static void scout_load_alerts(void) {
         nvs_get_u8(nvs, "pack", &pack);
         nvs_get_u8(nvs, "voice_style", &simple);
         nvs_get_u8(nvs, "saver", &saver);
+        if (SCOUT_TOUCH) {
+            uint8_t timeout;
+            if (nvs_get_u8(nvs, "screen_timeout", &timeout) == ESP_OK && timeout < SCOUT_TIMEOUT_COUNT)
+                scout_timeout = timeout;
+        }
         nvs_get_u8(nvs, "stealth", &stealth);
         nvs_close(nvs);
     }
@@ -434,7 +444,9 @@ static void scout_screen_step(int64_t now) {
     /* Live video, the bench and a calibration are watched without touching anything. */
     if ((scout.page == SCOUT_SCAN_PAGE && scout.video_live) || scout.page == SCOUT_BENCH || scout.page == SCOUT_SIGNAL_CAL)
         scout_active_at = now;
-    const unsigned level = saver_screen(scout_saver, now - scout_active_at);
+    const int64_t idle = now - scout_active_at;
+    const unsigned level = SCOUT_TOUCH ? saver_touch_screen(scout_saver, scout_timeout_seconds[scout_timeout], idle) :
+                                         saver_screen(scout_saver, idle);
     if (level == SCREEN_OFF) { scout_set_dark(true); scout_auto_dark = true; return; }
     if ((level == SCREEN_DIM) != dim) { dim = !dim; cyd_backlight_dim(dim); }
 }
@@ -944,9 +956,10 @@ static void scout_draw_rows(const char *title, const scout_row_t *rows, unsigned
         const int y = SCOUT_ALERT_Y + (int)i * pitch, text_y = y + (row_h - 16) / 2;
         scout_round(16,y,card_w,row_h,row_h < 26 ? 7 : 9,button);
         if (!rows[i].value) { scout_center(16,text_y,card_w,rows[i].name,white,button); continue; }
-        cyd_label(28,text_y,rows[i].name,muted,button,CYD_FONT_UI);
-        cyd_label(16+card_w-12-cyd_label_width(rows[i].value,CYD_FONT_UI),text_y,rows[i].value,
-                  rows[i].on ? teal : muted,button,CYD_FONT_UI);
+        const cyd_font_t font = SCOUT_TOUCH && row_h < 18 ? CYD_FONT_SMALL : CYD_FONT_UI;
+        cyd_label(28,text_y,rows[i].name,muted,button,font);
+        cyd_label(16+card_w-12-cyd_label_width(rows[i].value,font),text_y,rows[i].value,
+                  rows[i].on ? teal : muted,button,font);
     }
     if (buffered) cyd_frame_end(0,0);
     scout.dirty = false;
@@ -1019,7 +1032,7 @@ static void scout_alerts_input(int x, int y) {
 
 /* Display rows; the list depends on the board (SD wallpapers, touch calibration). */
 enum { SCOUT_DISP_ORIENTATION, SCOUT_DISP_FLIP, SCOUT_DISP_WALLPAPER, SCOUT_DISP_NEXT_IMAGE, SCOUT_DISP_OPACITY,
-       SCOUT_DISP_START, SCOUT_DISP_TOUCH_CAL, SCOUT_DISP_SAVER, SCOUT_DISP_BATTERY, SCOUT_DISP_CLOCK, SCOUT_DISP_ROWS };
+       SCOUT_DISP_START, SCOUT_DISP_TOUCH_CAL, SCOUT_DISP_SAVER, SCOUT_DISP_TIMEOUT, SCOUT_DISP_BATTERY, SCOUT_DISP_CLOCK, SCOUT_DISP_ROWS };
 static unsigned scout_display_rows(uint8_t rows[SCOUT_DISP_ROWS]) {
     unsigned n = 0;
     rows[n++] = SCOUT_DISP_ORIENTATION;
@@ -1029,6 +1042,7 @@ static unsigned scout_display_rows(uint8_t rows[SCOUT_DISP_ROWS]) {
     if (cyd_frame_ready()) rows[n++] = SCOUT_DISP_OPACITY;
     rows[n++] = SCOUT_DISP_START;
     if (CONFIG_CYD_C5_TOUCH && !CYD_TOUCH_I2C) rows[n++] = SCOUT_DISP_TOUCH_CAL;
+    if (SCOUT_TOUCH) rows[n++] = SCOUT_DISP_TIMEOUT;
     rows[n++] = SCOUT_DISP_SAVER;
     if (scout_battery_present) rows[n++] = SCOUT_DISP_BATTERY;
     rows[n++] = SCOUT_DISP_CLOCK;
@@ -1108,6 +1122,7 @@ static void scout_draw_settings_page(void) {
             case SCOUT_DISP_START: rows[i] = (scout_row_t){"Start page", scout_start_pages[scout.start_page].label, true}; break;
             case SCOUT_DISP_TOUCH_CAL: rows[i] = (scout_row_t){"Calibrate touch", NULL, false}; break;
             case SCOUT_DISP_SAVER: rows[i] = (scout_row_t){"Battery saver", savers[scout_saver], scout_saver != 0}; break;
+            case SCOUT_DISP_TIMEOUT: rows[i] = (scout_row_t){"Screen timeout", scout_timeout_labels[scout_timeout], scout_timeout != SCOUT_TIMEOUT_OFF}; break;
             case SCOUT_DISP_BATTERY: rows[i] = (scout_row_t){"Battery", NULL, false}; break;
             case SCOUT_DISP_CLOCK: rows[i] = (scout_row_t){"Clock", NULL, false}; break;
             }
@@ -1186,6 +1201,10 @@ static void scout_settings_input(int x, int y) {
         case SCOUT_DISP_START: scout_navigation_action(SCOUT_NAV_START_PAGE); break;
         case SCOUT_DISP_TOUCH_CAL: scout_navigation_action(SCOUT_NAV_CALIBRATE); break;
         case SCOUT_DISP_SAVER: scout_set_saver((scout_saver + 1u) % SAVER_COUNT); break;
+        case SCOUT_DISP_TIMEOUT:
+            scout_timeout = (uint8_t)((scout_timeout + 1u) % SCOUT_TIMEOUT_COUNT);
+            scout_alert_save("screen_timeout", scout_timeout);
+            break;
         case SCOUT_DISP_BATTERY: scout_open_page(SCOUT_BATTERY); break;
         case SCOUT_DISP_CLOCK: scout_open_page(SCOUT_CLOCK); break;
         }
