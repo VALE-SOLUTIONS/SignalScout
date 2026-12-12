@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "scout_mute_ranges.h"
 
 /* SCOUT_RF_DJI: the 15 kHz OFDM of OcuSync before O4. LTE in the same band has the same timing, hence "-like". */
 enum { SCOUT_RF_NONE, SCOUT_RF_UNKNOWN, SCOUT_RF_O4, SCOUT_RF_AVATAR, SCOUT_RF_DJI };
@@ -39,6 +40,11 @@ extern unsigned scout_elrs_chirps(const uint32_t *, size_t, const int16_t *, sco
 
 static inline bool scout_rf_near(unsigned a, unsigned b) {
     return a > b ? a - b <= 5 : b - a <= 5;
+}
+
+/* True if this digital centre is inside any user mute range (including the LTE preset). */
+static inline bool scout_rf_muted(uint16_t mhz) {
+    return scout_mute_covers(mhz);
 }
 
 static inline bool scout_rf_finish_sweep(scout_rf_track_t *track) {
@@ -78,7 +84,7 @@ static inline bool scout_rf_finish_sweep(scout_rf_track_t *track) {
 #define SCOUT_RF_DWELL_US 2000000LL
 typedef struct { uint16_t mhz; int64_t since; } scout_rf_dwell_t;
 static inline bool scout_rf_dwelt(scout_rf_dwell_t *d, unsigned mhz, int64_t now) {
-    if (!mhz) { *d = (scout_rf_dwell_t){0}; return false; }
+    if (!mhz || scout_rf_muted(mhz)) { *d = (scout_rf_dwell_t){0}; return false; }
     const unsigned gap = mhz > d->mhz ? mhz - d->mhz : d->mhz - mhz;
     if (!d->mhz || gap > 15) d->since = now;   /* a centre wanders a few MHz between sweeps */
     d->mhz = (uint16_t)mhz;
