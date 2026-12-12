@@ -12,6 +12,7 @@ The combined SignalScout firmware is distributed under [GPL-3.0-only](../LICENSE
 | Inter font | See [SIL Open Font License 1.1](../tools/fonts/OFL.txt). The generated glyph atlas carries the same license. |
 | PNG and GIF decoding | [stb_image 2.34](https://github.com/nothings/stb/blob/1da9ade1e66195252114f5da497f244704a6c58d/stb_image.h), by Sean Barrett and contributors. The vendored header retains the upstream license. |
 | Drone name and serial prefix lists | From [Fieldwatch](https://github.com/OffGridPete/Fieldwatch) by Off Grid Pete LLC, [MIT](../licenses/Fieldwatch-LICENSE.txt). |
+| Drone maker address blocks, French drone ID decoding | Prefix list and decoder behaviour from [RFSentinel](https://github.com/CIS-C0/RFSentinel), GPL-3.0; registrants re-checked against the IEEE registry. French beacon layout from [droneID_FR](https://github.com/khancyr/droneID_FR) by Pierre Kancir, GPL-3.0-or-later. Both rewritten in Rust for SignalScout. |
 | Offline installer | [esptool-js and its dependencies](../tools/offline-flasher), with their licenses embedded in the offline HTML. |
 
 The C5VRX-derived receiver adapts the earlier NM-CYD-C5 LCD port's FM discriminator, pulse detection, field reference and grayscale line drawing. SignalScout uses finite 16,380-sample IQ10 snapshots at 20 MS/s, tracks field timing between captures, and keeps recent clean pixels when sync drops briefly. The port added the video pane, touch and orientation handling, spectrum integration and the fullscreen view.
