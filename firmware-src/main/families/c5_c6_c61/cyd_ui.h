@@ -1033,6 +1033,8 @@ static void scout_input(void) {
     if (scout_swipe) {
         const uint8_t swipe = scout_swipe;
         scout_swipe = SCOUT_SWIPE_NONE;
+        static const char *const swipes[] = {"", "left", "right", "up", "down"};
+        printf("SCOUT INPUT swipe=%s page=%u\n", swipes[swipe], scout.page);
         if (swipe == SCOUT_SWIPE_LEFT && scout_full_view) scout_full_set(SCOUT_FULL_NONE);   /* back to the overview */
         else if (swipe == SCOUT_SWIPE_LEFT && scout.page == SCOUT_MENU) {
             /* Forward swipe on the menu: the page of what is detected (analog > digital > control > RID). */
@@ -3437,6 +3439,20 @@ static void scout_indicator_update(int64_t now) {
 static void scout_page_step(int64_t now);
 static void cyd_ui_step(void) {
     if (!scout.up) return;
+    {   /* "SCOUT LOOP": the slowest step each 10 s. Buttons and swipes are sampled once a step, so a slow
+         * step drops short presses and turns swipes into taps. */
+        static int64_t last, window, worst;
+        static unsigned steps;
+        const int64_t t = esp_timer_get_time();
+        if (last && t - last > worst) worst = t - last;
+        last = t;
+        steps++;
+        if (!window) window = t;
+        if (t - window >= 10000000) {
+            printf("SCOUT LOOP steps=%u max_ms=%lld page=%u\n", steps, (long long)(worst / 1000), scout.page);
+            window = t; worst = 0; steps = 0;
+        }
+    }
     if (scout_power_step(esp_timer_get_time())) { scout_smartaudio_active(false); vTaskDelay(pdMS_TO_TICKS(40)); return; }   /* powered down */
     /* Nothing to do but wait, with nobody looking: listening for Remote ID, or the radio resting. */
     const bool waiting = scout_saver != SAVER_OFF && scout_dark && SCOUT_BACKGROUND_PAGE(scout.page) &&

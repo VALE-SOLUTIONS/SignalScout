@@ -356,6 +356,8 @@ static void scout_main_button(bool down, int64_t now) {
     static gesture_t gesture;
     const unsigned action = gesture_step(&gesture, down, now);
     if (!action) return;
+    static const char *const names[] = {"", "press", "double", "hold", "triple"};
+    printf("SCOUT INPUT button=%s\n", names[action]);
     scout_active_at = now;
     scout_haptic();
     if (action == GESTURE_PRESS) scout_set_dark(!scout_dark);
@@ -414,6 +416,7 @@ static bool scout_touch_gate(bool down, int *x, int *y) {
     }
     if (!released) return false;
     const int dx = last_x - tap_x, dy = last_y - tap_y;
+    printf("SCOUT INPUT touch dx=%d dy=%d ms=%lld\n", dx, dy, (long long)((now - down_at) / 1000));
     if (abs(dx) >= SCOUT_SWIPE_PX && abs(dx) > abs(dy)) { scout_swipe = dx < 0 ? SCOUT_SWIPE_LEFT : SCOUT_SWIPE_RIGHT; return false; }
     if (abs(dy) >= SCOUT_SWIPE_PX) { scout_swipe = dy < 0 ? SCOUT_SWIPE_UP : SCOUT_SWIPE_DOWN; scout_swipe_dy = dy; return false; }
     *x = tap_x;
