@@ -74,6 +74,11 @@ static void scout_apply_mute(void) {
     cyd_vibrate_geiger(scout_vibe == SCOUT_VIBE_GEIGER && out.vibrate);
 }
 
+enum { SCOUT_TIMEOUT_OFF, SCOUT_TIMEOUT_30S, SCOUT_TIMEOUT_1M, SCOUT_TIMEOUT_2M, SCOUT_TIMEOUT_5M, SCOUT_TIMEOUT_COUNT };
+static const uint16_t scout_timeout_seconds[] = {0, 30, 60, 120, 300};
+static const char *const scout_timeout_labels[] = {"Off", "30 s", "1 min", "2 min", "5 min"};
+static uint8_t scout_timeout = SCOUT_TIMEOUT_2M;
+
 static void scout_load_alerts(void) {
     scout_fleet_load();
     scout_sightings_load();
@@ -96,6 +101,11 @@ static void scout_load_alerts(void) {
         nvs_get_u8(nvs, "pack", &pack);
         nvs_get_u8(nvs, "voice_style", &simple);
         nvs_get_u8(nvs, "saver", &saver);
+        if (SCOUT_TOUCH) {
+            uint8_t timeout;
+            if (nvs_get_u8(nvs, "screen_timeout", &timeout) == ESP_OK && timeout < SCOUT_TIMEOUT_COUNT)
+                scout_timeout = timeout;
+        }
         nvs_get_u8(nvs, "stealth", &stealth);
         nvs_close(nvs);
     }
@@ -434,7 +444,9 @@ static void scout_screen_step(int64_t now) {
     /* Live video, the bench and a calibration are watched without touching anything. */
     if ((scout.page == SCOUT_SCAN_PAGE && scout.video_live) || scout.page == SCOUT_BENCH || scout.page == SCOUT_SIGNAL_CAL)
         scout_active_at = now;
-    const unsigned level = saver_screen(scout_saver, now - scout_active_at);
+    const int64_t idle = now - scout_active_at;
+    const unsigned level = SCOUT_TOUCH ? saver_touch_screen(scout_saver, scout_timeout_seconds[scout_timeout], idle) :
+                                         saver_screen(scout_saver, idle);
     if (level == SCREEN_OFF) { scout_set_dark(true); scout_auto_dark = true; return; }
     if ((level == SCREEN_DIM) != dim) { dim = !dim; cyd_backlight_dim(dim); }
 }
@@ -654,11 +666,62 @@ static void scout_alert_voice(int64_t now) {
 }
 
 /* ------------------------------------------------------- edge flash */
+typedef struct {
+    uint32_t source;
+    int64_t at;
+    int32_t level;
+    int8_t trend;
+} scout_flash_sample_t;
+static SCOUT_ALERT_RAM scout_flash_sample_t scout_flash_samples[3];
+
+static void scout_flash_sample(unsigned slot, uint32_t source, int64_t at, int32_t centidb) {
+    scout_flash_sample_t *sample = &scout_flash_samples[slot];
+    if (!at || !source) { sample->at = 0; sample->trend = 0; return; }
+    if (sample->source == source && sample->at == at) return;
+    const int32_t delta = centidb - sample->level;
+    const bool comparable = sample->source == source && sample->at && at > sample->at && at - sample->at <= 20000000;
+    *sample = (scout_flash_sample_t){source,at,centidb,comparable ? (delta >= 300) - (delta <= -300) : 0};
+}
+
+static void scout_flash_samples_update(int64_t now) {
+    const int32_t analog = scout.page == SCOUT_SCAN_PAGE && scout.scan.mode == FPV_LOCK ? scout_rssi(now) : INT32_MIN;
+    scout_flash_sample(0,analog == INT32_MIN ? 0 : scout_current_channel().mhz,scout.spectrum_updated,
+                       analog == INT32_MIN ? 0 : analog);
+    const scout_rf_hit_t digital = scout.page == SCOUT_SCAN_PAGE ? scout.digital.shown : scout.all.digital.shown;
+    if (!scout.spectrum_step && (scout.page == SCOUT_SCAN_PAGE || SCOUT_BACKGROUND_PAGE(scout.page)))
+        scout_flash_sample(1,digital.kind ? ((uint32_t)digital.kind << 16) | digital.mhz : 0,
+                           scout.spectrum_updated,digital.contrast);
+    const scout_control_t *control = &scout.control;
+    const bool elrs = control->elrs_hops >= 2 && now-control->elrs_at < 8000000;
+    const bool dji = control->dji_matches >= 2 && now-control->dji_at < 8000000;
+    scout_flash_sample(2,elrs == dji ? 0 : elrs ? 1 : 2,elrs ? control->elrs_at : control->dji_at,
+                       100 * (elrs ? control->elrs.dbfs : control->dji.dbfs));
+}
+
+static int scout_flash_direction(cyd_signal_t kind, int64_t now) {
+    if (kind >= CYD_SIGNAL_ANALOG && kind <= CYD_SIGNAL_CONTROL) {
+        const scout_flash_sample_t *sample = &scout_flash_samples[kind-CYD_SIGNAL_ANALOG];
+        return sample->at && now-sample->at < 10000000 ? sample->trend : 0;
+    }
+    if (kind == CYD_SIGNAL_REMOTE_ID) {
+        const scout_rid_entry_t *only = NULL;
+        for (unsigned i = 0; scout_rid && i < SCOUT_RID_CAPACITY; i++) {
+            const scout_rid_entry_t *entry = &scout_rid->aircraft[i];
+            if (!scout_rid_wanted(entry,now)) continue;
+            if (only) return 0;  /* the flash identifies a signal type, not one of several contacts */
+            only = entry;
+        }
+        if (only) return scout_rid_trend(only,now);
+    }
+    return 0;
+}
+
 /* Each Geiger flash lights the screen edges in its signal colour and fades over ~0.3 s
  * (in steps, to keep display traffic low). */
 static void scout_alert_flash(int64_t now) {
-    unsigned strength = 0;
+    unsigned strength = 0, step = 0;
     cyd_signal_t kind = CYD_SIGNAL_NONE;
+    if (SCOUT_TOUCH) scout_flash_samples_update(now);
     /* Not over video that reaches the screen edges (full screen, landscape preview): every video row
      * would cover the flash and send it again, which flickers. */
     const bool edge_video = scout.page == SCOUT_SCAN_PAGE &&
@@ -668,9 +731,11 @@ static void scout_alert_flash(int64_t now) {
         kind = cyd_indicator_last_flash(&at);
         const int64_t age = now - at;
         strength = !at || !kind ? 0 : age < 90000 ? 220 : age < 180000 ? 140 : age < 300000 ? 70 : 0;
+        if (strength && age >= 0) step = (unsigned)(age / 60000) * 3;
     }
     static const uint16_t colours[] = {0, CYD_RGB(255,210,0), CYD_RGB(255,120,0), CYD_RGB(0,230,90), CYD_RGB(40,110,255)};
-    cyd_border(colours[kind <= CYD_SIGNAL_REMOTE_ID ? kind : 0], strength);
+    const int trend = SCOUT_TOUCH && strength ? scout_flash_direction(kind,now) : 0;
+    cyd_border_trend(colours[kind <= CYD_SIGNAL_REMOTE_ID ? kind : 0], strength, trend, step);
 }
 
 /* Battery warnings (the watch's): "Battery low" at 15 % and below, every 5 minutes; "Battery critical"
@@ -944,9 +1009,10 @@ static void scout_draw_rows(const char *title, const scout_row_t *rows, unsigned
         const int y = SCOUT_ALERT_Y + (int)i * pitch, text_y = y + (row_h - 16) / 2;
         scout_round(16,y,card_w,row_h,row_h < 26 ? 7 : 9,button);
         if (!rows[i].value) { scout_center(16,text_y,card_w,rows[i].name,white,button); continue; }
-        cyd_label(28,text_y,rows[i].name,muted,button,CYD_FONT_UI);
-        cyd_label(16+card_w-12-cyd_label_width(rows[i].value,CYD_FONT_UI),text_y,rows[i].value,
-                  rows[i].on ? teal : muted,button,CYD_FONT_UI);
+        const cyd_font_t font = SCOUT_TOUCH && row_h < 18 ? CYD_FONT_SMALL : CYD_FONT_UI;
+        cyd_label(28,text_y,rows[i].name,muted,button,font);
+        cyd_label(16+card_w-12-cyd_label_width(rows[i].value,font),text_y,rows[i].value,
+                  rows[i].on ? teal : muted,button,font);
     }
     if (buffered) cyd_frame_end(0,0);
     scout.dirty = false;
@@ -1019,7 +1085,7 @@ static void scout_alerts_input(int x, int y) {
 
 /* Display rows; the list depends on the board (SD wallpapers, touch calibration). */
 enum { SCOUT_DISP_ORIENTATION, SCOUT_DISP_FLIP, SCOUT_DISP_WALLPAPER, SCOUT_DISP_NEXT_IMAGE, SCOUT_DISP_OPACITY,
-       SCOUT_DISP_START, SCOUT_DISP_TOUCH_CAL, SCOUT_DISP_SAVER, SCOUT_DISP_BATTERY, SCOUT_DISP_CLOCK, SCOUT_DISP_ROWS };
+       SCOUT_DISP_START, SCOUT_DISP_TOUCH_CAL, SCOUT_DISP_SAVER, SCOUT_DISP_TIMEOUT, SCOUT_DISP_BATTERY, SCOUT_DISP_CLOCK, SCOUT_DISP_ROWS };
 static unsigned scout_display_rows(uint8_t rows[SCOUT_DISP_ROWS]) {
     unsigned n = 0;
     rows[n++] = SCOUT_DISP_ORIENTATION;
@@ -1029,6 +1095,7 @@ static unsigned scout_display_rows(uint8_t rows[SCOUT_DISP_ROWS]) {
     if (cyd_frame_ready()) rows[n++] = SCOUT_DISP_OPACITY;
     rows[n++] = SCOUT_DISP_START;
     if (CONFIG_CYD_C5_TOUCH && !CYD_TOUCH_I2C) rows[n++] = SCOUT_DISP_TOUCH_CAL;
+    if (SCOUT_TOUCH) rows[n++] = SCOUT_DISP_TIMEOUT;
     rows[n++] = SCOUT_DISP_SAVER;
     if (scout_battery_present) rows[n++] = SCOUT_DISP_BATTERY;
     rows[n++] = SCOUT_DISP_CLOCK;
@@ -1108,6 +1175,7 @@ static void scout_draw_settings_page(void) {
             case SCOUT_DISP_START: rows[i] = (scout_row_t){"Start page", scout_start_pages[scout.start_page].label, true}; break;
             case SCOUT_DISP_TOUCH_CAL: rows[i] = (scout_row_t){"Calibrate touch", NULL, false}; break;
             case SCOUT_DISP_SAVER: rows[i] = (scout_row_t){"Battery saver", savers[scout_saver], scout_saver != 0}; break;
+            case SCOUT_DISP_TIMEOUT: rows[i] = (scout_row_t){"Screen timeout", scout_timeout_labels[scout_timeout], scout_timeout != SCOUT_TIMEOUT_OFF}; break;
             case SCOUT_DISP_BATTERY: rows[i] = (scout_row_t){"Battery", NULL, false}; break;
             case SCOUT_DISP_CLOCK: rows[i] = (scout_row_t){"Clock", NULL, false}; break;
             }
@@ -1186,6 +1254,10 @@ static void scout_settings_input(int x, int y) {
         case SCOUT_DISP_START: scout_navigation_action(SCOUT_NAV_START_PAGE); break;
         case SCOUT_DISP_TOUCH_CAL: scout_navigation_action(SCOUT_NAV_CALIBRATE); break;
         case SCOUT_DISP_SAVER: scout_set_saver((scout_saver + 1u) % SAVER_COUNT); break;
+        case SCOUT_DISP_TIMEOUT:
+            scout_timeout = (uint8_t)((scout_timeout + 1u) % SCOUT_TIMEOUT_COUNT);
+            scout_alert_save("screen_timeout", scout_timeout);
+            break;
         case SCOUT_DISP_BATTERY: scout_open_page(SCOUT_BATTERY); break;
         case SCOUT_DISP_CLOCK: scout_open_page(SCOUT_CLOCK); break;
         }
