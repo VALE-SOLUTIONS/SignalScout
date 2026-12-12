@@ -3,7 +3,10 @@
 #include <stdint.h>
 #include <limits.h>
 #include "scout_layout.h"
-#define SCOUT_BAND_LOW 5362
+/* Lowered from 5362 so the lower digital channels are covered.
+ * tuning.h says the path is exact from 4790; 4990 is the practical floor
+ * until a bench check confirms sensitivity at 5000-5300. */
+#define SCOUT_BAND_LOW 4990
 #define SCOUT_BAND_MIDDLE 5800
 #define SCOUT_BAND_HIGH 5945
 #define SCOUT_SWEEP_KEEP 30
