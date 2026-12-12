@@ -1,15 +1,15 @@
 # Firmware images
 
-**SignalScout 1.25.0** rebuilds the three display-board packages with a Battery saver and a
-mute that covers vibration. The headless package is unchanged from 1.21.0. No package
-embeds a private wallpaper. [Release notes](../docs/releases/v1.25.0.md).
+**SignalScout 1.26.0** rebuilds the three display-board packages with enhanced Remote ID,
+saved fleet/friends and scanner UI improvements. The headless package is unchanged from
+1.21.0. No package embeds a private wallpaper. [Release notes](../docs/releases/v1.26.0.md).
 
 The three display boards are labeled Stable (user-reported).
 Headless reports 1.21.0-headless and remains Experimental. Hardware verification
 of each exact rebuild is separate from the user's stable-build designation.
 
 Use the [online installer](https://vale-solutions.github.io/SignalScout/) or its
-[offline download](https://vale-solutions.github.io/SignalScout/SignalScout-1.25.0-Offline-Flasher.html)
+[offline download](https://vale-solutions.github.io/SignalScout/SignalScout-1.26.0-Offline-Flasher.html)
 and select the exact board. Both modes contain these same packages.
 
 | Board | Directory | Flash |
@@ -30,7 +30,7 @@ for an app-only update. A full-chip erase is not part of the normal installer.
 
 Private embedded images are absent. Optional SD wallpapers still work;
 `WALLPAPER OFF` disables them and saves the setting. The connected CYD and watch
-were write-verified and boot-checked with wallpaper Off.
+were write-verified and boot-checked on earlier packages; 1.26.0 hardware checks are pending.
 
 `hardware-validation.json` retains exact historical confirmation hashes. The
 current Stable label follows the user's requested personal-build designation;

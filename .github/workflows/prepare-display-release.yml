@@ -1,0 +1,81 @@
+name: Prepare display firmware release
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/prepare-display-release.yml', 'tools/package_display_release.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        board: [cyd, lcd147, touch169]
+    container: espressif/idf:v6.0.2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        shell: bash
+        run: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.100.0 --target riscv32imac-unknown-none-elf
+      - name: Build
+        shell: bash
+        env:
+          BOARD: ${{ matrix.board }}
+        run: |
+          . /opt/esp/idf/export.sh
+          export PATH="$HOME/.cargo/bin:$PATH" IDF_COMPONENT_MANAGER=0
+          defaults='sdkconfig.defaults;sdkconfig.defaults.esp32c5;sdkconfig.defaults.cyd-c5'
+          case "$BOARD" in
+            lcd147) defaults="$defaults;sdkconfig.defaults.waveshare-c5-lcd147" ;;
+            touch169) defaults="$defaults;sdkconfig.defaults.waveshare-c5-touch169" ;;
+          esac
+          mkdir -p "$GITHUB_WORKSPACE/build-release"
+          idf.py -C firmware-src -B "$GITHUB_WORKSPACE/build-release" -DIDF_TARGET=esp32c5 -DSDKCONFIG="$GITHUB_WORKSPACE/build-release/sdkconfig" -DSDKCONFIG_DEFAULTS="$defaults" -DSCOUT_RUST_CORE=ON build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.board }}
+          path: |
+            build-release/signal_scout.bin
+            build-release/bootloader/bootloader.bin
+            build-release/partition_table/partition-table.bin
+            build-release/flasher_args.json
+            build-release/sdkconfig
+  package:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release-artifacts
+      - name: Package and regenerate offline installer
+        run: |
+          python tools/package_display_release.py release-artifacts "$GITHUB_SHA"
+          mkdir -p offline-packages
+          npm pack esptool-js@0.7.1 pako@2.1.0 atob-lite@2.0.0 spark-md5@3.0.2 --pack-destination offline-packages
+          python tools/offline-flasher/build.py offline-packages firmware/SignalScout-1.26.0-Offline-Flasher.html
+      - uses: ./.github/actions/check-installer
+      - name: Commit checked packages and request publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add firmware
+          git commit -m 'Package tested SignalScout 1.26.0 display firmware and offline installer'
+          git push origin HEAD:main
+          gh workflow run release-installer.yml --ref main -f publish=true
