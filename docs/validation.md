@@ -35,7 +35,7 @@ not yours.
 | Remote ID packs with one unreadable message | Constructed packs | A real broadcast from a newer protocol version |
 | Digital signals wait 2 s before alerting | Host tests | False digital alerts per hour near busy Wi-Fi, before and after, with tools/field-test |
 | Stealth | Host tests of which outputs stay on | Stealth on with a motor fitted: no voice, clicks, flash or LED, and the motor still buzzes |
-| INV on inverted analog video | Synthetic video: normal sync is detected as polarity +1 | A real transmitter sending normal video must not show INV. If it does, the receiver's I/Q orientation is the other way round and FPV_NORMAL_POLARITY must flip |
+| INV on inverted analog video | Host test: FPV_NORMAL_POLARITY is not inverted, the opposite is. Hardware (2026-12-11): a real transmitter sending normal video showed INV with the polarity set to +1, so normal is -1 on the NM-CYD-C5 | Re-check on each board: a real transmitter sending normal video must not show INV. If it does, FPV_NORMAL_POLARITY must flip |
 | Spectrum peak hold | Host tests | The dashed line and Max readout with a transmitter switched on and off |
 | Field-test serial lines and tools/field-test | Host tests of the scorer | One real outing scored end to end |
 | Headless C5 Mini: main button, lights and Zero | Host tests; source only, not in the released package | The current source running on a Mini |
