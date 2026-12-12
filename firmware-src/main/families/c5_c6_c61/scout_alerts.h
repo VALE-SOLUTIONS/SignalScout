@@ -446,8 +446,11 @@ static bool scout_touch_gate(bool raw, int *x, int *y) {
     if (!released) return false;
     const int dx = last_x - tap_x, dy = last_y - tap_y;
     printf("SCOUT INPUT touch dx=%d dy=%d ms=%lld\n", dx, dy, (long long)((now - down_at) / 1000));
-    if (abs(dx) >= SCOUT_SWIPE_PX && abs(dx) > abs(dy)) { scout_swipe = dx < 0 ? SCOUT_SWIPE_LEFT : SCOUT_SWIPE_RIGHT; return false; }
-    if (abs(dy) >= SCOUT_SWIPE_PX) { scout_swipe = dy < 0 ? SCOUT_SWIPE_UP : SCOUT_SWIPE_DOWN; scout_swipe_dy = dy; return false; }
+    /* A held finger that crept a little is a hold (friend a card), not a slow swipe. */
+    const bool crept = now - down_at >= SCOUT_FRIEND_HOLD_US && abs(dx) < 60 && abs(dy) < 60;
+    if (crept) { /* falls through to the tap below */ }
+    else if (abs(dx) >= SCOUT_SWIPE_PX && abs(dx) > abs(dy)) { scout_swipe = dx < 0 ? SCOUT_SWIPE_LEFT : SCOUT_SWIPE_RIGHT; return false; }
+    else if (abs(dy) >= SCOUT_SWIPE_PX) { scout_swipe = dy < 0 ? SCOUT_SWIPE_UP : SCOUT_SWIPE_DOWN; scout_swipe_dy = dy; return false; }
     *x = tap_x;
     *y = tap_y;
     scout_tap_held_us = now - down_at;
@@ -510,12 +513,17 @@ static bool scout_power_step(int64_t now) {
 
 /* ------------------------------------------------------------ voice */
 static bool scout_alert_on[SCOUT_KINDS];
+static struct { unsigned kind, key, level; } scout_threat;   /* the strongest alert now, for the readout */
 static const char *const scout_alert_kinds[SCOUT_KINDS] = {"none", "analog", "digital", "control", "remote_id"};
 static void scout_alert_voice(int64_t now) {
     static const uint8_t level_clip[] = {0, CYD_VOICE_POSSIBLE, CYD_VOICE_LIKELY, CYD_VOICE_CLOSE, CYD_VOICE_IMMINENT};
+    scout_threat.kind = scout_threat.level = 0;
     for (unsigned k = CYD_SIGNAL_ANALOG; k < SCOUT_KINDS; k++) {
         unsigned key;
         const unsigned level = scout_alert_level(k, now, &key);
+        if (scout_alert_allowed(level) && level > scout_threat.level) {
+            scout_threat.kind = k; scout_threat.key = key; scout_threat.level = level;
+        }
         if (scout_alert_allowed(level) != scout_alert_on[k]) {   /* for tools/field-test */
             scout_alert_on[k] = !scout_alert_on[k];
             printf("SCOUT ALERT %s kind=%s key=%u level=%u t_us=%lld\n", scout_alert_on[k] ? "on" : "off",
@@ -619,10 +627,35 @@ static void scout_battery_warn(int64_t now) {
     if (scout_out().voice) scout_say(level == 2 ? CYD_VOICE_BATTERY_CRITICAL : CYD_VOICE_BATTERY_LOW);
 }
 
+/* The current threat, in the title bar of every page but the menu (whose cards show it) and full-screen
+ * views: a solid pill in the signal's colour, dark text. It goes when the threat does. */
+static void scout_threat_draw(void) {
+    static char shown[32];
+    char text[32];
+    static const uint16_t colours[] = {0, CYD_RGB(255,210,0), CYD_RGB(255,120,0), CYD_RGB(0,230,90), CYD_RGB(40,110,255)};
+    const bool hidden = scout_dark || scout.page == SCOUT_MENU || scout.page == SCOUT_BENCH || scout_full_view ||
+                        scout.video_full || scout.tuner_open;
+    scout_threat_text(text, sizeof(text), hidden ? 0 : scout_threat.kind, scout_threat.key, scout_threat.level);
+    const bool changed = strcmp(text, shown) != 0;
+    if (!changed && !(text[0] && scout_title_painted)) return;
+    scout_title_painted = false;
+    if (!text[0]) {   /* gone: the page's own title comes back */
+        shown[0] = 0;
+        if (!hidden) scout_redraw_page();
+        return;
+    }
+    strcpy(shown, text);
+    const int x = SCOUT_TOUCH ? 72 : 8, w = cyd_width() - x - 8;
+    const int font = cyd_label_width(text, CYD_FONT_UI) <= w - 12 ? CYD_FONT_UI : CYD_FONT_SMALL;
+    const scout_bg_label_t label[] = {{x + (w - cyd_label_width(text, font)) / 2, font == CYD_FONT_UI ? 11 : 14, text, CYD_RGB(10,14,20), font}};
+    scout_pill(x, 6, w, 28, colours[scout_threat.kind <= CYD_SIGNAL_REMOTE_ID ? scout_threat.kind : 0], label, 1);
+}
+
 static void scout_alerts_step(int64_t now) {
     if (scout_toast_until && now >= scout_toast_until) { scout_toast_until = 0; scout_redraw_page(); }
     scout_zero_step(now);
     if (scout.page != SCOUT_BENCH) scout_alert_voice(now);
+    scout_threat_draw();
     scout_alert_flash(now);
     scout_battery_warn(now);
     scout_screen_step(now);

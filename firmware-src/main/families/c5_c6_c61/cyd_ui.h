@@ -393,6 +393,10 @@ static bool scout_page_restart;   /* scout_reopen_page: restart the scan even be
 static int64_t scout_touch_quiet_until;
 /* Each signal page in its kind's colour: analog video yellow, digital orange, control links green, Remote ID blue. */
 static uint16_t scout_page_accent(void);
+/* The whole page leans to its colour: background, buttons and cards tinted toward the accent. */
+#define SCOUT_THEME_BG(accent) scout_tint(CYD_RGB(10,14,20), (accent), 34)
+#define SCOUT_THEME_BUTTON(accent) scout_tint(CYD_RGB(27,38,54), (accent), 80)
+#define SCOUT_THEME_CARD(accent) scout_tint(CYD_RGB(17,24,35), (accent), 52)
 static bool scout_alert_advanced;   /* Alerts page: the full list instead of the presets (scout_alerts.h) */
 static void scout_open_page(unsigned page) {
     if (scout.page == SCOUT_BENCH && !scout_bench_close()) {
@@ -1085,21 +1089,22 @@ static void scout_input(void) {
     } else if (down && !scout.touching && scout.page == SCOUT_MENU && scout_battery_present && y < 34 && x >= cyd_width() - 80) {
         scout_open_page(SCOUT_BATTERY);   /* the charge in the corner */
         scout.dirty = true;
-    } else if (down && !scout.touching && scout.page == SCOUT_SPECTRUM && scout.spectrum_valid &&
-               y >= SCOUT_SPEC_Y + (cyd_landscape() ? 42 : 60) + 12 && y < SCOUT_SPEC_Y + (cyd_landscape() ? 42 : 60) + 41 &&
-               abs(x - cyd_width() / 2) <= (SCOUT_NARROW ? 26 : 40) + 20) {
-        /* < > beside the peak: step to the next peak down or up the band, round at the ends. The
-         * peak itself: back to following the strongest. */
-        const int dir = x < cyd_width() / 2 ? -1 : 1;
-        int from = scout.spectrum_pick;
-        if (from < 0) {
-            from = 0;
-            for (int i = 1; i < SCOUT_SPEC_W; i++) if (scout.spectrum_plot[i] > scout.spectrum_plot[from]) from = i;
+    } else if (down && !scout.touching && scout.page == SCOUT_SPECTRUM && y >= SCOUT_BUTTON_Y && y < SCOUT_BUTTON_Y + SCOUT_BUTTON_H) {
+        /* Hold | Next | band. Next steps up the band to the next peak, then back to following the strongest. */
+        const int third = (cyd_width() - 24 - 12) / 3, b = (x - 12) / (third + 6);
+        if (b <= 0) scout_navigation_action(SCOUT_NAV_LEFT);
+        else if (b >= 2) scout_navigation_action(SCOUT_NAV_RIGHT);
+        else if (scout.spectrum_valid) {
+            int from = scout.spectrum_pick;
+            if (from < 0) {
+                from = 0;
+                for (int i = 1; i < SCOUT_SPEC_W; i++) if (scout.spectrum_plot[i] > scout.spectrum_plot[from]) from = i;
+            }
+            const int next = scout_peak_next(scout.spectrum_plot, SCOUT_SPEC_W, from, 1);
+            /* Past the top: the lowest peak, unless that is the strongest, which is where Next started. */
+            const int wrap = next >= 0 ? next : scout_peak_next(scout.spectrum_plot, SCOUT_SPEC_W, -1, 1);
+            scout.spectrum_pick = (int16_t)(scout.spectrum_pick >= 0 && next < 0 ? -1 : wrap);
         }
-        int next = scout_peak_next(scout.spectrum_plot, SCOUT_SPEC_W, from, dir);
-        if (next < 0) next = scout_peak_next(scout.spectrum_plot, SCOUT_SPEC_W, dir > 0 ? -1 : SCOUT_SPEC_W, dir);
-        if (abs(x - cyd_width() / 2) < 14) scout.spectrum_pick = -1;
-        else if (next >= 0) scout.spectrum_pick = (int16_t)next;
         scout.dirty = true;
     } else if (down && !scout.touching && scout.page == SCOUT_SIGNAL_LOG) {
         scout_log_input(x,y);
@@ -1219,9 +1224,11 @@ static void scout_labels_row(uint16_t *row, int x, int y, int width,
                               labels[i].text, labels[i].color, labels[i].font);
 }
 
+static bool scout_title_painted;   /* the title bar was painted over: the threat readout goes back on top */
 static void scout_strip(int from, int to, uint16_t bg, bool wallpaper,
                         const scout_bg_label_t *labels, size_t count) {
     const int width = cyd_width(), height = cyd_height();
+    if (from < 36 && to > 4) scout_title_painted = true;
     uint16_t *band = cyd_band();
     for (int y = from; y < to; y += CYD_BAND_LINES) {
         int rows = to - y < CYD_BAND_LINES ? to - y : CYD_BAND_LINES;
@@ -1267,7 +1274,7 @@ static void scout_plot_label(uint16_t *row, int y, int width, const char *view) 
 }
 static void scout_spectrum_draw_at(int X, int Y, int W, int H, const char *view) {
     const uint16_t bg = CYD_RGB(10,14,20), grid = CYD_RGB(25,36,49);
-    const uint16_t fill = CYD_RGB(18,65,69), trace = CYD_RGB(64,218,190);
+    const uint16_t trace = scout_page_accent(), fill = scout_tint(CYD_RGB(10,14,20), trace, 70);   /* teal off the signal pages */
     uint16_t top[CYD_MAX_W];   /* 16 bit: a full-screen portrait sweep is 280 rows */
     const int marker = scout_marker_x(W);
     /* Spectrum page: a dashed orange line where the strongest signal so far was. */
@@ -1511,7 +1518,7 @@ static void scout_draw_scan_channel(bool sweeping) {
     if (scout_full_view) return;   /* no channel strip over a full-screen view */
     const int width = cyd_width();
     const uint16_t white = CYD_RGB(238,243,250), muted = CYD_RGB(145,161,182);
-    const uint16_t backdrop = CYD_RGB(6,9,14);
+    const uint16_t backdrop = scout_tint(CYD_RGB(6,9,14), scout_page_accent(), 34);
     char frequency[24], progress[16];
     const scout_channel_t channel = scout_current_channel();
     const char *detail = scout.video_live ? (scout.video_pal ? "PAL" : "NTSC") : "Video";
@@ -1572,16 +1579,16 @@ static void scout_draw(int64_t now) {
     unsigned mode = scout.scan.mode;
     bool hit = mode == FPV_HIT, locked = mode == FPV_LOCK;
     bool sync = scout.scan.last_sync && now - scout.scan.last_sync < 1000000;
-    const uint16_t bg = CYD_RGB(10,14,20);
-    const uint16_t muted = CYD_RGB(145,161,182), white = CYD_RGB(238,243,250);
     const uint16_t teal = scout_page_accent(), amber = CYD_RGB(255,192,96);
-    const uint16_t button = CYD_RGB(27,38,54);
+    const uint16_t bg = SCOUT_THEME_BG(teal);
+    const uint16_t muted = CYD_RGB(145,161,182), white = CYD_RGB(238,243,250);
+    const uint16_t button = SCOUT_THEME_BUTTON(teal);
     bool recovering = locked && scout.scan.last_sync &&
         (sync ? sv_v.last_row_us && now - sv_v.last_row_us >= 1000000 :
                 now - scout.scan.last_sync < sv_FRAME_HOLD_US);
     bool error = scout.errors >= 3, lost = locked && (!sync || recovering || scout.rechecking);
     uint16_t accent = error || lost ? amber : teal;
-    uint16_t pill = error || lost ? CYD_RGB(57,40,23) : (uint16_t)((teal >> 2) & 0x39E7);   /* the accent at a quarter */
+    uint16_t pill = accent;   /* solid, with dark text: readable in sunlight */
     const char *status = scout.rechecking ? "Rechecking" : error ? "Error" : scout.comparing ? "Comparing" : hit ? "Detected" : locked ? (recovering ? "Recovering" : sync ? "Locked" : scout.scan.last_sync ? "Sync lost" : "Checking") : mode == FPV_VERIFY ? "Checking" : scout.manual ? "Manual" : "Scanning";
     bool ready = scout_wallpaper_visible() && cyd_frame_ready();
     bool animated = ready && cyd_wallpaper_update(now);
@@ -1638,9 +1645,9 @@ static void scout_draw(int64_t now) {
     }
     const scout_bg_label_t badge[] = {
         {pill_x + (pill_w - cyd_label_width(status, CYD_FONT_SMALL)) / 2,
-         status_y, status, accent, CYD_FONT_SMALL},
+         status_y, status, CYD_RGB(10,14,20), CYD_FONT_SMALL},
         {pill_x + (pill_w - cyd_label_width(strength, CYD_FONT_SMALL)) / 2,
-         21, strength, white, CYD_FONT_SMALL},
+         21, strength, CYD_RGB(10,14,20), CYD_FONT_SMALL},
     };
     scout_pill(pill_x, locked ? 4 : 8, pill_w, locked ? 32 : 24, pill, badge, status_y == 6 ? 2 : 1);
     scout_draw_scan_plot();
@@ -2096,7 +2103,8 @@ static void scout_draw_remote_id(int64_t now) {
     const int width = cyd_width(), height = cyd_height();
     const int top = 64, pitch = SCOUT_NARROW ? 70 : cyd_landscape() ? 42 : 54;
     const unsigned max_shown = (unsigned)((height - top) / pitch);
-    const uint16_t bg = CYD_RGB(10,14,20), button = CYD_RGB(27,38,54), card = CYD_RGB(17,24,35);
+    const uint16_t accent = scout_page_accent();
+    const uint16_t bg = SCOUT_THEME_BG(accent), button = SCOUT_THEME_BUTTON(accent), card = SCOUT_THEME_CARD(accent);
     const uint16_t white = CYD_RGB(238,243,250), muted = CYD_RGB(145,161,182);
     const bool buffered = scout.dirty && cyd_frame_begin();
     if (scout.dirty) {
@@ -2335,8 +2343,8 @@ static void scout_draw_all(int64_t now) {
 static void scout_draw_control_card(int x, int y, int card_w, int height, const char *name, const char *status,
                                     bool active, bool identified, const scout_control_reading_t *signal) {
     const int left = x + 10, right = x + card_w - 10;   /* text inside the card */
-    const uint16_t card=CYD_RGB(17,24,35), white=CYD_RGB(238,243,250);
-    const uint16_t muted=CYD_RGB(145,161,182), teal=scout_page_accent();
+    const uint16_t teal=scout_page_accent(), card=SCOUT_THEME_CARD(teal), white=CYD_RGB(238,243,250);
+    const uint16_t muted=CYD_RGB(145,161,182);
     char prob[16]="Prob --", rssi[18]="RSSI --", lq[14]="LQ --";
     if (active) {
         snprintf(prob,sizeof(prob),"Prob %u%%",scout_control_probability(signal,scout.control.passes));
@@ -2372,7 +2380,7 @@ static uint16_t scout_page_accent(void) {
 static void scout_draw_control(bool waterfall_changed) {
     const int width = cyd_width(), height = cyd_height();
     const bool landscape = cyd_landscape();
-    const uint16_t bg = CYD_RGB(10,14,20), button = CYD_RGB(27,38,54);
+    const uint16_t bg = SCOUT_THEME_BG(scout_page_accent()), button = SCOUT_THEME_BUTTON(scout_page_accent());
     const uint16_t white = CYD_RGB(238,243,250), muted = CYD_RGB(145,161,182);
     const scout_control_t *c = &scout.control;
     /* Short screens (320 x 172) put the two cards side by side above the waterfall. */
@@ -2410,7 +2418,6 @@ static void scout_draw_spectrum_page(int64_t now) {
     const int width = cyd_width(), height = cyd_height(), plot_h = landscape ? 42 : 60;
     const int axes = SCOUT_SPEC_Y + plot_h + 4, waterfall_y = axes + 31;
     const int waterfall_h = SCOUT_BUTTON_Y - waterfall_y - 8;
-    const int button_w = width / 2 - 18;
     const uint16_t bg = CYD_RGB(10,14,20), button = CYD_RGB(27,38,54);
     const uint16_t white = CYD_RGB(238,243,250), muted = CYD_RGB(145,161,182);
     const uint16_t teal = CYD_RGB(64,218,190), pill = CYD_RGB(17,48,44);
@@ -2448,19 +2455,17 @@ static void scout_draw_spectrum_page(int64_t now) {
         scout_round(width-72,8,60,24,8,pill);
         const char *state = scout.spectrum_held ? "Hold" : "Live";
         cyd_label(width-72+(60-cyd_label_width(state,CYD_FONT_SMALL))/2,12,state,teal,pill,CYD_FONT_SMALL);
-        scout_round(12,SCOUT_BUTTON_Y,button_w,SCOUT_BUTTON_H,8,button);
-        scout_round(width/2+6,SCOUT_BUTTON_Y,button_w,SCOUT_BUTTON_H,8,button);
-        scout_center(12,SCOUT_BUTTON_Y+7,button_w,scout.spectrum_held ? "Resume" : "Hold",white,button);
-        scout_center(width/2+6,SCOUT_BUTTON_Y+7,button_w,
-                     SCOUT_NARROW ? (band24 ? "5.8 GHz" : "2.4 GHz") : band24 ? "Use 5.8 GHz" : "Use 2.4 GHz",white,button);
+        /* Three buttons: Hold | Next (peak) | band. */
+        const int third = (width - 24 - 12) / 3;
+        for (int b = 0; b < 3; b++) scout_round(12 + b * (third + 6),SCOUT_BUTTON_Y,third,SCOUT_BUTTON_H,8,button);
+        scout_center(12,SCOUT_BUTTON_Y+7,third,scout.spectrum_held ? "Resume" : "Hold",white,button);
+        scout_center(12 + third + 6,SCOUT_BUTTON_Y+7,third,"Next",white,button);
+        scout_center(12 + 2 * (third + 6),SCOUT_BUTTON_Y+7,third,band24 ? "5.8 GHz" : "2.4 GHz",white,button);
     }
-    const int arrow = SCOUT_NARROW ? 26 : 40;
     const uint16_t picked = scout.spectrum_pick >= 0 ? white : teal;
     const scout_bg_label_t readings[] = {
         {SCOUT_SPEC_X,axes+15,SCOUT_NARROW ? "" : "Waterfall",muted,CYD_FONT_SMALL},
-        {width/2-arrow-cyd_label_width("<",CYD_FONT_SMALL)/2,axes+15,peak[0] ? "<" : "",white,CYD_FONT_SMALL},
         {(width-cyd_label_width(peak,CYD_FONT_SMALL))/2,axes+15,peak,picked,CYD_FONT_SMALL},
-        {width/2+arrow-cyd_label_width(">",CYD_FONT_SMALL)/2,axes+15,peak[0] ? ">" : "",white,CYD_FONT_SMALL},
         {width-SCOUT_SPEC_X-cyd_label_width(max_text,CYD_FONT_SMALL),axes+15,max_text,CYD_RGB(255,120,0),CYD_FONT_SMALL},
     };
     scout_spectrum_draw(plot_h, NULL);

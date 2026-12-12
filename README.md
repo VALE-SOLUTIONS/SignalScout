@@ -33,8 +33,9 @@ adds a Battery saver, and Mute now covers vibration. [Release notes](docs/releas
 - A returning Remote ID drone (within 90 s) is not announced again as a new one
 - Digital signals must stay on air 2 s before they alert, which keeps passing Wi-Fi bursts quiet
 - INV marks analog video sent upside down, a sign the pilot is hiding the feed
-- Spectrum peak hold: the strongest frequency so far stays marked (orange, Max at the right); < > beside the peak step through the other peaks, a tap on the peak goes back to the strongest
-- Each signal page in its colour: analog video yellow, digital orange, control links green, Remote ID blue
+- Spectrum peak hold: the strongest frequency so far stays marked (orange, Max at the right); **Next** steps the centre Peak through the other peaks, then back to the strongest
+- Each signal page in its colour theme: analog video yellow, digital orange, control links green, Remote ID blue
+- The current threat stays in the title bar of every page (a pill in the signal's colour), so it is never off screen
 - [Field-test tools](tools/field-test) that turn a serial capture into detection rate, time to alert and false callouts per hour
 - Several signals at once take turns on the LED and screen edge, each in its own color
 - Power button (blank screen / power off)

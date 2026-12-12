@@ -2,6 +2,7 @@
 #pragma once
 #include <stdint.h>
 #include <stdbool.h>
+#include <stdio.h>
 /* Relative spectral contrast in 0.01 dB. This is neither dBm nor VTX watts.
  * shortcut: uncalibrated 3..30 dB display scale; calibrate with real RF measurements.
  */
@@ -57,4 +58,26 @@ static inline unsigned scout_preset_match(scout_alert_setup_t now, scout_alert_s
     for (unsigned p = 0; p < SCOUT_PRESETS; p++)
         if (scout_setup_same(scout_setup_mask(scout_preset(p), has), scout_setup_mask(now, has))) return p;
     return SCOUT_PRESET_CUSTOM;
+}
+
+/* Page themes: base blended toward accent by alpha/255. Colours are in the panel's byte order
+ * (CYD_RGB swaps the bytes), so they are swapped back to blend. */
+static inline uint16_t scout_tint(uint16_t base, uint16_t accent, unsigned alpha) {
+    const unsigned a = (uint16_t)(base >> 8 | base << 8), c = (uint16_t)(accent >> 8 | accent << 8);
+    const unsigned r = ((a >> 11) * (255 - alpha) + (c >> 11) * alpha) / 255;
+    const unsigned g = (((a >> 5) & 63) * (255 - alpha) + ((c >> 5) & 63) * alpha) / 255;
+    const unsigned b = ((a & 31) * (255 - alpha) + (c & 31) * alpha) / 255;
+    const uint16_t v = (uint16_t)(r << 11 | g << 5 | b);
+    return (uint16_t)(v >> 8 | v << 8);
+}
+
+/* The threat readout every page carries: kind, key and level in a few words. */
+static inline void scout_threat_text(char *out, unsigned size, unsigned kind, unsigned key, unsigned level) {
+    static const char *const levels[] = {"", "POSSIBLE", "LIKELY", "CLOSE", "IMMINENT"};
+    const char *lv = level <= 4 ? levels[level] : "";
+    if (!kind || !level) { out[0] = 0; return; }
+    if (kind == 1) snprintf(out, size, "VIDEO %u  %s", key, lv);
+    else if (kind == 2) snprintf(out, size, "DIGITAL %u  %s", key, lv);
+    else if (kind == 3) snprintf(out, size, "%s  %s", key == 3 ? "ELRS+DJI" : key == 2 ? "DJI LINK" : "ELRS", lv);
+    else snprintf(out, size, "REMOTE ID x%u  %s", key, lv);
 }

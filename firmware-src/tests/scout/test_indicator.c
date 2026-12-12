@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 #include "../../main/families/c5_c6_c61/scout_indicator.h"
 #include "../../main/common/button_gesture.h"
 #undef SCOUT_RUST_CORE   /* the radio half needs ESP-IDF */
@@ -193,6 +194,24 @@ static void test_friend(void) {
     assert(scout_zero_forget(&z, CYD_SIGNAL_ANALOG) == 0);
 }
 
+#define WIRE(r,g,b) ((uint16_t)(((((r)&0xF8)<<8|((g)&0xFC)<<3|(b)>>3)>>8) | (((((r)&0xF8)<<8|((g)&0xFC)<<3|(b)>>3)&0xFF)<<8)))
+static void test_tint(void) {
+    const uint16_t bg = WIRE(10,14,20), yellow = WIRE(255,210,0);
+    assert(scout_tint(bg, yellow, 0) == bg);
+    assert(scout_tint(bg, yellow, 255) == yellow);
+    /* Half way lands half way per channel, in the panel's byte order (the bug: a raw shift of the
+     * swapped value turned yellow into a dark muddy colour). */
+    const uint16_t half = scout_tint(WIRE(0,0,0), WIRE(248,252,248), 128), v = (uint16_t)(half >> 8 | half << 8);
+    assert((v >> 11) == 15 && ((v >> 5) & 63) == 31 && (v & 31) == 15);
+}
+static void test_threat_text(void) {
+    char t[32];
+    scout_threat_text(t, sizeof(t), 1, 5806, 2); assert(!strcmp(t, "VIDEO 5806  LIKELY"));
+    scout_threat_text(t, sizeof(t), 3, 2, 3);    assert(!strcmp(t, "DJI LINK  CLOSE"));
+    scout_threat_text(t, sizeof(t), 4, 2, 4);    assert(!strcmp(t, "REMOTE ID x2  IMMINENT"));
+    scout_threat_text(t, sizeof(t), 1, 5806, 0); assert(!t[0]);
+}
+
 static void test_presets(void) {
     const scout_alert_setup_t all = {true, true, true, true, true, 1, 1, 1, 1};
     for (unsigned p = 0; p < SCOUT_PRESETS; p++) assert(scout_preset_match(scout_preset(p), all) == p);
@@ -216,6 +235,8 @@ static void test_presets(void) {
 int main(void) {
     test_presets();
     test_touch_lift();
+    test_tint();
+    test_threat_text();
     test_friend();
     test_saver();
     assert(!scout_indicator_rate(false,3000,0));
