@@ -1102,15 +1102,15 @@ static void scout_input(void) {
         scout.dirty = true;
     } else if (down && !scout.touching && scout.page == SCOUT_SPECTRUM && scout.spectrum_valid &&
                y >= SCOUT_SPEC_Y + (cyd_landscape() ? 42 : 60) + 16 && y < SCOUT_SPEC_Y + (cyd_landscape() ? 42 : 60) + 35) {
-        /* A18: a tap on the Peak readout row hunts that peak (the picked one, else the strongest); again stops. */
+        /* A18 Track: a tap on the Peak readout row tracks that peak (the picked one, else the strongest); again stops. */
         if (scout_hunt_active()) scout_hunt_stop();
         else {
             int bin = scout.spectrum_pick;
             if (bin < 0) { bin = 0; for (int i = 1; i < SCOUT_SPEC_W; i++) if (scout.spectrum_plot[i] > scout.spectrum_plot[bin]) bin = i; }
             scout_hunt_start(0, scout.spectrum_plot[bin], esp_timer_get_time());
             scout_hunt.bin = (uint16_t)bin;
-            scout.spectrum_pick = (int16_t)bin;   /* the Peak readout shows the hunted frequency */
-            printf("SCOUT HUNT start bin=%d\n", bin);
+            scout.spectrum_pick = (int16_t)bin;   /* the Peak readout shows the tracked frequency */
+            printf("SCOUT TRACK start bin=%d\n", bin);
         }
         scout.dirty = true;
     } else if (down && !scout.touching && scout.page == SCOUT_SPECTRUM && y >= SCOUT_BUTTON_Y && y < SCOUT_BUTTON_Y + SCOUT_BUTTON_H) {
@@ -1128,7 +1128,7 @@ static void scout_input(void) {
             /* Past the top: the lowest peak, unless that is the strongest, which is where Next started. */
             const int wrap = next >= 0 ? next : scout_peak_next(scout.spectrum_plot, SCOUT_SPEC_W, -1, 1);
             scout.spectrum_pick = (int16_t)(scout.spectrum_pick >= 0 && next < 0 ? -1 : wrap);
-            if (scout_hunt_active()) {   /* hunting: Next moves the hunt; back at "strongest" it stops */
+            if (scout_hunt_active()) {   /* tracking: Next moves it; back at "strongest" it stops */
                 if (scout.spectrum_pick < 0) scout_hunt_stop();
                 else { scout_hunt_start(0, scout.spectrum_plot[scout.spectrum_pick], esp_timer_get_time()); scout_hunt.bin = (uint16_t)scout.spectrum_pick; }
             }
@@ -2541,7 +2541,7 @@ static void scout_draw_spectrum_page(int64_t now) {
             snprintf(max_text, sizeof(max_text), SCOUT_NARROW ? "Max%u" : "Max %u", SCOUT_BIN_MHZ(scout.spectrum_ever.bin));
     }
 #undef SCOUT_BIN_MHZ
-    /* A18 hunting: the level now at the left, the best this hunt at the right (whole dB). */
+    /* A18 tracking: the level now at the left, the best this track at the right (whole dB). */
     char hunt_now[20] = "";
     const bool hunting = scout_hunt_active();
     if (hunting) {
@@ -2561,7 +2561,7 @@ static void scout_draw_spectrum_page(int64_t now) {
         scout_background(0,height,bg,labels,sizeof(labels)/sizeof(labels[0]));
         scout_back_button(button,white);
         scout_round(width-72,8,60,24,8,pill);
-        const char *state = hunting ? "Hunt" : scout.spectrum_held ? "Hold" : "Live";
+        const char *state = hunting ? "Track" : scout.spectrum_held ? "Hold" : "Live";
         cyd_label(width-72+(60-cyd_label_width(state,CYD_FONT_SMALL))/2,12,state,teal,pill,CYD_FONT_SMALL);
         /* Three buttons: Hold | Next (peak) | band. */
         const int third = (width - 24 - 12) / 3;
