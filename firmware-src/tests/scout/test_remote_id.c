@@ -7,6 +7,8 @@
 
 #undef SCOUT_RUST_CORE   /* the radio half needs ESP-IDF */
 #include "../../main/families/c5_c6_c61/scout_remote_id.h"
+#define SCOUT_ALERT_RAM
+#include "../../main/families/c5_c6_c61/scout_fleet.h"
 
 extern uint8_t rust_scout_rid_wifi(const uint8_t *, size_t, scout_rid_report_t *);
 extern bool rust_scout_rid_ble(const uint8_t *, size_t, scout_rid_report_t *);
@@ -22,6 +24,73 @@ static scout_rid_report_t ble_message(const uint8_t message[25]) {
     scout_rid_report_t report;
     assert(rust_scout_rid_ble(packet,sizeof(packet),&report));
     return report;
+}
+
+static void test_enhanced(void) {
+    uint8_t basic[25] = {0x02,0x12};
+    memcpy(basic+2,"AIRFRAME-ONE",12);
+    scout_rid_report_t r = ble_message(basic);
+    assert(r.ua_type == 2 && (r.meta & SCOUT_RID_BASIC));
+    uint8_t op[25] = {0x52,0};
+    memcpy(op+2,"OPERATOR-123456789012",20);
+    scout_rid_report_t operator = ble_message(op);
+    assert(strlen(operator.operator_id) == 20 && (operator.meta & SCOUT_RID_OPERATOR));
+    scout_rid_merge(&operator,&r);
+    assert(operator.ua_type == 2 && !strcmp(operator.id,"AIRFRAME-ONE"));
+    uint8_t self[25] = {0x32,1};
+    memset(self+2,'X',23);
+    scout_rid_report_t description = ble_message(self);
+    assert(strlen(description.self_id) == 23 && description.self_type == 1);
+    scout_rid_merge(&description,&operator);
+    assert(!strcmp(description.operator_id,operator.operator_id));
+    /* A repeated empty Self ID clears it rather than reviving old text. */
+    memset(self+2,0,23);
+    r = ble_message(self); scout_rid_merge(&r,&description);
+    assert(!r.self_id[0] && r.operator_id[0]);
+
+    scout_fleet_t fleet = {0};
+    assert(scout_fleet_observe(&fleet,&r) && fleet.count == 1);
+    assert(!scout_fleet_observe(&fleet,&r));
+    fleet.entry[0].friendly = 1;
+    strcpy(r.id,"AIRFRAME-TWO");
+    assert(scout_fleet_observe(&fleet,&r) && fleet.count == 1 && fleet.entry[0].friendly);
+    scout_fleet = fleet;
+    scout_rid_packet_t p = {.report=r,.source={2,3,4},.transport=3};
+    assert(scout_fleet_friend(&p));
+    p.source[5] = 99; assert(scout_fleet_friend(&p));
+    p.report.operator_type = 201; assert(!scout_fleet_friend(&p));
+    p.report.operator_type = 0;
+    p.report.operator_id[0] = 0; assert(!scout_fleet_friend(&p));
+    assert(!scout_fleet_observe(&fleet,&p.report));
+    for (unsigned i = 1; i < SCOUT_FLEET_CAPACITY; i++) {
+        r.operator_id[0] = (char)('A'+i);
+        assert(scout_fleet_observe(&fleet,&r));
+    }
+    r.operator_id[0] = 'Z';
+    assert(!scout_fleet_observe(&fleet,&r) && fleet.count == SCOUT_FLEET_CAPACITY && fleet.entry[0].friendly);
+
+    /* Future protocol: transport heard, no supported fields decoded. */
+    uint8_t future[31] = {30,0x16,0xfa,0xff,0x0d,7,0x53};
+    assert(!rust_scout_rid_ble(future,sizeof(future),&r));
+    assert(rust_scout_rid_ble_heard(future,sizeof(future)));
+    for (unsigned i = 0; i < sizeof(future); i++) assert(!rust_scout_rid_ble_heard(future,i));
+    future[4] = 0x0e; assert(!rust_scout_rid_ble_heard(future,sizeof(future)));
+    uint8_t beacon[45] = {0x80};
+    const uint8_t ie[] = {221,7,0xfa,0x0b,0xbc,0x0d,0,0xf3,0};
+    memcpy(beacon+36,ie,sizeof(ie));
+    assert(!rust_scout_rid_wifi(beacon,sizeof(beacon),&r));
+    assert(rust_scout_rid_wifi_heard(beacon,sizeof(beacon)) == 1);
+    for (unsigned i = 0; i < sizeof(beacon); i++) assert(!rust_scout_rid_wifi_heard(beacon,i));
+
+    scout_rid_absence_t absence = {0};
+    assert(!scout_rid_absent(&absence,true,false,0,1000000));
+    assert(!scout_rid_absent(&absence,true,false,0,60000000)); /* no listening */
+    assert(scout_rid_absent(&absence,true,false,5000000,60000001));
+    assert(!scout_rid_absent(&absence,true,true,5000001,60000002)); /* heard suffices */
+    assert(!scout_rid_absent(&absence,true,false,5000001,60000003));
+    assert(!scout_rid_absent(&absence,false,false,9000000,90000000));
+    assert(!scout_rid_absent(&absence,true,false,9000000,90000001));
+    scout_fleet = (scout_fleet_t){0};
 }
 
 extern const char *rust_scout_name_wifi(const uint8_t *, size_t, scout_rid_report_t *);
@@ -197,6 +266,7 @@ static void test_recall(void) {
 }
 
 int main(void) {
+    test_enhanced();
     test_recall();
     const uint8_t pack[28] = {0xf2,25,1,0x02,0x12,'T','E','S','T','-','R','I','D'};
     uint8_t beacon[71] = {0x80};

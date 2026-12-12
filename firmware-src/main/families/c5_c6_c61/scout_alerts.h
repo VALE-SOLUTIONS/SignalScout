@@ -72,6 +72,7 @@ static void scout_apply_mute(void) {
 }
 
 static void scout_load_alerts(void) {
+    scout_fleet_load();
     scout_audio_ok = scout_options.speaker != PART_NONE && cyd_audio_init();
     uint8_t voice = 1, flash = 1, volume = CONFIG_CYD_C5_VOLUME_DEFAULT, sensitivity = 1, muted = 0, repeat = 0, repeat_min = 1, opacity = 0, vibe = CONFIG_CYD_C5_VIBRATION_DEFAULT, vibe_level = 2, pack = 0, simple = 0, stealth = 0;
     uint8_t saver = SCOUT_DEVICE == DEVICE_TOUCH169 ? SAVER_SCREEN : SAVER_OFF;   /* the board with a battery connector and gauge */
@@ -149,6 +150,17 @@ static unsigned scout_alert_video_level(unsigned kind, int64_t now, unsigned *ke
 }
 
 static SCOUT_ALERT_RAM scout_rid_recall_t scout_rid_contacts;
+static scout_rid_absence_t scout_dji_absence[2];
+static bool scout_dji_no_rid[SCOUT_KINDS];
+static bool scout_dji_warning(void) {
+    return scout_dji_no_rid[CYD_SIGNAL_DIGITAL] || scout_dji_no_rid[CYD_SIGNAL_CONTROL];
+}
+static unsigned scout_dji_priority(unsigned kind, unsigned level, bool dji, int64_t now) {
+    const unsigned slot = kind == CYD_SIGNAL_CONTROL;
+    scout_dji_no_rid[kind] = scout_rid_absent(&scout_dji_absence[slot],dji && scout_rid,
+        scout_rid_recent(now) != 0,scout_rid ? scout_rid->listened_us : 0,now);
+    return scout_dji_no_rid[kind] ? SCOUT_LEVEL_IMMINENT : level;
+}
 static unsigned scout_alert_level(unsigned kind, int64_t now, unsigned *key) {
     *key = 0;
     if (kind == CYD_SIGNAL_CONTROL) {
@@ -158,7 +170,7 @@ static unsigned scout_alert_level(unsigned kind, int64_t now, unsigned *key) {
             !scout_friendly(kind, 1, scout_control_level(c->elrs.dbfs), now)) { *key |= 1; dbfs = c->elrs.dbfs; }
         if (c->dji_matches >= 2 && now - c->dji_at < 8000000 &&
             !scout_friendly(kind, 2, scout_control_level(c->dji.dbfs), now)) { *key |= 2; if (c->dji.dbfs > dbfs) dbfs = c->dji.dbfs; }
-        return *key ? scout_control_level(dbfs) : SCOUT_LEVEL_NONE;
+        return scout_dji_priority(kind,*key ? scout_control_level(dbfs) : SCOUT_LEVEL_NONE,(*key & 2) != 0,now);
     }
     if (kind == CYD_SIGNAL_REMOTE_ID) {
         int best = INT32_MIN;
@@ -172,7 +184,12 @@ static unsigned scout_alert_level(unsigned kind, int64_t now, unsigned *key) {
         return *key ? scout_rid_level(best) : SCOUT_LEVEL_NONE;
     }
     const unsigned level = scout_alert_video_level(kind, now, key);
-    return level && !scout_friendly(kind, *key, level, now) ? level : SCOUT_LEVEL_NONE;
+    const bool wanted = level && !scout_friendly(kind, *key, level, now);
+    if (kind == CYD_SIGNAL_DIGITAL) {
+        const scout_rf_hit_t rf = scout.page == SCOUT_SCAN_PAGE ? scout.digital.shown : scout.all.digital.shown;
+        return scout_dji_priority(kind,wanted ? level : SCOUT_LEVEL_NONE,wanted && rf.kind == SCOUT_RF_O4,now);
+    }
+    return wanted ? level : SCOUT_LEVEL_NONE;
 }
 
 /* Same signal? A digital centre wanders a few MHz between sweeps; for Remote ID (key = contact
@@ -271,9 +288,18 @@ static unsigned scout_mark(unsigned k, int64_t now, bool as_friend) {
         for (unsigned bit = 1; bit <= 2; bit <<= 1)
             if (key & bit) SCOUT_MARK(bit, level);
     } else if (k == CYD_SIGNAL_REMOTE_ID) {
-        for (unsigned i = 0; scout_rid && i < SCOUT_RID_CAPACITY; ++i)
-            if (scout_rid_wanted(&scout_rid->aircraft[i], now) && scout_rid_stable(&scout_rid->aircraft[i].packet))
-                SCOUT_MARK(scout_rid_key(&scout_rid->aircraft[i].packet), scout_rid_level(scout_rid->aircraft[i].packet.rssi));
+        for (unsigned i = 0; scout_rid && i < SCOUT_RID_CAPACITY; ++i) {
+            const scout_rid_packet_t *p = &scout_rid->aircraft[i].packet;
+            if (!scout_rid_wanted(&scout_rid->aircraft[i], now) || !scout_rid_stable(p)) continue;
+            if (as_friend && p->report.operator_id[0]) {
+                scout_fleet_dirty |= scout_fleet_observe(&scout_fleet,&p->report);
+                const int f = scout_fleet_find(&scout_fleet,&p->report);
+                if (f >= 0 && !scout_fleet.entry[f].friendly) {
+                    scout_fleet.entry[f].friendly = 1; scout_fleet_dirty = true; added++;
+                }
+            } else SCOUT_MARK(scout_rid_key(p), scout_rid_level(p->rssi));
+        }
+        if (as_friend && scout_fleet_dirty) (void)scout_fleet_save();
     } else SCOUT_MARK(key, level);
 #undef SCOUT_MARK
     return added;
@@ -290,13 +316,21 @@ static void scout_friend_card(unsigned k, int64_t now) {
         scout_say(CYD_VOICE_IGNORED);
         scout_toast(text, CYD_RGB(64,218,190), now);
     } else {
-        const unsigned gone = scout_zero_forget(&scout_zero, k);
+        unsigned gone = scout_zero_forget(&scout_zero, k);
+        if (k == CYD_SIGNAL_REMOTE_ID) {
+            for (unsigned i = 0; i < scout_fleet.count; i++) {
+                gone += scout_fleet.entry[i].friendly; scout_fleet.entry[i].friendly = 0;
+            }
+            if (gone) { scout_fleet_dirty = true; (void)scout_fleet_save(); }
+        }
         scout_said[k].key = 0;   /* a forgotten friend is announced again */
         snprintf(text, sizeof(text), gone ? "%s friendlies cleared" : "%s: no friendlies", kinds[k]);
         if (gone) scout_say(CYD_VOICE_REACKNOWLEDGED);
         scout_toast(text, CYD_RGB(255,192,96), now);
     }
     printf("SCOUT ALERT friend kind=%u added=%u\n", k, added);
+    if (scout_fleet_dirty && !scout_fleet_save())
+        scout_toast("Fleet save failed; retry pending", CYD_RGB(255,192,96), now);
     scout_redraw_page();
 }
 static void scout_hush_press(int64_t now) {
@@ -464,6 +498,7 @@ static void scout_power_down(void) {
     vTaskDelay(pdMS_TO_TICKS(1100));   /* let the callout finish */
     cyd_audio_stop();
     scout_battery_save();
+    if (scout_fleet_dirty) (void)scout_fleet_save();
     if (scout_clock_now(esp_timer_get_time())) scout_clock_save(scout_clock_now(esp_timer_get_time()), false);
     scout_rid_stop();
     cyd_indicator_signals(NULL);
@@ -521,7 +556,7 @@ static void scout_alert_voice(int64_t now) {
     for (unsigned k = CYD_SIGNAL_ANALOG; k < SCOUT_KINDS; k++) {
         unsigned key;
         const unsigned level = scout_alert_level(k, now, &key);
-        if (scout_alert_allowed(level) && level > scout_threat.level) {
+        if (scout_alert_allowed(level) && (level > scout_threat.level || (level && scout_dji_no_rid[k]))) {
             scout_threat.kind = k; scout_threat.key = key; scout_threat.level = level;
         }
         if (scout_alert_allowed(level) != scout_alert_on[k]) {   /* for tools/field-test */
@@ -585,7 +620,8 @@ static void scout_alert_voice(int64_t now) {
             if (key & 1) clips[n++] = CYD_VOICE_ELRS;
             if (key & 2) clips[n++] = CYD_VOICE_DJI_CONTROL;
         } else clips[n++] = CYD_VOICE_REMOTE_ID;
-        clips[n++] = level_clip[said_level];
+        /* Absence is an alert priority, not a claim that distance is "contact imminent". */
+        if (!scout_dji_no_rid[k]) clips[n++] = level_clip[said_level];
         cyd_audio_say(clips, n);
     }
 }
@@ -636,6 +672,7 @@ static void scout_threat_draw(void) {
     const bool hidden = scout_dark || scout.page == SCOUT_MENU || scout.page == SCOUT_BENCH || scout_full_view ||
                         scout.video_full || scout.tuner_open;
     scout_threat_text(text, sizeof(text), hidden ? 0 : scout_threat.kind, scout_threat.key, scout_threat.level);
+    if (!hidden && scout_dji_no_rid[scout_threat.kind]) snprintf(text,sizeof(text),"DJI / NO RID HEARD");
     const bool changed = strcmp(text, shown) != 0;
     if (!changed && !(text[0] && scout_title_painted)) return;
     scout_title_painted = false;

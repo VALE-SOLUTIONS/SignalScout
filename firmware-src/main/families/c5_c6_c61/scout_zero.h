@@ -17,6 +17,7 @@
 #include "esp_attr.h"
 #define SCOUT_ALERT_RAM RTC_DATA_ATTR
 #endif
+#include "scout_fleet.h"
 
 /* Confidence: 0 nothing, then possible, likely, close proximity, contact imminent. */
 enum { SCOUT_LEVEL_NONE, SCOUT_LEVEL_POSSIBLE, SCOUT_LEVEL_LIKELY, SCOUT_LEVEL_CLOSE, SCOUT_LEVEL_IMMINENT };
@@ -171,6 +172,10 @@ static inline unsigned scout_rid_level(int dbm) {
 }
 
 static inline uint32_t scout_rid_key(const scout_rid_packet_t *packet) {
+    if (!packet->title && packet->report.operator_id[0]) {
+        const uint32_t id = scout_rid_hash((const uint8_t *)packet->report.operator_id, strlen(packet->report.operator_id));
+        return id ^ ((uint32_t)packet->report.operator_type << 24);
+    }
     uint32_t hash = 2166136261u;   /* FNV-1a of the ID, or of the radio address until one arrives */
     if (packet->report.id[0]) for (const char *c = packet->report.id; *c; c++) hash = (hash ^ (uint8_t)*c) * 16777619u;
     else for (unsigned i = 0; i < sizeof(packet->source); i++) hash = (hash ^ packet->source[i]) * 16777619u;
@@ -179,13 +184,14 @@ static inline uint32_t scout_rid_key(const scout_rid_packet_t *packet) {
 /* A randomized (locally administered) radio address changes every few minutes, so until an ID
  * arrives such a sender has no identity that Zero could remember. */
 static inline bool scout_rid_stable(const scout_rid_packet_t *packet) {
-    return packet->report.id[0] || !(packet->source[0] & 2);
+    return packet->report.operator_id[0] || packet->report.id[0] || !(packet->source[0] & 2);
 }
 /* A recent aircraft (or name match) that is not friendly. */
 static inline bool scout_rid_wanted(const scout_rid_entry_t *entry, int64_t now) {
     if (!scout_rid_fresh(entry, now)) return false;
     const uint32_t key = scout_rid_key(&entry->packet);
     const unsigned level = scout_rid_level(entry->packet.rssi);
+    if (level < SCOUT_LEVEL_IMMINENT && scout_fleet_friend(&entry->packet)) return false;
     if (!scout_rid_stable(&entry->packet)) return now < scout_zero.until ? false : !scout_zero_covers(&scout_zero, CYD_SIGNAL_REMOTE_ID, key, level, now);
     return !scout_friendly(CYD_SIGNAL_REMOTE_ID, key, level, now);
 }
