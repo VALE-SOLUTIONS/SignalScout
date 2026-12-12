@@ -406,7 +406,7 @@ static bool scout_wake(void) {
  * slap (palm or finger held 1.5 s anywhere) can mute / unmute without pressing what is under it.
  * Screen off: touches are ignored (pocket), except that while an alert is live (or for 30 s after),
  * or when the battery saver turned it off, a touch wakes the screen. A waking or slapping touch is swallowed until released. */
-#define SCOUT_SWIPE_PX 50   /* a touch that moved this far is a swipe, not a tap */
+#define SCOUT_SWIPE_PX 36   /* a touch that moved this far is a swipe, not a tap (CYD taps stay under 20 px) */
 #define SCOUT_SLAP_STILL_PX 30   /* a slap is a hold that stays put */
 static bool scout_touch_gate(bool raw, int *x, int *y) {
     static bool pressed, swallow, tap;
