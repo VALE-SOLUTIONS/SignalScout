@@ -329,6 +329,8 @@ static void scout_friend_card(unsigned k, int64_t now) {
         scout_toast(text, CYD_RGB(255,192,96), now);
     }
     printf("SCOUT ALERT friend kind=%u added=%u\n", k, added);
+    if (scout_fleet_dirty && !scout_fleet_save())
+        scout_toast("Fleet save failed; retry pending", CYD_RGB(255,192,96), now);
     scout_redraw_page();
 }
 static void scout_hush_press(int64_t now) {
@@ -496,6 +498,7 @@ static void scout_power_down(void) {
     vTaskDelay(pdMS_TO_TICKS(1100));   /* let the callout finish */
     cyd_audio_stop();
     scout_battery_save();
+    if (scout_fleet_dirty) (void)scout_fleet_save();
     if (scout_clock_now(esp_timer_get_time())) scout_clock_save(scout_clock_now(esp_timer_get_time()), false);
     scout_rid_stop();
     cyd_indicator_signals(NULL);

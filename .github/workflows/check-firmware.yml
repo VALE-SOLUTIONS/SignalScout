@@ -43,7 +43,8 @@ jobs:
             lcd147) defaults="$defaults;sdkconfig.defaults.waveshare-c5-lcd147" ;;
             touch169) defaults="$defaults;sdkconfig.defaults.waveshare-c5-touch169" ;;
           esac
-          idf.py -C firmware-src -B ../build-firmware -DIDF_TARGET=esp32c5 -DSDKCONFIG="$GITHUB_WORKSPACE/build-firmware/sdkconfig" -DSDKCONFIG_DEFAULTS="$defaults" -DSCOUT_RUST_CORE=ON build
+          mkdir -p "$GITHUB_WORKSPACE/build-firmware"
+          idf.py -C firmware-src -B "$GITHUB_WORKSPACE/build-firmware" -DIDF_TARGET=esp32c5 -DSDKCONFIG="$GITHUB_WORKSPACE/build-firmware/sdkconfig" -DSDKCONFIG_DEFAULTS="$defaults" -DSCOUT_RUST_CORE=ON build
       - uses: actions/upload-artifact@v4
         with:
           name: firmware-${{ matrix.board }}

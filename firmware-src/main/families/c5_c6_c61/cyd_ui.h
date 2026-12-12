@@ -2064,10 +2064,11 @@ static unsigned scout_rid_details(const scout_rid_entry_t *entry, int64_t now, c
         return n;
     }
     if (!(r->meta & SCOUT_RID_DECODED)) {
-        snprintf(lines[n++],48,"Remote ID heard, not decoded");
+        snprintf(lines[n++],48,SCOUT_NARROW ? "Remote ID heard" : "Remote ID heard, not decoded");
+        if (SCOUT_NARROW) snprintf(lines[n++],48,"Not decoded");
         return n;
     }
-    if (r->operator_id[0]) snprintf(lines[n++],48,"Operator: %s",r->operator_id);
+    if (r->operator_id[0]) snprintf(lines[n++],48,SCOUT_NARROW ? "Op %s" : "Operator: %s",r->operator_id);
     if (r->meta & SCOUT_RID_BASIC) {
         static const char *const ua[] = {"Unknown", "Aeroplane", "Rotorcraft", "Gyroplane", "Hybrid lift",
             "Ornithopter", "Glider", "Kite", "Free balloon", "Captive balloon", "Airship", "Parachute",
@@ -2155,14 +2156,14 @@ static void scout_draw_remote_id(int64_t now) {
     }
     char status[40];
     if (scout_rid && scout_rid->ble_window)
-        snprintf(status,sizeof(status),"Scanning Bluetooth");
+        snprintf(status,sizeof(status),"Bluetooth scan");
     else if (scout_rid)
         snprintf(status,sizeof(status),scout_rid->ble_enabled ? "Scanning Wi-Fi ch %u" :
                  SCOUT_NARROW ? "Wi-Fi ch %u, no BLE" : "Wi-Fi ch %u / BLE unavailable", scout_rid->channel);
     else
         snprintf(status,sizeof(status),"Radio unavailable");
-    const scout_bg_label_t sub[] = {{16,44,status,muted,CYD_FONT_SMALL}};
-    scout_background(41,top,bg,sub,scout_fleet_view ? 0 : 1);
+    const scout_bg_label_t sub[] = {{16,44,scout_fleet_view ? "Tap to friend" : status,muted,CYD_FONT_SMALL}};
+    scout_background(41,top,bg,sub,1);
     const scout_bg_label_t toggle[] = {{width-66,44,scout_fleet_view ? "Live" : "Fleet",white,CYD_FONT_SMALL}};
     scout_pill(width-72,41,60,21,button,toggle,1);
     if (scout_fleet_view) {
@@ -2180,7 +2181,7 @@ static void scout_draw_remote_id(int64_t now) {
                                                {20,y+28,second,white,CYD_FONT_SMALL}};
             scout_pill(12,y,width-24,50,card,labels,2);
         }
-        const scout_bg_label_t footer[] = {{16,height-26,"Next / tap operator to friend",white,CYD_FONT_SMALL}};
+        const scout_bg_label_t footer[] = {{16,height-26,"Next",white,CYD_FONT_SMALL}};
         scout_pill(12,height-34,width-24,30,button,footer,1);
         if (!scout_fleet.count) {
             const scout_bg_label_t empty[] = {{16,78,"No operator IDs saved yet",muted,CYD_FONT_SMALL}};
@@ -2293,7 +2294,6 @@ static void scout_draw_all(int64_t now) {
                                   "Sweeping control links", "Listening for Remote ID", "Resting to save power"};
     /* Short screens put the phase on the title row instead of the version. */
     const char *phase = phases[scout.all.phase];
-    if (scout_dji_warning()) phase = "DJI link / no RID heard";
     char zeroed[40];
     if (now < scout_zero.until) phase = "Zeroing: learning signals";
     else if (scout_zero.count) {
@@ -2301,6 +2301,7 @@ static void scout_draw_all(int64_t now) {
         snprintf(zeroed,sizeof(zeroed),"%s  /  %u friendly",short_phases[scout.all.phase],scout_zero.count);
         phase = zeroed;
     }
+    if (scout_dji_warning()) phase = "DJI link / no RID heard";
     /* LiPo boards: the charge replaces the version (portrait); short screens get the icon alone above the phase. */
     int battery = 0;
     bool charging = false;
