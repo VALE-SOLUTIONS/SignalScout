@@ -2,9 +2,10 @@
 #pragma once
 #include "fpv_detect.h"
 enum { FPV_SCAN, FPV_VERIFY, FPV_HIT, FPV_LOCK };
-/* Sync below black, as a normal FM video transmitter sends it, is detected as polarity +1. -1 is
- * video turned upside down, which friendly pilots rarely do: shown as "INV", a hint, not proof. */
-#define FPV_NORMAL_POLARITY 1
+/* The receiver's phase discriminator reads a normal FM video transmitter's sync below black as polarity
+ * -1 (measured on the NM-CYD-C5 with a real transmitter sending normal video, which showed INV with +1).
+ * +1 is video turned upside down, which friendly pilots rarely do: shown as "INV", a hint, not proof. */
+#define FPV_NORMAL_POLARITY (-1)
 static inline bool fpv_inverted(int polarity) { return polarity && polarity != FPV_NORMAL_POLARITY; }
 typedef struct {
     unsigned mode, h_bursts, v_bursts;
