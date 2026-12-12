@@ -361,6 +361,9 @@ The [1.21 screenshot gallery](screenshots.md) includes every display-board layou
 
 Open **RemoteID Check** from the main menu to listen for OpenDroneID broadcasts
 over Wi-Fi Beacon, Wi-Fi NAN, and legacy or extended Bluetooth LE advertisements.
+It also decodes the French electronic ID beacon (*signalement électronique*, required
+in France since 2020 for drones of 800 g and up): ID, position, altitude, height,
+speed, heading and takeoff point show on the same card as a Wi-Fi Beacon report.
 The ESP32-C5 alternates passive Wi-Fi and Bluetooth listening windows on its shared
 radio. Wi-Fi visits 2.4 GHz and available non-DFS 5 GHz channels, with extra dwell
 on channels 6 and 149. The page shows four recent aircraft reports with their
@@ -377,10 +380,15 @@ strength, not a measured distance.
 
 The page also lists nearby Wi-Fi and Bluetooth names used by common drone
 families and by ExpressLRS and TBS Crossfire setup networks, plus the older DJI
-DroneID beacon. These cards say **Not Remote ID**. Names can be changed or copied,
+DroneID beacon. A network with no known name whose transmitter address sits in a block
+registered to a drone maker (DJI, Parrot, Skydio, Autel and others) shows as, for example,
+**Possible DJI MAC**. Randomized addresses, and names of DJI handheld cameras, gimbals,
+microphones and power stations, are skipped. These cards say **Not Remote ID**. Names can be changed or copied,
 and pilots can rename theirs, so treat a match as a lead. Name matches are logged
 but do not sound an alert. The name list comes from
-[Fieldwatch](https://github.com/OffGridPete/Fieldwatch).
+[Fieldwatch](https://github.com/OffGridPete/Fieldwatch); the address blocks and the French
+beacon layout come from [RFSentinel](https://github.com/CIS-C0/RFSentinel) and
+[droneID_FR](https://github.com/khancyr/droneID_FR).
 Reports expire after 30 seconds. **Back** releases the radio so the other
 scanner pages can use it.
 

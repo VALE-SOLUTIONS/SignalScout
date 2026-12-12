@@ -145,6 +145,104 @@ static void test_names(void) {
     assert(!rust_scout_rid_maker(&id));
 }
 
+static size_t put_be(uint8_t *at, uint8_t kind, int32_t value, unsigned len) {
+    at[0] = kind; at[1] = (uint8_t)len;
+    for (unsigned i = 0; i < len; ++i) at[2 + i] = (uint8_t)((uint32_t)value >> (8 * (len - 1 - i)));
+    return 2 + len;
+}
+
+/* A beacon as github.com/khancyr/droneID_FR builds it: 1e5 degrees, big-endian, two's complement. */
+static size_t french_beacon(uint8_t *frame, const char *fr_id, const char *serial, int32_t lat, int32_t lon) {
+    memset(frame, 0, 36);
+    frame[0] = 0x80;
+    size_t at = 36;
+    const size_t ie = at;
+    const uint8_t head[] = {221, 0, 0x6a, 0x5c, 0x35, 0x01, 1, 1, 1};
+    memcpy(frame + at, head, sizeof(head));
+    at += sizeof(head);
+    frame[at++] = 2; frame[at++] = (uint8_t)strlen(fr_id);
+    memcpy(frame + at, fr_id, strlen(fr_id)); at += strlen(fr_id);
+    if (serial) {
+        frame[at++] = 3; frame[at++] = (uint8_t)strlen(serial);
+        memcpy(frame + at, serial, strlen(serial)); at += strlen(serial);
+    }
+    at += put_be(frame + at, 4, lat, 4);
+    at += put_be(frame + at, 5, lon, 4);
+    at += put_be(frame + at, 6, 120, 2);
+    at += put_be(frame + at, 7, -5, 2);
+    at += put_be(frame + at, 8, 4885000, 4);
+    at += put_be(frame + at, 9, -235000, 4);
+    at += put_be(frame + at, 10, 12, 1);
+    at += put_be(frame + at, 11, 270, 2);
+    at += put_be(frame + at, 42, 7, 1);   /* an unknown field is skipped */
+    frame[ie + 1] = (uint8_t)(at - ie - 2);
+    return at;
+}
+
+static void test_french(void) {
+    uint8_t frame[160];
+    scout_rid_report_t r;
+    size_t len = french_beacon(frame, "XYZ123000000000000000000004567", NULL, 4885661, -235222);
+    assert(rust_scout_rid_wifi(frame, len, &r) == 1);
+    assert(rust_scout_rid_wifi_heard(frame, len) == 1);
+    assert(!strcmp(r.id, "XYZ1234567") && !r.serial);
+    assert(r.lat == 488566100 && r.lon == -23522200);
+    assert(r.altitude_m == 120 && r.height_m == -5 && r.speed_cms == 1200 && r.heading == 270);
+    assert(r.pilot_lat == 488500000 && r.pilot_lon == -23500000 && r.takeoff);
+    assert(r.fields == (SCOUT_RID_POSITION|SCOUT_RID_ALTITUDE|SCOUT_RID_HEIGHT|SCOUT_RID_SPEED|SCOUT_RID_HEADING|
+                        SCOUT_RID_PILOT|SCOUT_RID_LOCATION_MSG|SCOUT_RID_SYSTEM_MSG));
+    assert(r.meta == (SCOUT_RID_BASIC|SCOUT_RID_DECODED));
+    /* A cut frame overruns its element: nothing decodes, nothing reads past the end. */
+    for (size_t i = 0; i < len; ++i) assert(!rust_scout_rid_wifi(frame, i, &r));
+    /* A serial that names nothing too long to fit keeps its distinct tail. */
+    len = french_beacon(frame, "ILLEGAL_DRONE_APPELEZ_POLICE17", NULL, 4885661, 235222);
+    assert(rust_scout_rid_wifi(frame, len, &r) == 1 && !strcmp(r.id, "ILLEGAPELEZ_POLICE17"));
+    /* A CTA-2063 serial fits the ID and names the maker. */
+    len = french_beacon(frame, "XYZ123000000000000000000004567", "1581F4TEST", 4885661, 235222);
+    assert(rust_scout_rid_wifi(frame, len, &r) == 1 && !strcmp(r.id, "1581F4TEST") && r.serial);
+    assert(!strcmp(rust_scout_rid_maker(&r), "DJI"));
+    /* No fix: an ID alone still counts. No fix and no printable ID: heard, not decoded. */
+    len = french_beacon(frame, "XYZ123000000000000000000004567", NULL, 0, 0);
+    assert(rust_scout_rid_wifi(frame, len, &r) == 1 && !(r.fields & SCOUT_RID_POSITION));
+    len = french_beacon(frame, "\x01\x02", NULL, 0, 0);
+    assert(!rust_scout_rid_wifi(frame, len, &r) && rust_scout_rid_wifi_heard(frame, len) == 1);
+    /* Off the globe is a corrupt frame. */
+    len = french_beacon(frame, "\x01", NULL, 9000001, 0);
+    assert(!rust_scout_rid_wifi(frame, len, &r));
+}
+
+static const char *mac_name(const char *name, const uint8_t mac[6], scout_rid_report_t *report) {
+    uint8_t frame[96] = {0x80};
+    memcpy(frame + 10, mac, 6);
+    size_t at = 36;
+    frame[at++] = 0;
+    frame[at++] = (uint8_t)strlen(name);
+    memcpy(frame + at, name, strlen(name));
+    return rust_scout_name_wifi(frame, at + strlen(name), report);
+}
+
+static void test_prefixes(void) {
+    scout_rid_report_t r;
+    const char *t;
+    t = mac_name("", (const uint8_t[]){0x60,0x60,0x1f,1,2,3}, &r);
+    assert(t && !strcmp(t, "Possible DJI MAC") && !strcmp(r.id, "Hidden network"));
+    assert(!mac_name("", (const uint8_t[]){0x62,0x60,0x1f,1,2,3}, &r));   /* randomized */
+    assert(!mac_name("OsmoAction4-1A2B", (const uint8_t[]){0x60,0x60,0x1f,1,2,3}, &r));
+    assert(!mac_name("DJI Mic 2", (const uint8_t[]){0x60,0x60,0x1f,1,2,3}, &r));
+    assert(!mac_name("DJI Pocket 3", (const uint8_t[]){1,2,3,4,5,6}, &r));
+    /* A medium (28-bit) block and a small (36-bit) one end where they end. */
+    t = mac_name("Net", (const uint8_t[]){0xec,0x5b,0xcd,0xe7,0,0}, &r);
+    assert(t && !strcmp(t, "Possible Autel MAC") && !strcmp(r.id, "Net"));
+    assert(!mac_name("Net", (const uint8_t[]){0xec,0x5b,0xcd,0xf0,0,0}, &r));
+    t = mac_name("Net", (const uint8_t[]){0x8c,0x1f,0x64,0xb0,0x7f,0}, &r);
+    assert(t && !strcmp(t, "Possible AeroVironment MAC"));
+    assert(!mac_name("Net", (const uint8_t[]){0x8c,0x1f,0x64,0xb0,0x80,0}, &r));
+    /* A name match is more specific than the block. */
+    t = mac_name("TELLO-1", (const uint8_t[]){0x60,0x60,0x1f,1,2,3}, &r);
+    assert(t && !strcmp(t, "Possible Tello"));
+    assert(!mac_name("HomeNetwork", (const uint8_t[]){0x24,0x91,0x23,1,2,3}, &r));   /* DJI Ronin: gimbals */
+}
+
 /* Feed 2 s of packets every 4 s, as the shared radio hears them, and return the trend. */
 static int trend_after(int start, int tenth_db_per_s, bool noisy) {
     scout_rid_entry_t list[SCOUT_RID_CAPACITY] = {0};
@@ -275,6 +373,8 @@ int main(void) {
     memcpy(beacon+43,pack,sizeof(pack));
     test_details();
     test_names();
+    test_french();
+    test_prefixes();
     test_trend();
     scout_rid_report_t report;
     assert(rust_scout_rid_wifi(beacon,sizeof(beacon),&report)==1 && !strcmp(report.id,"TEST-RID"));
