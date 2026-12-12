@@ -28,8 +28,28 @@ pub struct Report {
     status: u8,
     /// The ID is a CTA-2063 serial, so its prefix names the maker.
     serial: bool,
+    meta: u8,
+    ua_type: u8,
+    operator_type: u8,
+    self_type: u8,
+    operator_id: [u8; 21],
+    self_id: [u8; 24],
 }
-const _: () = assert!(core::mem::size_of::<Report>() == 52);
+const _: () = assert!(core::mem::size_of::<Report>() == 100);
+
+// Presence bits distinguish an explicit empty update from a missing message.
+const BASIC: u8 = 1;
+const OPERATOR: u8 = 2;
+const SELF_ID: u8 = 4;
+const DECODED: u8 = 8;
+
+fn text<const N: usize>(source: &[u8], target: &mut [u8; N]) -> bool {
+    let len = source.iter().position(|&c| c == 0).unwrap_or(source.len());
+    if len >= N || !source[..len].iter().all(|c| (b' '..=b'~').contains(c)) { return false; }
+    target.fill(0);
+    target[..len].copy_from_slice(&source[..len]);
+    true
+}
 
 fn coordinates(bytes: &[u8]) -> Option<(i32, i32)> {
     let lat = i32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
@@ -88,9 +108,21 @@ fn message(bytes: &[u8], out: &mut Report) -> bool {
             out.id[..len].copy_from_slice(&text[..len]);
             out.serial = bytes[1] >> 4 == 1;
         }
+        out.ua_type = bytes[1] & 15;
+        out.meta |= BASIC;
     }
     match bytes[0] >> 4 {
         1 => location(bytes, out),
+        3 => {
+            if !text(&bytes[2..25], &mut out.self_id) { return false; }
+            out.self_type = bytes[1];
+            out.meta |= SELF_ID;
+        }
+        5 => {
+            if !text(&bytes[2..22], &mut out.operator_id) { return false; }
+            out.operator_type = bytes[1];
+            out.meta |= OPERATOR;
+        }
         4 => {
             out.fields |= SYSTEM_MSG;
             if let Some((lat, lon)) = coordinates(&bytes[2..10]) {
@@ -101,6 +133,7 @@ fn message(bytes: &[u8], out: &mut Report) -> bool {
         }
         _ => {}
     }
+    if bytes[0] >> 4 != 2 { out.meta |= DECODED; }
     true
 }
 
@@ -142,6 +175,48 @@ fn nan(mut attributes: &[u8], out: &mut Report) -> bool {
             }
         }
         attributes = rest;
+    }
+    false
+}
+
+/// Recognize the transport envelope independently of our supported RID decoder.
+/// A name, MAC prefix, or incomplete information element is never sufficient.
+#[no_mangle]
+pub unsafe extern "C" fn rust_scout_rid_wifi_heard(frame: *const u8, len: usize) -> u8 {
+    if frame.is_null() || !(36..=2304).contains(&len) { return 0; }
+    let f = core::slice::from_raw_parts(frame, len);
+    if f[1] & 0xc7 != 0 || f[22] & 15 != 0 { return 0; }
+    if f[0] == 0x80 {
+        let mut elements = &f[36..];
+        while let [tag, len, tail @ ..] = elements {
+            let Some((value, rest)) = tail.split_at_checked(usize::from(*len)) else { return 0; };
+            if *tag == 221 && matches!(value, [0xfa,0x0b,0xbc,0x0d,_,_,..]) { return 1; }
+            elements = rest;
+        }
+    } else if f[0] == 0xd0 && f[24..].starts_with(&[4,9,0x50,0x6f,0x9a,0x13]) {
+        let mut attributes = &f[30..];
+        while let [tag, lo, hi, tail @ ..] = attributes {
+            let Some((value, rest)) = tail.split_at_checked(usize::from(u16::from_le_bytes([*lo,*hi]))) else { return 0; };
+            if *tag == 3 {
+                if let [0x88,0x69,0x19,0x9d,0x92,0x09,_,_,0x10,info_len,_,payload @ ..] = value {
+                    if !payload.is_empty() && usize::from(*info_len) == 1 + payload.len() { return 2; }
+                }
+            }
+            attributes = rest;
+        }
+    }
+    0
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn rust_scout_rid_ble_heard(data: *const u8, len: usize) -> bool {
+    if data.is_null() || !(1..=1650).contains(&len) { return false; }
+    let mut fields = core::slice::from_raw_parts(data, len);
+    while let [len, tail @ ..] = fields {
+        let Some((field, rest)) = tail.split_at_checked(usize::from(*len)) else { return false; };
+        if field.is_empty() { break; }
+        if matches!(field, [0x16,0xfa,0xff,0x0d,_,_,..]) { return true; }
+        fields = rest;
     }
     false
 }

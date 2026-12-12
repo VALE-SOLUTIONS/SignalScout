@@ -1,0 +1,57 @@
+name: Check scanner firmware
+on:
+  pull_request:
+    branches: [main]
+    paths: ['firmware-src/**', 'tools/test_rust*', '.github/workflows/check-firmware.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup default 1.100.0
+      - run: sh tools/test_rust.sh
+      - run: python3 tools/field-test/test_metrics.py
+      - run: python3 tools/test_signal_log_storage.py
+  firmware:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        board: [cyd, lcd147, touch169]
+    container: espressif/idf:v6.0.2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Rust compiler
+        shell: bash
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.100.0 --target riscv32imac-unknown-none-elf
+      - name: Build receiver
+        shell: bash
+        env:
+          BOARD: ${{ matrix.board }}
+        run: |
+          . /opt/esp/idf/export.sh
+          export PATH="$HOME/.cargo/bin:$PATH"
+          export IDF_COMPONENT_MANAGER=0
+          defaults='sdkconfig.defaults;sdkconfig.defaults.esp32c5;sdkconfig.defaults.cyd-c5'
+          case "$BOARD" in
+            lcd147) defaults="$defaults;sdkconfig.defaults.waveshare-c5-lcd147" ;;
+            touch169) defaults="$defaults;sdkconfig.defaults.waveshare-c5-touch169" ;;
+          esac
+          idf.py -C firmware-src -B ../build-firmware -DIDF_TARGET=esp32c5 -DSDKCONFIG="$GITHUB_WORKSPACE/build-firmware/sdkconfig" -DSDKCONFIG_DEFAULTS="$defaults" -DSCOUT_RUST_CORE=ON build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ matrix.board }}
+          path: |
+            build-firmware/*.bin
+            build-firmware/*.elf
+            build-firmware/*.map
+            build-firmware/flasher_args.json
+            build-firmware/bootloader/bootloader.bin
+            build-firmware/partition_table/partition-table.bin
+          retention-days: 7

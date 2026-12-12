@@ -280,6 +280,8 @@ Up to 32 detections kept across restarts, each with the time it was first logged
 
 ## What it cannot see
 
+Enhanced Remote ID development: [operator IDs, saved fleet, friends and the no-RID alert](docs/enhanced-remote-id.md).
+
 - **RF-silent drones.** A drone flying a preprogrammed route with its links off, or an FPV on a fiber-optic cable, sends nothing to detect. No RF detector sees them.
 - **Bands outside 2.4 and 5.8 GHz.** 900 MHz control links (ELRS 900, Crossfire), and 1.2, 3.3 and 4.9 GHz video need other hardware.
 - **Field is not bench.** Range, body blocking and antenna angle change everything. Results from a desk do not carry over; use the [field-test tools](tools/field-test) to measure your own.
