@@ -32,7 +32,8 @@ int main(void) {
         video(0,pal,pol,grain,1);
         fpv_evidence_t e=fpv_detect(words,bins);
         printf("%s pol%d noise%d: H%u V%u\n",pal?"PAL":"NTSC",pol,grain,e.h_pairs,e.v_pairs);
-        assert(e.polarity == pol && fpv_inverted(e.polarity) == (pol < 0));
+        assert(e.polarity == pol && fpv_inverted(e.polarity) == (pol != FPV_NORMAL_POLARITY));
+        assert(!fpv_inverted(FPV_NORMAL_POLARITY) && fpv_inverted(-FPV_NORMAL_POLARITY) && !fpv_inverted(0));
         assert(e.v_pairs>=2);
         assert(fpv_observe(&s,e,40000));
         assert(s.mode==FPV_HIT);
