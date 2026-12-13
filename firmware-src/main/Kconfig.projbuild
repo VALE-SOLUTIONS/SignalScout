@@ -12,10 +12,11 @@ menu "SignalScout occupied-video output"
     config SCOUT_SMARTAUDIO
         bool "Export live video occupancy using SmartAudio SET_FREQUENCY frames"
         depends on ESPSOUP_CYD_UI && !SCOUT_HEADLESS
+        default y if CYD_C5_BOARD_ROCKBASE
         default n
         help
-            Optional 4800 baud 8N2, transmit-only UART1 output for a custom
-            occupancy listener. These are real frequency-setting commands:
+            4800 baud 8N2, transmit-only UART1 output for a custom
+            occupancy listener or logger (on by default on the RockBase CYD, header IO8). These are real frequency-setting commands:
             a normal SmartAudio VTX may retune if connected. No RF transmission
             is enabled. Output pauses during host capture, calibration and shutdown.
 

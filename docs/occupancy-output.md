@@ -1,12 +1,13 @@
 # Occupied video frequency output
 
-Development source builds can send recent video detections to a custom listener
-using SmartAudio `SET_FREQUENCY` frames. Enable `CONFIG_SCOUT_SMARTAUDIO=y` when
-building a display-board image. It is **off by default**, and is not included in
-the published 1.21.0 binaries. No receive handshake or acknowledgement is needed.
+SignalScout sends its recent 5.8 GHz analog and digital video detections to a
+custom listener or logger using SmartAudio `SET_FREQUENCY` frames. It is **on by
+default in the RockBase NM-CYD-C5 build** (header IO8) and off on the Waveshare
+boards, where `CONFIG_SCOUT_SMARTAUDIO=y` turns it on. No receive handshake or
+acknowledgement is needed.
 
-These are actual frequency-setting commands. A normal SmartAudio VTX may retune
-if connected. Connect the output to the custom occupancy listener's input.
+These are actual frequency-setting commands. A normal SmartAudio VTX **will** retune
+if connected, so never wire IO8 to a VTX. Connect the output to the custom occupancy listener's input.
 The radio in SignalScout remains receive-only.
 
 ## Wiring

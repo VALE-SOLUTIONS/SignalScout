@@ -295,7 +295,7 @@ Remote ID broadcasts the pilot's or takeoff position. SignalScout shows it only 
 
 - [SignalScout Wiki](https://github.com/VALE-SOLUTIONS/SignalScout/wiki)
 - [Installation, recovery, calibration and controls](docs/scanner.md)
-- [Optional occupied-frequency UART output for custom source builds](docs/occupancy-output.md)
+- [SmartAudio occupied-frequency output on CYD header IO8](docs/occupancy-output.md)
 - [Build from source](docs/build.md) · [Manual flash images and offsets](firmware/README.md) · [Browser flasher source](tools/offline-flasher)
 - [Validation and remaining hardware checks](docs/validation.md) · [Composite Bench](docs/composite-bench.md)
 - [Recovered code and video provenance](docs/reused-sources.md) · [Branding and compatibility](docs/branding.md)
