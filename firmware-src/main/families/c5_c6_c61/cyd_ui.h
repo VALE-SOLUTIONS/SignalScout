@@ -28,6 +28,7 @@
 #include "scout_battery.h"
 #include "scout_clock.h"
 #include "smartaudio.h"
+#include "occupancy.h"
 #include "composite/bench.h"
 
 typedef struct { const char *name; unsigned mhz; } scout_channel_t;
@@ -513,6 +514,33 @@ static void scout_load_rescan(void) {
         nvs_close(nvs);
     }
     scout.auto_rescan = enabled != 0;
+}
+static scout_manual_log_t scout_manual_log;   /* the Manual log in progress, below */
+/* Settings > Analog / Digital > SmartAudio log: Manual (default) or Auto (NVS "cyd" sa_auto). */
+static void scout_load_log_mode(void) {
+    nvs_handle_t nvs;
+    uint8_t on = 0;
+    if (nvs_open("cyd", NVS_READONLY, &nvs) == ESP_OK) {
+        if (nvs_get_u8(nvs, "sa_auto", &on) != ESP_OK) on = 0;
+        nvs_close(nvs);
+    }
+    scout_smartaudio_set_auto(on != 0);
+}
+static void scout_toggle_log_mode(void) {
+    const bool on = !scout_smartaudio_auto();
+    nvs_handle_t nvs;
+    esp_err_t err = nvs_open("cyd", NVS_READWRITE, &nvs);
+    if (err == ESP_OK) {
+        err = nvs_set_u8(nvs, "sa_auto", on);
+        if (err == ESP_OK) err = nvs_commit(nvs);
+        nvs_close(nvs);
+    }
+    if (err != ESP_OK) { printf("SCOUT log mode save failed: %d\n", (int)err); return; }
+    scout_smartaudio_set_auto(on);
+    if (scout_manual_log.mhz) scout_smartaudio_forget(scout_manual_log.mhz);
+    scout_manual_log = (scout_manual_log_t){0};
+    printf("SCOUT SALOG mode=%s\n", on ? "auto" : "manual");
+    scout.dirty = true;
 }
 static void scout_toggle_rescan(void) {
     nvs_handle_t nvs;
@@ -1072,6 +1100,48 @@ static void scout_back_button_input(int64_t now) {
     if (!down && previous && !held && now - down_at >= 30000) { scout_haptic(); scout_cycle_page(false); }
     previous = down;
 }
+/* SmartAudio log, Manual mode: a LOG button beside Auto on a locked scanner page sends that frequency
+ * on the occupancy pin until LOG is pressed again, another channel locks, or the lock is gone 3 s. */
+static bool scout_manual_log_shown;   /* the LOG button is on screen */
+static unsigned scout_log_lock_mhz(int64_t now) {
+    if (scout_smartaudio_auto() || scout.page != SCOUT_SCAN_PAGE || scout.host || SCOUT_SHORT || scout_full_view) return 0;
+    if (scout.scan.mode == FPV_LOCK && scout_analog_live(scout.scan.last_sync, now) && !scout.rechecking && !scout.comparing)
+        return scout_current_channel().mhz;
+    if (scout.manual && scout.digital.shown.kind && scout.digital.seen >= 2) return scout.digital.shown.mhz;   /* tuned digital */
+    return 0;
+}
+/* Left bottom button split in two while LOG shows: Auto | LOG. */
+static int scout_log_button_x(void) { return 12 + (cyd_width() / 2 - 18) / 2 + 3; }
+static bool scout_log_button_hit(int x, int y) {
+    return scout_manual_log_shown && x >= scout_log_button_x() && x < cyd_width() / 2 - 6 &&
+           y >= SCOUT_BUTTON_Y && y < SCOUT_BUTTON_Y + SCOUT_BUTTON_H;
+}
+static void scout_manual_log_tap(int64_t now) {
+    char text[24];
+    if (scout_manual_log_press(&scout_manual_log, scout_log_lock_mhz(now), now)) {
+        snprintf(text, sizeof(text), "LOG %u MHz", scout_manual_log.mhz);
+        scout_smartaudio_manual(scout_manual_log.mhz, now);
+        printf("SCOUT SALOG start mhz=%u\n", scout_manual_log.mhz);
+        scout_toast(text, CYD_RGB(64,218,190), now);
+    } else if (scout_manual_log.forget) {
+        printf("SCOUT SALOG stop mhz=%u\n", scout_manual_log.forget);
+        scout_toast("Log stopped", CYD_RGB(255,192,96), now);
+    }
+    scout.dirty = true;
+}
+static void scout_manual_log_tick(int64_t now) {
+    const unsigned lock = scout_log_lock_mhz(now);
+    const unsigned send = scout_manual_log_step(&scout_manual_log, lock, now);
+    if (scout_manual_log.forget) {
+        if (!scout_manual_log.mhz) printf("SCOUT SALOG end mhz=%u\n", scout_manual_log.forget);
+        scout_smartaudio_forget(scout_manual_log.forget);
+        scout_manual_log.forget = 0;
+        scout.dirty = true;
+    }
+    if (send) scout_smartaudio_manual((uint16_t)send, now);
+    if ((lock != 0) != scout_manual_log_shown) { scout_manual_log_shown = lock != 0; scout.dirty = true; }
+}
+
 static void scout_input(void) {
     int x, y;
     bool down = scout_touch_gate(cyd_touch(&x, &y), &x, &y);   /* taps on release; 1.5 s hold = mute; dark screen rules */
@@ -1167,6 +1237,8 @@ static void scout_input(void) {
             }
         }
         scout.dirty = true;
+    } else if (down && !scout.touching && scout.page == SCOUT_SCAN_PAGE && scout_log_button_hit(x, y)) {
+        scout_manual_log_tap(esp_timer_get_time());
     } else if (down && !scout.touching && scout.page == SCOUT_SIGNAL_LOG) {
         scout_log_input(x,y);
     } else if (down && !scout.touching && scout.page == SCOUT_SIGNAL_CAL) {
@@ -1723,9 +1795,19 @@ static void scout_draw(int64_t now) {
         scout_round(12, button_y, width - 24, SCOUT_BUTTON_H, 8, button);
         scout_center(12, button_y+7, width - 24, "Manual", white, button);
     } else if (refresh) {
-        scout_round(12, button_y, button_w, SCOUT_BUTTON_H, 8, button);
         scout_round(right_button, button_y, button_w, SCOUT_BUTTON_H, 8, button);
-        scout_center(12, button_y+7, button_w, SCOUT_NARROW ? "Auto" : "Auto scan", white, button);
+        if (scout_manual_log_shown) {
+            const int log_x = scout_log_button_x(), log_w = width / 2 - 6 - log_x, auto_w = log_x - 6 - 12;
+            const bool on = scout_manual_log.mhz != 0;
+            const uint16_t log_bg = on ? teal : button;
+            scout_round(12, button_y, auto_w, SCOUT_BUTTON_H, 8, button);
+            scout_center(12, button_y+7, auto_w, "Auto", white, button);
+            scout_round(log_x, button_y, log_w, SCOUT_BUTTON_H, 8, log_bg);
+            scout_center(log_x, button_y+7, log_w, "LOG", on ? CYD_RGB(10,14,20) : white, log_bg);
+        } else {
+            scout_round(12, button_y, button_w, SCOUT_BUTTON_H, 8, button);
+            scout_center(12, button_y+7, button_w, SCOUT_NARROW ? "Auto" : "Auto scan", white, button);
+        }
         if (scout.manual) {
             const int arrow = SCOUT_ARROW_W(cyd_landscape());
             scout_center(right_button,button_y+7,button_w,"Channel",white,button);
@@ -2851,6 +2933,7 @@ static void cyd_ui_init(void) {
     scout_rid_observer=scout_rid_log_contact;
     scout_clock_load(esp_timer_get_time());
     scout_load_rescan();
+    scout_load_log_mode();
     scout_load_start_page();
     scout_reopen_page(scout_start_pages[scout.start_page].page);
     scout.up = true;
@@ -3829,7 +3912,7 @@ static void cyd_ui_step(void) {
     scout_indicator_update(esp_timer_get_time());   /* use this step's loss result before drawing a flash */
     const bool output = scout.page != SCOUT_SIGNAL_CAL && scout.page != SCOUT_BENCH;
     scout_smartaudio_active(output);
-    if (output) scout_smartaudio_poll(esp_timer_get_time());
+    if (output) { scout_manual_log_tick(esp_timer_get_time()); scout_smartaudio_poll(esp_timer_get_time()); }
     scout_alerts_step(esp_timer_get_time());   /* after the page drew: the edge flash goes on top */
     if (waiting) vTaskDelay(pdMS_TO_TICKS(10));
 }

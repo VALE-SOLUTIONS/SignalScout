@@ -1164,6 +1164,16 @@ static void scout_draw_battery(void) {
     scout.last_draw = esp_timer_get_time();
 }
 
+/* A signal type's settings rows: Auto rescan (analog), SmartAudio log (analog and digital, when built in), Calibrate. */
+enum { SCOUT_SIG_RESCAN, SCOUT_SIG_LOG, SCOUT_SIG_CALIBRATE, SCOUT_SIG_ROWS };
+static unsigned scout_signal_rows(uint8_t rows[SCOUT_SIG_ROWS]) {
+    const bool video = scout_settings_kind == CYD_SIGNAL_ANALOG || scout_settings_kind == CYD_SIGNAL_DIGITAL;
+    unsigned n = 0;
+    if (scout_settings_kind == CYD_SIGNAL_ANALOG) rows[n++] = SCOUT_SIG_RESCAN;
+    if (SCOUT_HAS_SMARTAUDIO && video) rows[n++] = SCOUT_SIG_LOG;
+    rows[n++] = SCOUT_SIG_CALIBRATE;
+    return n;
+}
 static void scout_draw_settings_page(void) {
     if (scout.page == SCOUT_BATTERY) { scout_draw_battery(); return; }
     if (scout.page == SCOUT_CLOCK) { scout_draw_clock(); return; }
@@ -1195,11 +1205,14 @@ static void scout_draw_settings_page(void) {
     if (scout.page == SCOUT_SIGNAL_SETTINGS) {
         char calibrate[32];
         snprintf(calibrate, sizeof(calibrate), "Calibrate %s", scout_kind_names[scout_settings_kind]);
-        scout_row_t rows[2];
-        unsigned n = 0;
-        if (scout_settings_kind == CYD_SIGNAL_ANALOG)
-            rows[n++] = (scout_row_t){"Auto rescan", scout.auto_rescan ? "On" : "Off", scout.auto_rescan};
-        rows[n++] = (scout_row_t){calibrate, NULL, false};
+        uint8_t ids[SCOUT_SIG_ROWS];
+        scout_row_t rows[SCOUT_SIG_ROWS];
+        const unsigned n = scout_signal_rows(ids);
+        for (unsigned i = 0; i < n; i++) {
+            if (ids[i] == SCOUT_SIG_RESCAN) rows[i] = (scout_row_t){"Auto rescan", scout.auto_rescan ? "On" : "Off", scout.auto_rescan};
+            else if (ids[i] == SCOUT_SIG_LOG) rows[i] = (scout_row_t){"SmartAudio log", scout_smartaudio_auto() ? "Auto" : "Manual", true};
+            else rows[i] = (scout_row_t){calibrate, NULL, false};
+        }
         scout_draw_rows(scout_kind_names[scout_settings_kind], rows, n);
         return;
     }
@@ -1274,10 +1287,11 @@ static void scout_settings_input(int x, int y) {
         return;
     }
     if (scout.page == SCOUT_SIGNAL_SETTINGS) {
-        const bool analog = scout_settings_kind == CYD_SIGNAL_ANALOG;
-        const int row = scout_row_hit(x, y, analog ? 2 : 1);
+        uint8_t ids[SCOUT_SIG_ROWS];
+        const int row = scout_row_hit(x, y, scout_signal_rows(ids));
         if (row < 0) return;
-        if (analog && row == 0) scout_toggle_rescan();
+        if (ids[row] == SCOUT_SIG_RESCAN) scout_toggle_rescan();
+        else if (ids[row] == SCOUT_SIG_LOG) scout_toggle_log_mode();
         else {
             scout_open_page(SCOUT_SIGNAL_CAL);
             scout_cal_select(SCOUT_CAL_ANALOG + scout_settings_kind - CYD_SIGNAL_ANALOG);

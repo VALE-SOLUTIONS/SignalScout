@@ -91,3 +91,32 @@ static inline bool scout_occupancy_poll(scout_occupancy_t *table, int64_t now,
     }
     return false;
 }
+/* Stop announcing one frequency at once (Manual log STOP) instead of waiting for its TTL. */
+static inline void scout_occupancy_forget(scout_occupancy_t *table, uint16_t mhz) {
+    for (unsigned i = 0; i < SCOUT_OCCUPANCY_CAPACITY; ++i)
+        if (table->entries[i].mhz && (table->entries[i].mhz > mhz ? table->entries[i].mhz - mhz : mhz - table->entries[i].mhz) <= 6)
+            table->entries[i].mhz = 0;
+}
+
+/* Manual log: LOG on a locked signal starts announcing it; LOG again, another channel, or 3 s
+ * without the lock (the scanner's "Sync lost") stops it. */
+#define SCOUT_MANUAL_LOG_GRACE_US 3000000LL
+typedef struct { uint16_t mhz, forget; int64_t lock_at; } scout_manual_log_t;
+/* lock_mhz: the locked frequency now, 0 = none. Returns true when logging started. */
+static inline bool scout_manual_log_press(scout_manual_log_t *log, unsigned lock_mhz, int64_t now) {
+    if (log->mhz) { log->forget = log->mhz; log->mhz = 0; return false; }
+    if (!lock_mhz) return false;
+    log->mhz = (uint16_t)lock_mhz;
+    log->lock_at = now;
+    return true;
+}
+/* Every scanner step: the frequency to announce now, 0 = none. */
+static inline unsigned scout_manual_log_step(scout_manual_log_t *log, unsigned lock_mhz, int64_t now) {
+    if (!log->mhz) return 0;
+    if (lock_mhz && (lock_mhz > log->mhz ? lock_mhz - log->mhz : log->mhz - lock_mhz) <= 6) {
+        log->lock_at = now;
+        return log->mhz;
+    }
+    if (lock_mhz || now - log->lock_at >= SCOUT_MANUAL_LOG_GRACE_US) { log->forget = log->mhz; log->mhz = 0; }
+    return 0;
+}

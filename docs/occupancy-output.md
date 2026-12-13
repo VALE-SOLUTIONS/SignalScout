@@ -38,7 +38,22 @@ The headless C5 Mini remains on standby: its current firmware measures broad RF
 energy without the display firmware's qualified analog/digital video detections.
 This feature does not relabel those energy peaks as video.
 
-## What is announced
+## Manual and Auto log
+
+**Settings → Analog** (or **Digital**) **→ SmartAudio log** switches between the
+two modes; the choice is saved and shared by both pages.
+
+- **Manual** (default): nothing is sent until you ask. When the Analog page is
+  **Locked** on a channel, or tuned to a digital signal opened from the menu,
+  the left bottom button splits into **Auto | LOG**. Tap **LOG** to send that
+  frequency; the button lights up and it repeats every second. Tap **LOG**
+  again to stop at once. It also stops when another channel locks, or when the
+  lock has been gone for 3 seconds (the scanner's "Sync lost"); a shorter
+  dropout keeps it going. A digital signal sent with LOG skips the
+  two-sweep confirmation below, because you confirmed it.
+- **Auto**: every qualified detection is sent as described below, with no button.
+
+## What is announced (Auto)
 
 - Analog channels must pass the existing H/V-sync comparison, with at least
   **70% H-sync coverage** by default. Independently qualified comparison

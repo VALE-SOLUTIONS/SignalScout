@@ -101,6 +101,31 @@ int main(void) {
     assert(widest <= SCOUT_OCCUPANCY_REFRESH_US + SCOUT_OCCUPANCY_GAP_US && widest < 3000000);
     assert(last > 5000000 && last < 5000000 + SCOUT_OCCUPANCY_TTL_US);
     assert(SCOUT_OCCUPANCY_TTL_US <= 2000000 && SCOUT_OCCUPANCY_REFRESH_US <= 1000000);
-    puts("PASS: SmartAudio spec vectors, R5 framing, digital confirmation, freshness, alias dedup, pacing, backpressure and bounded occupancy");
+    /* Manual log: LOG starts on a lock only; a short sync drop keeps it; LOG, another channel or 3 s off stop it. */
+    scout_manual_log_t manual = {0};
+    assert(!scout_manual_log_press(&manual,0,0) && !manual.mhz && !manual.forget);
+    assert(!scout_manual_log_step(&manual,5806,0));                        /* locked but not pressed: nothing */
+    assert(scout_manual_log_press(&manual,5806,1000000) && manual.mhz == 5806);
+    assert(scout_manual_log_step(&manual,5806,1500000) == 5806);
+    assert(scout_manual_log_step(&manual,5808,1600000) == 5806);           /* same channel, nearby reading */
+    assert(!scout_manual_log_step(&manual,0,1600000+SCOUT_MANUAL_LOG_GRACE_US-1) && manual.mhz == 5806);
+    assert(scout_manual_log_step(&manual,5806,4500000) == 5806);           /* sync came back in time */
+    assert(!scout_manual_log_step(&manual,0,4500000+SCOUT_MANUAL_LOG_GRACE_US) && !manual.mhz && manual.forget == 5806);
+    manual = (scout_manual_log_t){0};
+    assert(scout_manual_log_press(&manual,5843,0));
+    assert(!scout_manual_log_step(&manual,5880,10) && !manual.mhz && manual.forget == 5843);   /* another channel */
+    manual = (scout_manual_log_t){0};
+    assert(scout_manual_log_press(&manual,5760,0));
+    assert(!scout_manual_log_press(&manual,5760,10) && !manual.mhz && manual.forget == 5760); /* LOG again = stop */
+
+    /* STOP is immediate: a forgotten frequency is not announced again. */
+    memset(&table,0,sizeof(table));
+    listener = (listener_t){0};
+    scout_occupancy_observe(&table,5806,SCOUT_OCCUPANCY_ANALOG,0,0);
+    scout_occupancy_observe(&table,5880,SCOUT_OCCUPANCY_ANALOG,0,0);
+    scout_occupancy_forget(&table,5805);
+    assert(scout_occupancy_poll(&table,0,capture,&listener) && listener.mhz[0] == 5880);
+    assert(!scout_occupancy_poll(&table,SCOUT_OCCUPANCY_GAP_US,capture,&listener));
+    puts("PASS: SmartAudio spec vectors, R5 framing, digital confirmation, freshness, alias dedup, pacing, backpressure, bounded occupancy, 3 s logger contract and Manual LOG");
     return 0;
 }
