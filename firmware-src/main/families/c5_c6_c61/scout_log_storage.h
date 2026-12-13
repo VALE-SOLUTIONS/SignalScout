@@ -7,6 +7,7 @@
 #include "nvs.h"
 #include "cyd_wallpaper.h"
 #include "scout_signal_log.h"
+#include "scout_rid_log.h"
 
 static void scout_rid_log_contact(const scout_rid_entry_t *entry,int64_t now) {
     scout_rid_log_observe(entry,scout_log.run,now);

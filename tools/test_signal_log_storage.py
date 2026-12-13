@@ -24,12 +24,21 @@ static int test_open(const char *path,int flags,int mode){
 #define fsync _commit
 #define unlink _unlink
 #endif
+#include "nvs.h"
+#include "scout_rid_fields.h"
+#define ESP_PLATFORM
+#include "scout_rid_log.h"
+#undef ESP_PLATFORM
 #include "scout_log_storage.h"
 
 static scout_log_t stored, pending;
 static bool present, nvs_ok=true, sd_ok=true;
-esp_err_t nvs_open(const char *name,int mode,nvs_handle_t *h){(void)mode;assert(!strcmp(name,"cyd"));*h=1;return ESP_OK;}
-void nvs_close(nvs_handle_t h){assert(h==1);}
+esp_err_t nvs_open(const char *name,int mode,nvs_handle_t *h){
+    (void)mode;
+    if(!strcmp(name,"rid_history")) {*h=2;return ESP_OK;}
+    assert(!strcmp(name,"cyd"));*h=1;return ESP_OK;
+}
+void nvs_close(nvs_handle_t h){assert(h==1 || h==2);}
 esp_err_t nvs_set_blob(nvs_handle_t h,const char *key,const void *value,size_t len){
     assert(h==1 && !strcmp(key,"signal_log_v1") && len==sizeof(pending));
     memcpy(&pending,value,len);return ESP_OK;
@@ -39,7 +48,12 @@ esp_err_t nvs_get_blob(nvs_handle_t h,const char *key,void *value,size_t *len){
     if(!present)return ESP_FAIL;
     memcpy(value,&stored,*len);return ESP_OK;
 }
-esp_err_t nvs_commit(nvs_handle_t h){assert(h==1);if(!nvs_ok)return ESP_FAIL;stored=pending;present=true;return ESP_OK;}
+esp_err_t nvs_commit(nvs_handle_t h){
+    assert(h==1 || h==2);if(!nvs_ok)return ESP_FAIL;
+    if(h==1){stored=pending;present=true;}
+    return ESP_OK;
+}
+esp_err_t nvs_erase_all(nvs_handle_t h){assert(h==2);return ESP_OK;}
 esp_err_t cyd_sd_access(esp_err_t (*action)(const char *,void *),void *ctx){return sd_ok?action(".",ctx):ESP_FAIL;}
 int main(void){
     char status[40], line[280];
@@ -58,18 +72,23 @@ int main(void){
     assert(scout_log.run==2 && scout_log.count==1);
     assert(scout_log.entries[0].first_seconds==1 && scout_log.entries[0].seen_seconds==2);
     assert(scout_log.entries[0].lost_seconds==5 && scout_log.entries[0].strength==45);
+    const scout_rid_entry_t rid={.packet={.transport=3,.report={.id="RID-SD-TEST"}},.first_seen=2000000,.seen=2000000,.packets=1};
+    scout_rid_log_observe(&rid,scout_log.run,2000000);
     sd_ok=false;
     scout_log_save_to_sd(status,sizeof(status));
-    assert(strstr(status,"Save failed") && scout_log.count==1 && stored.count==1);
+    assert(strstr(status,"Save failed") && scout_log.count==1 && stored.count==1 && scout_rid_log_count==1);
     sd_ok=true;
     FILE *file=fopen("SC000001.CSV","wb");assert(file);fputs("keep me",file);assert(!fclose(file));
     nvs_ok=false;
     assert(!scout_log_clear() && scout_log.count==1);
     scout_log_save_to_sd(status,sizeof(status));
-    assert(strstr(status,"Export saved") && scout_log.count==1 && stored.count==1);
+    assert(strstr(status,"Export saved") && scout_log.count==1 && stored.count==1 && scout_rid_log_count==1);
     nvs_ok=true;
     scout_log_save_to_sd(status,sizeof(status));
-    assert(!strcmp(status,"Saved SC000003.CSV") && !scout_log.count && !stored.count);
+    assert(!strcmp(status,"Saved SC000003.CSV + RID JSONL") && !scout_log.count && !stored.count && !scout_rid_log_count);
+    char json[2048];
+    file=fopen("RI000003.JSONL","rb");assert(file && fgets(json,sizeof(json),file));
+    assert(strstr(json,"\"Aircraft identifier\":\"RID-SD-TEST\"") && fgetc(file)==EOF);fclose(file);
     file=fopen("SC000001.CSV","rb");assert(file && fgets(line,sizeof(line),file) && !strcmp(line,"keep me"));fclose(file);
     file=fopen("SC000003.CSV","rb");assert(file && fgets(line,sizeof(line),file));
     assert(fgets(line,sizeof(line),file) && !strcmp(line,"Analog video,5.8 GHz,5769,45,dB above floor,1,1,1,2,1,5,2026-12-10T17:28:28-05:00,2026-12-10T17:28:29-05:00,2026-12-10T17:28:32-05:00\r\n"));
@@ -103,6 +122,7 @@ void nvs_close(nvs_handle_t);
 esp_err_t nvs_set_blob(nvs_handle_t,const char *,const void *,size_t);
 esp_err_t nvs_get_blob(nvs_handle_t,const char *,void *,size_t *);
 esp_err_t nvs_commit(nvs_handle_t);
+esp_err_t nvs_erase_all(nvs_handle_t);
 ''')
     if os.name == 'nt':
         (folder / 'unistd.h').write_text('#include <io.h>\n')
