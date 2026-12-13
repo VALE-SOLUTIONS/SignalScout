@@ -7,6 +7,15 @@ enum { FPV_SCAN, FPV_VERIFY, FPV_HIT, FPV_LOCK };
  * +1 is video turned upside down, which friendly pilots rarely do: shown as "INV", a hint, not proof. */
 #define FPV_NORMAL_POLARITY (-1)
 static inline bool fpv_inverted(int polarity) { return polarity && polarity != FPV_NORMAL_POLARITY; }
+/* Carrier offset from the tuned LO, in kHz, from one capture's discriminator bins (fpv_detect: 10 samples
+ * of 256-step phase at 20 MS/s, so one unit = 7.8125 kHz). The VTX's PLL holds the AVERAGE frequency on
+ * its channel, so the mean is the carrier whatever the picture. Normal video reads sync high, so the bins
+ * run opposite to frequency (FPV_NORMAL_POLARITY). */
+static inline int32_t fpv_carrier_khz(const int16_t *bins, unsigned n) {
+    int64_t sum = 0;
+    for (unsigned i = 0; i < n; i++) sum += bins[i];
+    return (int32_t)(FPV_NORMAL_POLARITY * sum * 125 / (16 * (int64_t)n));   /* x 7.8125 kHz */
+}
 typedef struct {
     unsigned mode, h_bursts, v_bursts;
     int polarity;

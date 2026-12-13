@@ -112,18 +112,18 @@ void scout_smartaudio_set_auto(bool on) {auto_mode = on;}
 bool scout_smartaudio_auto(void) {return auto_mode;}
 void scout_smartaudio_manual(uint16_t mhz, int64_t now) {
     /* The user confirmed it: no second digital sweep needed, so it goes in as a qualified entry. */
-    if (pending) scout_occupancy_observe(occupancy,mhz,SCOUT_OCCUPANCY_ANALOG,0,now);
+    if (pending) scout_occupancy_observe(occupancy,mhz,SCOUT_OCCUPANCY_ANALOG,0,0,now);
 }
 void scout_smartaudio_forget(uint16_t mhz) {
     if (pending) scout_occupancy_forget(occupancy,mhz);
 }
-void scout_smartaudio_analog(uint16_t mhz, unsigned confidence, int64_t now) {
+void scout_smartaudio_analog(uint16_t mhz, unsigned confidence, int level, int64_t now) {
     if (pending && auto_mode && confidence >= CONFIG_SCOUT_SMARTAUDIO_ANALOG_CONFIDENCE)
-        scout_occupancy_observe(occupancy,mhz,SCOUT_OCCUPANCY_ANALOG,0,now);
+        scout_occupancy_observe(occupancy,mhz,SCOUT_OCCUPANCY_ANALOG,0,level,now);
 }
 void scout_smartaudio_digital(uint16_t mhz, unsigned contrast, uint32_t pass, int64_t now) {
     if (pending && auto_mode && contrast >= CONFIG_SCOUT_SMARTAUDIO_DIGITAL_CONTRAST_DB * 100u)
-        scout_occupancy_observe(occupancy,mhz,SCOUT_OCCUPANCY_DIGITAL,pass,now);
+        scout_occupancy_observe(occupancy,mhz,SCOUT_OCCUPANCY_DIGITAL,pass,(int)(contrast / 100),now);
 }
 static bool enqueue(uint16_t mhz, int64_t expires, void *unused) {
     (void)unused;

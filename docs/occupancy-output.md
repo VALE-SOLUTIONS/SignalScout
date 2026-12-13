@@ -46,7 +46,7 @@ two modes; the choice is saved and shared by both pages.
 - **Manual** (default): nothing is sent until you ask. When the Analog page is
   **Locked** on a channel, or tuned to a digital signal opened from the menu,
   the left bottom button splits into **Auto | LOG**. Tap **LOG** to send that
-  frequency; the button lights up and it repeats every second. Tap **LOG**
+  signal's measured frequency; the button lights up and it repeats rapidly. Tap **LOG**
   again to stop at once. It also stops when another channel locks, or when the
   lock has been gone for 3 seconds (the scanner's "Sync lost"); a shorter
   dropout keeps it going. A digital signal sent with LOG skips the
@@ -63,9 +63,17 @@ two modes; the choice is saved and shared by both pages.
   rejection. Default minimum contrast is **12 dB above the local floor**, and
   the frequency must recur in **two consecutive 5.8 GHz sweeps**. One approximate
   center is sent per detection, without filling its entire bandwidth with frames.
-- Neighboring analog responses within 6 MHz collapse to the first accepted
-  standard channel; digital centers within 5 MHz share a track. Exact duplicate
-  frequencies across detector types are only sent once per renewal interval.
+- Frames carry the **measured** frequency, not the channel table. Analog: the
+  channel plus the carrier offset measured from the mean FM discriminator
+  output of the capture (the VTX's PLL holds its average frequency on channel),
+  so a VTX sitting 2 MHz off R5 is sent as 5804 or 5808. Digital: the measured
+  centre of the occupied band, confirmed at a second LO position. SmartAudio
+  carries whole MHz, so that is the resolution; the C5's crystal adds about
+  0.1 MHz of error, and the analog estimate is only trusted within 8 MHz of the
+  tuned channel (else the channel is sent).
+- Analog readings within 6 MHz are one transmitter and follow its latest
+  measurement; digital centres within 5 MHz share a track. One frequency found
+  by both detectors is sent once.
 
 The volatile table holds up to **32** frequencies. Observations expire after
 **2 seconds** without qualifying evidence. Old saved log entries never enter
@@ -73,8 +81,10 @@ the table. This exports the scanner's qualified observations; the existing
 three-contender analog comparison limit and reception limits still apply.
 It is not a simultaneous measurement of every transmitter in the band.
 
-The transmitter walks the live table, with at least **60 ms** between queued
-frames and **1 second** between repeats of one live frequency. A separate
+Only the **3 strongest** live frequencies (dB above the noise floor) are sent,
+cycling one frame every **60 ms** or so (the scanner loop sets the real pace), so
+each of the three repeats several times a second. A weaker signal takes a slot
+as soon as a stronger one goes. A separate
 bounded UART task waits for transmission to finish and releases TX, keeping the
 serial wait out of video decoding. Queued entries are checked for expiry again
 before sending. A full table retains its fresh entries until space expires.
@@ -83,8 +93,8 @@ TX uses the pinned ESP-IDF C5 UART FIFO interface without installing a receive
 interrupt driver; the no-PSRAM board retains its RF SRAM linker guard.
 
 The listener must expire its own table **3 seconds after the last announcement**
-of a frequency. A live frequency repeats every second (more than 16 at once
-stretches that by 60 ms each), and a lost one goes quiet within 2 seconds, so a
+of a frequency. Each of the top 3 repeats several times a second, and a lost
+one goes quiet within 2 seconds, so a
 signal is dropped 2 to 5 seconds after its last detection. Evidence only arrives
 while the radio scans: the all-signal menu cycles through other bands, and the
 **Max** power saver turns the radio off for 8 seconds per cycle, so a steady

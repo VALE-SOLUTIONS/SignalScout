@@ -50,7 +50,7 @@ enum { SCOUT_RECHECK_LQ=81, SCOUT_RECHECK_GAIN=12, SCOUT_RECHECK_MIN_CHECKS=6 };
 #define SCOUT_RECHECK_COOLDOWN_US 10000000LL
 typedef struct {
     fpv_scan_t sync;
-    int32_t strength;
+    int32_t strength, carrier_khz;   /* carrier_khz: measured offset from the channel, 0 until synced */
     unsigned channel, h_pairs, observations, valid_h, clean_lines, video_checks;
 } scout_candidate_t;
 #define SCOUT_SYNC_TIMEOUT_US 5000000LL
@@ -126,6 +126,7 @@ static struct {
     int64_t compare_start, compare_until, compare_next_video, compare_us, lock_us;
     int64_t last_draw, sweep_start, sweep_us, sweep_label_at, next_check, hold_started;
     int16_t *bins;
+    int32_t carrier_khz;   /* the last synced capture's carrier offset from the tuned frequency */
     fpv_scan_t scan;
 } scout;
 /* The menu was just opened: its first draw must clear the whole screen. Later sweep
@@ -174,14 +175,24 @@ static bool scout_wallpaper_visible(void) {
 }
 
 /* Peak near the tuned channel relative to the most recent band-sweep floor. */
-static int32_t scout_rssi(int64_t now) {
+static int32_t scout_level_at(unsigned mhz, int64_t now) {
     if (!scout.spectrum_valid || !scout.spectrum_updated ||
         now - scout.spectrum_updated > 5000000) return INT32_MIN;
-    const int khz = (int)scout_current_channel().mhz * 1000;
+    const int khz = (int)mhz * 1000;
     int16_t peak = INT16_MIN;
     for (int x = scout_frequency_x(khz - 3000); x <= scout_frequency_x(khz + 3000); x++)
         if (scout.spectrum_plot[x] > peak) peak = scout.spectrum_plot[x];
     return peak == INT16_MIN ? INT32_MIN : (int32_t)peak - scout.floor_est;
+}
+static int32_t scout_rssi(int64_t now) { return scout_level_at(scout_current_channel().mhz, now); }
+/* SmartAudio: the measured analog frequency (channel + carrier offset) and its level in dB above the floor. */
+static uint16_t scout_exact_mhz(unsigned channel_mhz, int32_t carrier_khz) {
+    if (carrier_khz < -8000 || carrier_khz > 8000) carrier_khz = 0;   /* outside the 20 MHz capture: not a measurement */
+    return (uint16_t)(((int32_t)channel_mhz * 1000 + carrier_khz + 500) / 1000);
+}
+static int scout_level_db(unsigned mhz, int64_t now) {
+    const int32_t level = scout_level_at(mhz, now);
+    return level == INT32_MIN ? 0 : level / 100;
 }
 
 static void scout_log_analog(int64_t now) {
@@ -233,6 +244,7 @@ static int32_t scout_measure_signal(void) {
 }
 
 static void scout_clear_signal(void) {
+    scout.carrier_khz = 0;
     scout_led_analog_hz = 0;
     scout_video_reset();
     scout.video_live = false;
@@ -1106,7 +1118,7 @@ static bool scout_manual_log_shown;   /* the LOG button is on screen */
 static unsigned scout_log_lock_mhz(int64_t now) {
     if (scout_smartaudio_auto() || scout.page != SCOUT_SCAN_PAGE || scout.host || SCOUT_SHORT || scout_full_view) return 0;
     if (scout.scan.mode == FPV_LOCK && scout_analog_live(scout.scan.last_sync, now) && !scout.rechecking && !scout.comparing)
-        return scout_current_channel().mhz;
+        return scout_exact_mhz(scout_current_channel().mhz, scout.carrier_khz);
     if (scout.manual && scout.digital.shown.kind && scout.digital.seen >= 2) return scout.digital.shown.mhz;   /* tuned digital */
     return 0;
 }
@@ -1121,7 +1133,8 @@ static void scout_manual_log_tap(int64_t now) {
     if (scout_manual_log_press(&scout_manual_log, scout_log_lock_mhz(now), now)) {
         snprintf(text, sizeof(text), "LOG %u MHz", scout_manual_log.mhz);
         scout_smartaudio_manual(scout_manual_log.mhz, now);
-        printf("SCOUT SALOG start mhz=%u\n", scout_manual_log.mhz);
+        printf("SCOUT SALOG start mhz=%u channel=%u carrier_khz=%ld\n", scout_manual_log.mhz,
+               scout_current_channel().mhz, (long)scout.carrier_khz);
         scout_toast(text, CYD_RGB(64,218,190), now);
     } else if (scout_manual_log.forget) {
         printf("SCOUT SALOG stop mhz=%u\n", scout_manual_log.forget);
@@ -3257,8 +3270,10 @@ static void scout_detect_channel(void) {
         if (good) {
             const int64_t observed_at = esp_timer_get_time();
             scout_log_analog(observed_at);
+            if (evidence.h_pairs >= 4) scout.carrier_khz = fpv_carrier_khz(scout.bins, FPV_BINS);
+            const uint16_t exact = scout_exact_mhz(scout_current_channel().mhz, scout.carrier_khz);
             if (scout.lq_samples >= 6)
-                scout_smartaudio_analog(scout_current_channel().mhz,scout_lq(),observed_at);
+                scout_smartaudio_analog(exact,scout_lq(),scout_level_db(exact,observed_at),observed_at);
         }
     }
     if (captured) {
@@ -3308,7 +3323,7 @@ static void scout_shortlist(fpv_evidence_t evidence) {
     /* The menu sweep keeps no strength, so a zeroed channel stays out of it: the next one can be found. */
     if (scout.page != SCOUT_SCAN_PAGE && scout.page != SCOUT_SIGNAL_CAL &&
         scout_friendly(CYD_SIGNAL_ANALOG, (uint32_t)mhz, SCOUT_LEVEL_LIKELY, esp_timer_get_time())) {
-        scout_smartaudio_analog((uint16_t)mhz, 100, esp_timer_get_time());   /* friendly is still occupied */
+        scout_smartaudio_analog((uint16_t)mhz, 100, scout_level_db((unsigned)mhz, esp_timer_get_time()), esp_timer_get_time());   /* friendly is still occupied */
         return;
     }
     for (unsigned i = 0; i < scout.candidate_count; i++)
@@ -3436,12 +3451,11 @@ static void scout_finish_comparison(int64_t now) {
     if (best >= 0) {
         /* Export the chosen exact channel first, then other independently validated
          * contenders. Adjacent responses to one carrier collapse in the live table. */
-        const scout_candidate_t *winner = &scout.candidates[best];
-        scout_smartaudio_analog(scout_channels[winner->channel].mhz,scout_check_coverage(winner),now);
         for (unsigned i = 0; i < scout.candidate_count; ++i) {
             const scout_candidate_t *candidate = &scout.candidates[i];
-            if ((int)i != best && candidate->sync.mode == FPV_HIT && candidate->observations >= 3)
-                scout_smartaudio_analog(scout_channels[candidate->channel].mhz,scout_check_coverage(candidate),now);
+            if ((int)i != best && (candidate->sync.mode != FPV_HIT || candidate->observations < 3)) continue;
+            const uint16_t exact = scout_exact_mhz(scout_channels[candidate->channel].mhz, candidate->carrier_khz);
+            scout_smartaudio_analog(exact,scout_check_coverage(candidate),scout_level_db(exact,now),now);
         }
     }
     if (best < 0) {
@@ -3487,6 +3501,7 @@ static void scout_compare_step(int64_t now) {
         if (evidence.polarity == candidate->sync.polarity) {
             candidate->h_pairs += evidence.h_pairs;
             if (evidence.h_pairs >= 4) candidate->valid_h++;
+            if (evidence.h_pairs >= 4 && scout_smartaudio_auto()) candidate->carrier_khz = fpv_carrier_khz(scout.bins, FPV_BINS);
         }
     }
     if (captured && now >= scout.compare_next_video && (evidence.v_pairs < 2 || evidence.h_pairs >= 4)) {
