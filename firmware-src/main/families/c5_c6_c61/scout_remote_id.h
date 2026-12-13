@@ -7,6 +7,7 @@
 
 #define SCOUT_RID_CAPACITY 4
 #define SCOUT_RID_EXPIRY_US 30000000LL
+#define SCOUT_RID_LIVE_US 6000000LL
 
 /* Which fields a report holds; the last two mark that the message carrying them arrived. */
 enum {
@@ -31,8 +32,12 @@ typedef struct {
     uint8_t h_acc, v_acc, s_acc;   /* ASTM F3411 accuracy codes, 0 unknown */
     uint8_t region, category, class_;   /* region 1 EU; category 1 open, 2 specific, 3 certified; class 1..7 = C0..C6 */
     uint8_t more;   /* SCOUT_RID_MORE_* */
+    uint64_t wire_mask;
+    uint8_t wire[34][25];
+    uint8_t french_size, french_wire[251];
+    uint8_t counter, has_counter;
 } scout_rid_report_t;
-_Static_assert(sizeof(scout_rid_report_t) == 120, "must match the Rust Report");
+_Static_assert(sizeof(scout_rid_report_t) == 1232, "must match the Rust Report");
 enum { SCOUT_RID_MORE_VSPEED = 1, SCOUT_RID_MORE_BARO = 2, SCOUT_RID_MORE_ACC = 4, SCOUT_RID_MORE_AREA = 8,
        SCOUT_RID_MORE_CLASS = 16, SCOUT_RID_MORE_OPALT = 32 };
 
@@ -77,10 +82,26 @@ typedef struct {
     int32_t fast, slow;   /* signal strength averages, 1/256 dB */
     bool trend_ble;
     uint8_t missed;   /* listening windows in a row that did not hear it (scout_rid_sweep) */
+    int64_t first_seen, location_seen, system_seen;
+    uint32_t packets;
 } scout_rid_entry_t;
+/* Runs in the UI drain task, never in a radio callback. */
+static void (*scout_rid_observer)(const scout_rid_entry_t *,int64_t);
 
 /* Bluetooth sends one message per packet: keep what an earlier one said until its kind repeats. */
 static inline void scout_rid_merge(scout_rid_report_t *report, const scout_rid_report_t *old) {
+    if (old->id[0] && !report->serial) { memcpy(report->id,old->id,sizeof(report->id));report->serial=old->serial; }
+    const bool new_auth=(report->wire_mask & (UINT64_C(1)<<6)) && (old->wire_mask & (UINT64_C(1)<<6)) &&
+        memcmp(report->wire[6],old->wire[6],8);
+    for (unsigned i = 0; i < 34; ++i)
+        if (!(report->wire_mask & (UINT64_C(1) << i)) && (old->wire_mask & (UINT64_C(1) << i)) &&
+            !(new_auth && i>=6 && i<22)) {
+            memcpy(report->wire[i], old->wire[i], 25);report->wire_mask|=UINT64_C(1)<<i;
+        }
+    if (!report->french_size && old->french_size) {
+        report->french_size = old->french_size;
+        memcpy(report->french_wire, old->french_wire, old->french_size);
+    }
     if (!(report->meta & SCOUT_RID_BASIC)) report->ua_type = old->ua_type;
     if (!(report->meta & SCOUT_RID_OPERATOR)) {
         memcpy(report->operator_id, old->operator_id, sizeof(report->operator_id));
@@ -154,13 +175,28 @@ static inline bool scout_rid_fresh(const scout_rid_entry_t *e, int64_t now) {
     return e->seen && now - e->seen < SCOUT_RID_EXPIRY_US;
 }
 
+/* Recent contacts stay in the list, but only live reception drives a warning. A completed silent
+ * listening window stops it immediately, even before the wall-clock live timeout. */
+static inline bool scout_rid_live(const scout_rid_entry_t *e, int64_t now) {
+    return e->seen && !e->missed && now >= e->seen && now - e->seen < SCOUT_RID_LIVE_US;
+}
+
 static inline bool scout_rid_same_radio(const scout_rid_packet_t *a, const scout_rid_packet_t *b) {
     return (a->transport == 3) == (b->transport == 3) && !memcmp(a->source, b->source, sizeof(a->source));
 }
 
+/* Different Basic ID types can describe the same aircraft; conflicting values of the same type cannot. */
+static inline bool scout_rid_identity_changed(const scout_rid_report_t *a, const scout_rid_report_t *b) {
+    const uint64_t common = a->wire_mask & b->wire_mask & UINT64_C(30);
+    for (unsigned i=1;i<5;i++) if ((common & (UINT64_C(1)<<i)) && memcmp(a->wire[i]+2,b->wire[i]+2,20)) return true;
+    if ((a->wire_mask & 30) && (b->wire_mask & 30)) return false;
+    return a->id[0] && b->id[0] && strcmp(a->id,b->id) != 0;
+}
+
 /* The all-signal cycle listens in one window at a time, so a contact is not heard again for a whole
  * cycle and an entry has to outlive the 30 s expiry. After each window, ones that stayed silent
- * through two windows in a row are gone for good: their alarm stops now, not 30 s later.
+ * through two windows in a row are removed from the recent list. Their warning already stops after
+ * the first silent window or the live timeout (scout_rid_live).
  * Returns how many were dropped. */
 #define SCOUT_RID_MISSED_WINDOWS 2
 static inline unsigned scout_rid_sweep(scout_rid_entry_t list[SCOUT_RID_CAPACITY], int64_t window_start) {
@@ -174,7 +210,6 @@ static inline unsigned scout_rid_sweep(scout_rid_entry_t list[SCOUT_RID_CAPACITY
 
 /* What the menu card says about live contacts: "2 reports now" while one was heard in the last few
  * seconds, otherwise how long ago the newest one was. */
-#define SCOUT_RID_LIVE_US 6000000LL
 static inline void scout_rid_now_text(char *out, size_t size, unsigned count, int64_t newest_age_us, const char *noun) {
     char text[64];
     if (!size) return;
@@ -196,9 +231,11 @@ static inline int64_t scout_rid_newest_age(const scout_rid_entry_t list[SCOUT_RI
 }
 
 /* Update the matching entry, or replace the oldest one. */
-static inline void scout_rid_store(scout_rid_entry_t list[SCOUT_RID_CAPACITY], scout_rid_packet_t packet, int64_t now) {
+static inline scout_rid_entry_t *scout_rid_store(scout_rid_entry_t list[SCOUT_RID_CAPACITY], scout_rid_packet_t packet, int64_t now) {
     unsigned slot = 0;
     bool known = false;
+    const bool location = (packet.report.fields & SCOUT_RID_LOCATION_MSG) != 0;
+    const bool system = (packet.report.fields & SCOUT_RID_SYSTEM_MSG) != 0;
     for (unsigned i = 0; i < SCOUT_RID_CAPACITY && !known; ++i) {
         const scout_rid_packet_t *previous = &list[i].packet;
         if (scout_rid_fresh(&list[i], now) && (scout_rid_same_radio(previous, &packet) ||
@@ -206,7 +243,7 @@ static inline void scout_rid_store(scout_rid_entry_t list[SCOUT_RID_CAPACITY], s
             slot = i;
             known = true;
             /* A reused radio with a different aircraft ID must not inherit an old operator/friend. */
-            if (packet.report.id[0] && previous->report.id[0] && strcmp(packet.report.id, previous->report.id))
+            if (scout_rid_identity_changed(&packet.report,&previous->report))
                 list[slot] = (scout_rid_entry_t){0};
             else scout_rid_merge(&packet.report, &previous->report);
         } else if (list[i].seen < list[slot].seen) slot = i;
@@ -214,8 +251,13 @@ static inline void scout_rid_store(scout_rid_entry_t list[SCOUT_RID_CAPACITY], s
     if (!known) list[slot] = (scout_rid_entry_t){0};
     list[slot].packet = packet;
     list[slot].seen = now;
+    if (!list[slot].first_seen) list[slot].first_seen = now;
+    if (location) list[slot].location_seen = now;
+    if (system) list[slot].system_seen = now;
+    list[slot].packets++;
     list[slot].missed = 0;
     scout_rid_trend_add(&list[slot], now);
+    return &list[slot];
 }
 
 /* Contacts: an aircraft that drops out for a while (a tree line, a missed listening window) and
@@ -474,7 +516,8 @@ static void scout_rid_record(scout_rid_packet_t packet, int64_t now) {
         scout_rid->latest_name_channel = packet.channel;
         return;
     }
-    scout_rid_store(scout_rid->aircraft, packet, now);
+    scout_rid_entry_t *entry=scout_rid_store(scout_rid->aircraft, packet, now);
+    if(scout_rid_observer)scout_rid_observer(entry,now);
     scout_rid->matches++;
     if (packet.transport == 3) {
         scout_rid->ble_matches++;

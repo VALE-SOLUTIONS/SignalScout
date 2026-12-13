@@ -34,6 +34,12 @@ static uint16_t lcd_center[SCOUT_MAX_VIDEO_H];
 static bool fullscreen;
 static bool landscape;
 bool cyd_landscape(void) { return landscape; }
+/* These decoder tests render without the optional text overlay. */
+void cyd_label_overlay_row(uint16_t *pixels, int row_x, int row_y, int width,
+                           int x, int y, const char *text, uint16_t fg, cyd_font_t font) {
+    (void)pixels; (void)row_x; (void)row_y; (void)width; (void)x; (void)y;
+    (void)text; (void)fg; (void)font;
+}
 uint16_t *cyd_band(void) { return band; }
 void cyd_blit(int x,int y,int w,int h,const uint16_t *px) {
     if (fullscreen) {

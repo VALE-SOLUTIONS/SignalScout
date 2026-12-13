@@ -15,6 +15,7 @@
 #include "nvs_flash.h"
 #include "cyd_font.h"
 #include "cyd_board.h"
+#include "cyd_border_layout.h"
 
 #ifndef CONFIG_CYD_C5_TOUCH
 #define CONFIG_CYD_C5_TOUCH 0            /* Kconfig leaves a disabled bool undefined */
@@ -306,9 +307,11 @@ static void frame_flush(int from, int to) {
 /* With a PSRAM frame buffer every draw also lands in it, so it always shadows the screen:
  * the edge flash blends over that copy and restores the edges from it. */
 #define BORDER_W 18
-static uint16_t border_colour;
+static cyd_border_segment_t border_segments[4];
+static unsigned border_count;
 static unsigned border_strength;
 static bool border_dirty;
+static unsigned border_step;
 
 static bool border_hits(int x, int y, int w, int h);
 static void border_touch(int x, int y, int w, int h) {
@@ -326,13 +329,28 @@ static uint16_t blend(uint16_t wire, uint16_t colour_wire, unsigned alpha) {
 
 /* The flash over one pixel: quadratic fade, solid at the edge, gone at BORDER_W. */
 static uint16_t border_px(uint16_t px, int x, int y) {
+    if (!border_strength) return px;
     const int width = cyd_width(), height = cyd_height();
-    int d = x < y ? x : y;
-    if (width - 1 - x < d) d = width - 1 - x;
-    if (height - 1 - y < d) d = height - 1 - y;
-    if (!border_strength || d >= BORDER_W) return px;
+    int d = y;
+    unsigned edge = CYD_EDGE_TOP;
+    if (x < d) { d = x; edge = CYD_EDGE_LEFT; }
+    if (width - 1 - x < d) { d = width - 1 - x; edge = CYD_EDGE_RIGHT; }
+    if (height - 1 - y < d) { d = height - 1 - y; edge = CYD_EDGE_BOTTOM; }
+    if (d >= BORDER_W) return px;
+    const cyd_border_segment_t segment = border_segments[cyd_border_slot(border_count, edge, x, width)];
     const unsigned depth = (unsigned)(BORDER_W - d);
-    return blend(px, border_colour, border_strength * depth * depth / (BORDER_W * BORDER_W));
+    px = blend(px, segment.colour, border_strength * depth * depth / (BORDER_W * BORDER_W));
+    const int side = x < width / 2 ? x : width - 1 - x;
+    if (segment.trend && side >= 5 && side <= 13 && y >= BORDER_W && y < height - BORDER_W) {
+        /* Keep the marks inside the existing side strips so restoration is unchanged. */
+        const int column = side - 9;
+        const int arm = column < 0 ? -column : column;
+        const int phase = (y + 28 + segment.trend * (int)border_step) % 28;
+        const int target = segment.trend > 0 ? 6 + arm : 10 - arm;
+        if (phase == target || phase == target + 1)
+            px = blend(px, (uint16_t)0xffff, border_strength / 3);
+    }
+    return px;
 }
 /* Does a draw of this rectangle reach the flash? */
 static bool border_hits(int x, int y, int w, int h) {
@@ -355,11 +373,25 @@ static void border_strip(int x0, int y0, int sw, int sh) {
 }
 
 bool cyd_border(uint16_t colour, unsigned strength) {
+    const cyd_border_segment_t segment = {.colour = colour};
+    return cyd_border_segments(&segment, 1, strength, 0);
+}
+bool cyd_border_segments(const cyd_border_segment_t *segments, unsigned count, unsigned strength, unsigned step) {
     if (!frame_buf || frame_open) return false;
+    if (!count) strength = 0;
     if (strength > 255) strength = 255;
-    if (strength == border_strength && (!strength || colour == border_colour) && !border_dirty) return true;
-    border_colour = colour;
+    if (!strength) count = 0;
+    if (count > 4) count = 4;
+    bool marks = false;
+    for (unsigned i = 0; i < count; i++) marks |= segments[i].trend != 0;
+    step = marks ? step % 28 : 0;
+    const size_t bytes = count * sizeof(*segments);
+    if (strength == border_strength && count == border_count && step == border_step && !border_dirty &&
+        (!bytes || !memcmp(border_segments, segments, bytes))) return true;
+    if (bytes) memcpy(border_segments, segments, bytes);
+    border_count = count;
     border_strength = strength;
+    border_step = step;
     border_dirty = false;
     const int width = cyd_width(), height = cyd_height();
     border_strip(0, 0, width, BORDER_W);
@@ -697,14 +729,15 @@ void cyd_touch_calibrate(bool force) {
 /* ------------------------------------------------------------- init */
 esp_err_t cyd_init(void) { return cyd_init_with_bus_hook(NULL); }
 
-esp_err_t cyd_init_with_bus_hook(void (*setup)(void)) {
+static esp_err_t cyd_init_panel(void (*setup)(void), bool light) {
+    gpio_reset_pin(CYD_PIN_BL);
+    gpio_set_level(CYD_PIN_BL, 0);
+    gpio_set_direction(CYD_PIN_BL, GPIO_MODE_OUTPUT);
     if (!band_buf) band_buf = heap_caps_malloc(CYD_MAX_XFER, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
     if (!band_buf) return ESP_ERR_NO_MEM;
     cyd_frame_ready();   /* from the first draw on, the PSRAM frame buffer shadows the screen */
     if (!tl_buf) tl_buf = heap_caps_malloc(CYD_MAX_W * sizeof(*tl_buf), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-    gpio_reset_pin(CYD_PIN_BL);
     ctl_pins();
-    gpio_set_level(CYD_PIN_BL, 0);
     esp_err_t e = bus_open();
     if (e != ESP_OK) return e;
 #if CYD_TOUCH_I2C
@@ -738,6 +771,8 @@ esp_err_t cyd_init_with_bus_hook(void (*setup)(void)) {
     lcd_cmd(0x13, NULL, 0);                  /* NORON */
     cyd_fill(0, 0, cyd_width(), cyd_height(), CYD_BLACK);
     lcd_cmd(0x29, NULL, 0);                  /* DISPON */
-    cyd_backlight(true);
+    if (light) cyd_backlight(true);
     return ESP_OK;
 }
+esp_err_t cyd_init_with_bus_hook(void (*setup)(void)) { return cyd_init_panel(setup, true); }
+esp_err_t cyd_init_dark_with_bus_hook(void (*setup)(void)) { return cyd_init_panel(setup, false); }

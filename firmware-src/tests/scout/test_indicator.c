@@ -8,6 +8,7 @@
 #include "../../main/families/c5_c6_c61/scout_zero.h"
 #include "../../main/families/c5_c6_c61/scout_saver.h"
 #include "cyd_turn.h"
+#include "cyd_border_layout.h"
 
 /* Runs a press pattern (down, up, down ... in ms) and returns the actions seen, one digit each. */
 static unsigned presses(const unsigned *ms, unsigned n) {
@@ -30,6 +31,22 @@ static void test_gesture(void) {
     assert(presses(then_hold,4) == GESTURE_HOLD && presses(triple,6) == GESTURE_TRIPLE);
     const unsigned four[] = {100,200,100,200,100,200,100,600};
     assert(presses(four,8) == GESTURE_TRIPLE * 10 + GESTURE_PRESS);
+}
+
+static void test_halo(void) {
+    assert(cyd_turn_mask(0x1e010305u) == 15);
+    assert(cyd_turn_mask(0x00010305u) == 7);   /* a lost signal drops out of the current pulse */
+    assert(cyd_turn_mask(0) == 0);
+    assert(cyd_border_slot(1, CYD_EDGE_RIGHT, 239, 240) == 0);
+    assert(cyd_border_slot(2, CYD_EDGE_TOP, 119, 240) == 0);
+    assert(cyd_border_slot(2, CYD_EDGE_TOP, 120, 240) == 1);
+    assert(cyd_border_slot(2, CYD_EDGE_LEFT, 0, 240) == 0);
+    assert(cyd_border_slot(2, CYD_EDGE_RIGHT, 239, 240) == 1);
+    assert(cyd_border_slot(3, CYD_EDGE_TOP, 239, 240) == 0);
+    assert(cyd_border_slot(3, CYD_EDGE_BOTTOM, 119, 240) == 1);
+    assert(cyd_border_slot(3, CYD_EDGE_BOTTOM, 120, 240) == 2);
+    for (unsigned edge = CYD_EDGE_TOP; edge <= CYD_EDGE_LEFT; edge++)
+        assert(cyd_border_slot(4, edge, 0, 240) == edge);
 }
 
 static void test_turns(void) {
@@ -149,6 +166,12 @@ static void test_saver(void) {
     assert(saver_screen(SAVER_SCREEN, SAVER_DIM_US) == SCREEN_DIM);
     assert(saver_screen(SAVER_MAX, SAVER_DARK_US - 1) == SCREEN_DIM);
     assert(saver_screen(SAVER_MAX, SAVER_DARK_US) == SCREEN_OFF);
+    /* Touch-board timeout is independent of the radio saver. */
+    assert(saver_touch_screen(SAVER_OFF, 30, SAVER_DIM_US - 1) == SCREEN_FULL);
+    assert(saver_touch_screen(SAVER_OFF, 30, SAVER_DIM_US) == SCREEN_OFF);
+    assert(saver_touch_screen(SAVER_SCREEN, 60, SAVER_DIM_US) == SCREEN_DIM);
+    assert(saver_touch_screen(SAVER_SCREEN, 60, 60000000) == SCREEN_OFF);
+    assert(saver_touch_screen(SAVER_MAX, 0, 300000000) == SCREEN_FULL);
     const int64_t now = 100000000;
     assert(saver_may_rest(SAVER_MAX, now, 0, false));
     assert(!saver_may_rest(SAVER_SCREEN, now, 0, false) && !saver_may_rest(SAVER_OFF, now, 0, false));
@@ -232,7 +255,19 @@ static void test_presets(void) {
     assert(scout_preset_match(s, bare) == SCOUT_PRESET_NORMAL);
 }
 
+static void test_analog_loss(void) {
+    const int64_t at = 10000000;
+    assert(!scout_analog_live(0, at));
+    assert(!scout_analog_live(at, at - 1));
+    assert(scout_analog_live(at, at));
+    assert(scout_analog_live(at, at + SCOUT_ANALOG_LIVE_US - 1));
+    assert(!scout_analog_live(at, at + SCOUT_ANALOG_LIVE_US));
+    assert(!scout_analog_live(at, at + 5000000));   /* a held channel cannot keep the warning alive */
+    assert(scout_analog_live(at + 5000000, at + 5000000));   /* fresh sync resumes it */
+}
+
 int main(void) {
+    test_analog_loss();
     test_presets();
     test_touch_lift();
     test_tint();
@@ -253,6 +288,7 @@ int main(void) {
     }
     test_gesture();
     test_turns();
+    test_halo();
     test_zero();
     test_hush();
     test_outputs();

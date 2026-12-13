@@ -71,7 +71,9 @@ static void test_enhanced(void) {
 
     /* Future protocol: transport heard, no supported fields decoded. */
     uint8_t future[31] = {30,0x16,0xfa,0xff,0x0d,7,0x53};
-    assert(!rust_scout_rid_ble(future,sizeof(future),&r));
+    assert(rust_scout_rid_ble(future,sizeof(future),&r));
+    assert(!(r.meta & SCOUT_RID_DECODED) && r.wire_mask == (UINT64_C(1)<<24));
+    assert(!memcmp(r.wire[24],future+6,25));
     assert(rust_scout_rid_ble_heard(future,sizeof(future)));
     for (unsigned i = 0; i < sizeof(future); i++) assert(!rust_scout_rid_ble_heard(future,i));
     future[4] = 0x0e; assert(!rust_scout_rid_ble_heard(future,sizeof(future)));
@@ -340,12 +342,13 @@ static void test_details(void) {
     memcpy(packed+37,future,25);
     assert(rust_scout_rid_ble(packed,sizeof(packed),&r) && !strcmp(r.id,"TEST"));
     assert((r.fields & SCOUT_RID_PILOT) && !(r.fields & SCOUT_RID_POSITION));
-    /* ...but a pack left with neither an ID nor a position still says nothing. */
+    /* Unsupported types remain available as raw data even without an identifier. */
     memset(packed+12,0,25); packed[12]=0x62;
-    assert(!rust_scout_rid_ble(packed,sizeof(packed),&r));
+    assert(rust_scout_rid_ble(packed,sizeof(packed),&r));
+    assert(r.wire_mask & (UINT64_C(1)<<25));
 }
 
-/* A contact that goes silent: its alarm stops after two listening windows, not after the 30 s expiry. */
+/* Silent contacts leave the recent list after two listening windows. */
 static void test_sweep(void) {
     const int64_t s = 1000000, window = 100 * s;
     scout_rid_entry_t list[SCOUT_RID_CAPACITY] = {0};
@@ -362,6 +365,25 @@ static void test_sweep(void) {
     assert(scout_rid_sweep(list,window + 40*s) == 2 && !list[0].seen && !list[1].seen);   /* a second one: gone */
     assert(scout_rid_sweep(list,window + 60*s) == 0);               /* nothing left to drop */
     assert(!scout_rid_fresh(&list[0],200*s) && scout_rid_newest_age(list,200*s) < 0);
+}
+
+static void test_live_warning(void) {
+    const int64_t at = 10000000;
+    scout_rid_entry_t list[SCOUT_RID_CAPACITY] = {0};
+    scout_rid_packet_t a = {.source={0x60,1,1,1,1,1},.transport=3,.rssi=-70};
+    assert(!scout_rid_live(&list[0], at));
+    scout_rid_store(list, a, at);
+    assert(scout_rid_live(&list[0], at));
+    assert(!scout_rid_live(&list[0], at - 1));
+    assert(scout_rid_live(&list[0], at + SCOUT_RID_LIVE_US - 1));
+    assert(!scout_rid_live(&list[0], at + SCOUT_RID_LIVE_US));
+    assert(scout_rid_fresh(&list[0], at + SCOUT_RID_LIVE_US));   /* history cannot keep flashing */
+    /* One silent window cancels the warning before the age limit, without deleting the contact. */
+    assert(!scout_rid_sweep(list, at + 1));
+    assert(scout_rid_fresh(&list[0], at + 1000000));
+    assert(!scout_rid_live(&list[0], at + 1000000));
+    scout_rid_store(list, a, at + 2000000);
+    assert(scout_rid_live(&list[0], at + 2000000));   /* reception resumes the warning */
 }
 
 /* The menu card says whether the contact is live now, not that it was recent. */
@@ -435,6 +457,7 @@ static void test_recall(void) {
 }
 
 int main(void) {
+    test_live_warning();
     test_enhanced();
     test_recall();
     test_sweep();

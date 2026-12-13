@@ -158,6 +158,8 @@ void cyd_translucent(uint16_t colour_a, uint16_t colour_b, unsigned alpha);
 /* Screen-edge flash: a gradient from each edge inward, blended over what is on screen.
  * strength 0..255 (0 restores the edges). Needs the PSRAM frame buffer: false without one. */
 bool cyd_border(uint16_t colour, unsigned strength);
+typedef struct { uint16_t colour; int16_t trend; } cyd_border_segment_t;
+bool cyd_border_segments(const cyd_border_segment_t *segments, unsigned count, unsigned strength, unsigned step);
 
 /* Onboard RGB indicator, Geiger style: short flashes at random intervals averaging
  * rate_hz (0 = off, up to 30), coloured by signal kind, with a click on
@@ -171,9 +173,8 @@ void cyd_indicator_signals(const unsigned *rate_hz);
 void cyd_indicator_enable(bool led, bool sound);
 /* Shows each signal colour for one second (and clicks, if sound is on). */
 void cyd_indicator_test(void);
-/* The colour of the latest flash and when it started (esp_timer us; 0 = none yet),
- * whether or not the LED shows it: drives the screen-edge flash. */
-cyd_signal_t cyd_indicator_last_flash(int64_t *at_us);
+/* Active colours (bit 0 = Analog) and the latest pulse time (esp_timer us). */
+unsigned cyd_indicator_halo(int64_t *at_us);
 
 /* Lines per DMA band in the shared pixel buffer (CYD_MAX_W * CYD_BAND_LINES px). */
 #ifndef CYD_BAND_LINES
@@ -205,6 +206,7 @@ static inline uint16_t cyd_rgb(unsigned r, unsigned g, unsigned b) {
 esp_err_t cyd_init(void);
 /* Run the SD setup after the shared SPI bus opens, before sending LCD commands. */
 esp_err_t cyd_init_with_bus_hook(void (*setup)(void));
+esp_err_t cyd_init_dark_with_bus_hook(void (*setup)(void));
 /* Re-claim the LCD/touch pads after another driver reset or rerouted them. */
 void cyd_reclaim_pins(void);
 

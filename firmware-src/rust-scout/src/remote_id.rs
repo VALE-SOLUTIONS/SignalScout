@@ -14,7 +14,7 @@ const LOCATION_MSG: u8 = 64;
 const SYSTEM_MSG: u8 = 128;
 
 #[repr(C)]
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 pub struct Report {
     /// Degrees times 10^7.
     lat: i32, lon: i32, pilot_lat: i32, pilot_lon: i32,
@@ -44,8 +44,21 @@ pub struct Report {
     region: u8, category: u8, class: u8,
     /// Which of the groups above arrived: the MORE_* bits.
     more: u8,
+    /// Latest complete wire message per Basic ID type, auth page and other message type.
+    wire_mask: u64,
+    wire: [[u8; 25]; 34],
+    french_size: u8,
+    french_wire: [u8; 251],
+    counter: u8,
+    has_counter: u8,
 }
-const _: () = assert!(core::mem::size_of::<Report>() == 120);
+impl Default for Report {
+    fn default() -> Self {
+        // repr(C) integers, byte arrays and bools only; every all-zero representation is valid.
+        unsafe { core::mem::zeroed() }
+    }
+}
+const _: () = assert!(core::mem::size_of::<Report>() == 1232);
 const MORE_VSPEED: u8 = 1;
 const MORE_BARO: u8 = 2;
 const MORE_ACC: u8 = 4;
@@ -115,25 +128,48 @@ fn location(bytes: &[u8], out: &mut Report) {
     (out.v_acc, out.h_acc, out.s_acc) = (bytes[19] >> 4, bytes[19] & 15, bytes[20] & 15);
     if out.v_acc | out.h_acc | out.s_acc != 0 { out.more |= MORE_ACC; }
     let heading = u16::from(bytes[2]) + if bytes[1] & 2 != 0 { 180 } else { 0 };
-    if heading <= 360 {
+    if bytes[2] != 255 && heading <= 360 {
         out.heading = heading % 360;
         out.fields |= HEADING;
     }
 }
 
 fn message(bytes: &[u8], out: &mut Report) -> bool {
-    if bytes.len() != MESSAGE_SIZE || bytes[0] & 15 > 2 || bytes[0] >> 4 > 5 {
+    if bytes.len() != MESSAGE_SIZE || bytes[0] >> 4 == 15 {
         return false;
     }
+    let kind = bytes[0] >> 4;
+    let slot = match kind {
+        0 => if bytes[1] >> 4 <= 4 { usize::from(bytes[1] >> 4) } else { 0 },
+        1 => 5,
+        2 => 6 + usize::from(bytes[1] & 15),
+        3 => 22, 4 => 23, 5 => 24,
+        _ => 25 + usize::from(kind - 6),
+    };
+    out.wire[slot].copy_from_slice(bytes);
+    out.wire_mask |= 1u64 << slot;
+    // Preserve future/reserved messages without claiming their fields were decoded.
+    if bytes[0] & 15 > 2 || kind > 5 { return true; }
     if bytes[0] >> 4 == 0 {
         if !(1..=4).contains(&(bytes[1] >> 4)) {
-            return false;
+            return true; // Preserve an undeclared or reserved identifier as raw data.
         }
         let text = &bytes[2..2 + ID_SIZE];
         let len = text.iter().position(|&c| c == 0).unwrap_or(ID_SIZE);
-        if len != 0 && text[..len].iter().all(|c| (b' '..=b'~').contains(c)) && out.id[0] == 0 {
+        if bytes[1] >> 4 <= 2 && len != 0 && text[..len].iter().all(|c| (b' '..=b'~').contains(c)) &&
+            (out.id[0] == 0 || bytes[1] >> 4 == 1 && !out.serial) {
+            out.id.fill(0);
             out.id[..len].copy_from_slice(&text[..len]);
             out.serial = bytes[1] >> 4 == 1;
+        }
+        // Binary UUID/session identifiers must not disappear because they are not printable text.
+        if out.id[0] == 0 && matches!(bytes[1] >> 4, 3 | 4) {
+            const HEX: &[u8;16] = b"0123456789ABCDEF";
+            let hash = text.iter().fold(0xcbf29ce484222325u64, |h,b| (h ^ u64::from(*b)).wrapping_mul(0x100000001b3));
+            out.id[0] = b'0' + (bytes[1] >> 4); out.id[1] = b':';
+            for i in 0..16 {
+                out.id[i+2] = HEX[((hash >> ((15-i)*4)) & 15) as usize];
+            }
         }
         out.ua_type = bytes[1] & 15;
         out.meta |= BASIC;
@@ -141,12 +177,12 @@ fn message(bytes: &[u8], out: &mut Report) -> bool {
     match bytes[0] >> 4 {
         1 => location(bytes, out),
         3 => {
-            if !text(&bytes[2..25], &mut out.self_id) { return false; }
+            if !text(&bytes[2..25], &mut out.self_id) { return true; }
             out.self_type = bytes[1];
             out.meta |= SELF_ID;
         }
         5 => {
-            if !text(&bytes[2..22], &mut out.operator_id) { return false; }
+            if !text(&bytes[2..22], &mut out.operator_id) { return true; }
             out.operator_type = bytes[1];
             out.meta |= OPERATOR;
         }
@@ -173,13 +209,13 @@ fn message(bytes: &[u8], out: &mut Report) -> bool {
         }
         _ => {}
     }
-    if bytes[0] >> 4 != 2 { out.meta |= DECODED; }
+    out.meta |= DECODED;
     true
 }
 
 fn pack(bytes: &[u8], out: &mut Report) -> bool {
     let [header, size, count, data @ ..] = bytes else { return false };
-    if *header >> 4 != 15 || *header & 15 > 2 || *size as usize != MESSAGE_SIZE ||
+    if *header >> 4 != 15 || *size as usize != MESSAGE_SIZE ||
         !(1..=9).contains(count) || data.len() != usize::from(*count) * MESSAGE_SIZE {
         return false;
     }
@@ -196,7 +232,8 @@ fn beacon(mut elements: &[u8], out: &mut Report) -> bool {
     while let [tag, len, tail @ ..] = elements {
         let Some((value, rest)) = tail.split_at_checked(usize::from(*len)) else { return false };
         if *tag == 221 {
-            if let [0xfa, 0x0b, 0xbc, 0x0d, _counter, bytes @ ..] = value {
+            if let [0xfa, 0x0b, 0xbc, 0x0d, counter, bytes @ ..] = value {
+                out.counter = *counter; out.has_counter = 1;
                 return pack(bytes, out);
             }
             if let [0x6a, 0x5c, 0x35, 0x01, tlvs @ ..] = value {
@@ -226,6 +263,9 @@ fn french_point(lat: Option<i32>, lon: Option<i32>) -> Option<(i32, i32)> {
 /// vendor IE 6A:5C:35 type 1, then type-length-value fields. Layout from github.com/khancyr/droneID_FR
 /// (GPL-3.0), cross-checked against RFSentinel's decoder (GPL-3.0, github.com/CIS-C0/RFSentinel).
 fn french(mut tlvs: &[u8], out: &mut Report) -> bool {
+    if tlvs.len() > out.french_wire.len() { return false; }
+    out.french_size = tlvs.len() as u8;
+    out.french_wire[..tlvs.len()].copy_from_slice(tlvs);
     let (mut fr_id, mut serial): (&[u8], &[u8]) = (&[], &[]);
     let (mut lat, mut lon, mut home_lat, mut home_lon) = (None, None, None, None);
     while let [kind, len, tail @ ..] = tlvs {
@@ -281,7 +321,8 @@ fn nan(mut attributes: &[u8], out: &mut Report) -> bool {
         let len = u16::from_le_bytes([*lo, *hi]);
         let Some((value, rest)) = tail.split_at_checked(usize::from(len)) else { return false };
         if *tag == 3 {
-            if let [0x88, 0x69, 0x19, 0x9d, 0x92, 0x09, _, _, 0x10, info_len, _counter, bytes @ ..] = value {
+            if let [0x88, 0x69, 0x19, 0x9d, 0x92, 0x09, _, _, 0x10, info_len, counter, bytes @ ..] = value {
+                out.counter = *counter; out.has_counter = 1;
                 return usize::from(*info_len) == 1 + bytes.len() && pack(bytes, out);
             }
         }
@@ -338,16 +379,16 @@ pub unsafe extern "C" fn rust_scout_rid_wifi(frame: *const u8, len: usize, out: 
         return 0;
     }
     let frame = core::slice::from_raw_parts(frame, len);
-    let mut report = Report::default();
+    *out = Report::default();
+    let report = &mut *out;
     if frame[1] & 0xc7 != 0 || frame[22] & 15 != 0 {
         return 0;
     }
     let transport = match (frame[0], &frame[24..]) {
-        (0x80, [_, _, _, _, _, _, _, _, _, _, _, _, elements @ ..]) if beacon(elements, &mut report) => 1,
-        (0xd0, [0x04, 0x09, 0x50, 0x6f, 0x9a, 0x13, attributes @ ..]) if nan(attributes, &mut report) => 2,
+        (0x80, [_, _, _, _, _, _, _, _, _, _, _, _, elements @ ..]) if beacon(elements, report) => 1,
+        (0xd0, [0x04, 0x09, 0x50, 0x6f, 0x9a, 0x13, attributes @ ..]) if nan(attributes, report) => 2,
         _ => return 0,
     };
-    *out = report;
     transport
 }
 
@@ -360,14 +401,15 @@ pub unsafe extern "C" fn rust_scout_rid_ble(data: *const u8, len: usize, out: *m
     while let [len, tail @ ..] = fields {
         let Some((field, rest)) = tail.split_at_checked(usize::from(*len)) else { return false };
         if field.is_empty() { break; }
-        if let [0x16, 0xfa, 0xff, 0x0d, _counter, payload @ ..] = field {
-            let mut report = Report::default();
+        if let [0x16, 0xfa, 0xff, 0x0d, counter, payload @ ..] = field {
+            *out = Report::default();
+            let report = &mut *out;
+            report.counter = *counter; report.has_counter = 1;
             let valid = match payload.first() {
-                Some(header) if header >> 4 == 15 => pack(payload, &mut report),
-                _ => message(payload, &mut report),
+                Some(header) if header >> 4 == 15 => pack(payload, report),
+                _ => message(payload, report),
             };
             if valid {
-                *out = report;
                 return true;
             }
         }

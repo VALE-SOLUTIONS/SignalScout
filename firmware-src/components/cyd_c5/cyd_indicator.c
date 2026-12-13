@@ -144,11 +144,14 @@ static void tone(unsigned hz) {
     ledc_update_duty(LEDC_LOW_SPEED_MODE, CLICK_CHANNEL);
 }
 
-static atomic_uint last_kind;
+static atomic_uint test_kind;
 static _Atomic int64_t last_at;
-cyd_signal_t cyd_indicator_last_flash(int64_t *at_us) {
+unsigned cyd_indicator_halo(int64_t *at_us) {
+    const unsigned test = atomic_load(&test_kind);
     *at_us = atomic_load(&last_at);
-    return (cyd_signal_t)atomic_load(&last_kind);
+    /* Test alerts adds one halo colour each stage. Live colours use the current rates,
+     * so a lost signal leaves the halo even if the pulse is still fading. */
+    return test ? (1u << test) - 1u : cyd_turn_mask(atomic_load(&rates_now));
 }
 
 static void tick(void *unused) {
@@ -169,13 +172,13 @@ static void tick(void *unused) {
         if (elapsed < 4 * TEST_US) { kind = CYD_SIGNAL_ANALOG + (unsigned)(elapsed / TEST_US); hz = 10; led = true; }
         else test_start = 0;
     }
+    atomic_store(&test_kind, test_start ? kind : 0);
     bool new_flash = false;
     if (flash) --flash;
     else if (kind && hz && (turn_flash || esp_random() % TICK_HZ < hz)) {   /* p = rate / 120 per tick */
         turn_flash = false;
         flash = FLASH_TICKS;
         new_flash = true;
-        atomic_store(&last_kind, kind);
         atomic_store(&last_at, now);
         if (atomic_load(&sound_on) && buzzer_pin >= 0) {
             beep_pack = atomic_load(&click_pack);

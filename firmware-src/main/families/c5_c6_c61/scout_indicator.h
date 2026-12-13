@@ -3,6 +3,13 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stdio.h>
+
+/* A held video channel is not a live signal after its sync pulses stop. */
+#define SCOUT_ANALOG_LIVE_US 250000LL
+static inline bool scout_analog_live(int64_t last_sync, int64_t now) {
+    return last_sync && now >= last_sync && now - last_sync < SCOUT_ANALOG_LIVE_US;
+}
+
 /* Relative spectral contrast in 0.01 dB. This is neither dBm nor VTX watts.
  * shortcut: uncalibrated 3..30 dB display scale; calibrate with real RF measurements.
  */

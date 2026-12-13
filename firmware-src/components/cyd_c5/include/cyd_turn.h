@@ -1,16 +1,23 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * Several signal kinds at once take turns on the LED and the screen edge. */
+ * Several signal kinds at once take turns on the LED. */
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
 
-#define CYD_TURN_US 600000LL   /* long enough for the edge flash to fade before the next colour */
+#define CYD_TURN_US 600000LL
 #define CYD_TURN_KINDS 4
 typedef struct { unsigned kind; int64_t since; } cyd_turn_t;
 
 /* rates: flashes per second of kinds 1..4, 8 bits each from bit 0. */
 static inline unsigned cyd_turn_rate(uint32_t rates, unsigned kind) {
     return kind ? rates >> (8 * (kind - 1)) & 255 : 0;
+}
+
+static inline unsigned cyd_turn_mask(uint32_t rates) {
+    unsigned mask = 0;
+    for (unsigned kind = 1; kind <= CYD_TURN_KINDS; kind++)
+        if (cyd_turn_rate(rates, kind)) mask |= 1u << (kind - 1);
+    return mask;
 }
 
 /* Moves to the next active kind when the current one ends or its time is up. True when a kind's turn

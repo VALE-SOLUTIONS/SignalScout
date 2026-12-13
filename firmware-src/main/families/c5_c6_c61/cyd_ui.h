@@ -16,9 +16,11 @@
 #include "scout_digital.h"
 #include "scout_navigation.h"
 #include "scout_signal_log.h"
-#include "scout_log_storage.h"
 #include "scout_indicator.h"
 #include "scout_remote_id.h"
+#include "scout_rid_log.h"
+#include "scout_rid_view.h"
+#include "scout_log_storage.h"
 #include "scout_signal_cal.h"
 #include "scout_zero.h"
 #include "scout_saver.h"
@@ -400,13 +402,20 @@ static uint16_t scout_page_accent(void);
 #define SCOUT_THEME_BUTTON(accent) scout_tint(CYD_RGB(27,38,54), (accent), 80)
 #define SCOUT_THEME_CARD(accent) scout_tint(CYD_RGB(17,24,35), (accent), 52)
 static bool scout_alert_advanced;   /* Alerts page: the full list instead of the presets (scout_alerts.h) */
+static bool scout_rid_detail_open, scout_rid_history_open, scout_rid_from_log;
+static unsigned scout_rid_history_page, scout_rid_history_selected, scout_rid_detail_offset;
+static void scout_draw_rid_history(int64_t now);
+static void scout_rid_history_input(int x,int y,int64_t now);
+static void scout_draw_rid_detail(int64_t now);
 static void scout_open_page(unsigned page) {
     if (scout.page == SCOUT_BENCH && !scout_bench_close()) {
         scout.dirty = true;
         return;
     }
+    if (scout.page != page) { scout_rid_detail_open = false;scout_rid_history_open=false;scout_rid_from_log=false; }
     scout_touch_quiet_until = esp_timer_get_time() + SCOUT_PAGE_QUIET_US;
     scout_full_set(SCOUT_FULL_NONE);   /* leaving the scan page restores the user's orientation */
+    if (CYD_PIN_TP_IRQ >= 0 && scout.page != page) scout.dirty = true;
     /* The menu's all-signal scan keeps running under the menu, Settings, Alerts and the Signal Log:
      * moving between those leaves it alone. Opening a detail page (video, control, Remote ID, ...)
      * scans only that; coming back from one restarts the cycle. */
@@ -745,19 +754,21 @@ static void scout_tuner_input(int x, int y) {
 static void scout_log_button(bool right) {
     if (!right) {
         if (scout.log_clear_confirm) scout.log_clear_confirm = false;
-        else if (scout_log.count) {
+        else if (scout_log.count || scout_rid_log_count) {
             scout_log_save_to_sd(scout.log_status,sizeof(scout.log_status));
             if (!scout_log.count) scout.log_page = 0;
         }
     } else if (scout.log_clear_confirm) {
         scout.log_clear_confirm = false;
-        bool cleared = scout_log_clear();
+        bool cleared = scout_rid_log_clear() && scout_log_clear();
         if (cleared) scout.log_page = 0;
         snprintf(scout.log_status,sizeof(scout.log_status),"%s",cleared ? "Log cleared" : "Clear failed. Log kept.");
-    } else if (scout_log.count) scout.log_clear_confirm = true;
+    } else if (scout_log.count || scout_rid_log_count) scout.log_clear_confirm = true;
 }
 
 static void scout_log_input(int x, int y) {
+    if(scout_rid_history_open){scout_rid_history_input(x,y,esp_timer_get_time());return;}
+    if(x>=cyd_width()-62 && x<cyd_width()-8 && y>=6 && y<34){scout_rid_history_open=true;scout_rid_history_page=0;scout.dirty=true;return;}
     const int width = cyd_width(), height = cyd_height();
     const int action = scout_navigation(SCOUT_SIGNAL_LOG,x,y,cyd_landscape());
     if (action == SCOUT_NAV_MENU) {
@@ -1030,7 +1041,7 @@ static void scout_wheel_input(int64_t now) {
 
 static void scout_alerts_input(int x, int y);   /* scout_alerts.h */
 static bool scout_fleet_view;
-static void scout_fleet_input(int x, int y, int64_t now);
+static bool scout_remote_id_input(int x, int y, int64_t now);
 static void scout_toast(const char *, uint16_t, int64_t);
 static bool scout_dji_warning(void);
 static void scout_cycle_opacity(void);
@@ -1073,7 +1084,11 @@ static void scout_input(void) {
         scout_swipe = SCOUT_SWIPE_NONE;
         static const char *const swipes[] = {"", "left", "right", "up", "down"};
         printf("SCOUT INPUT swipe=%s page=%u\n", swipes[swipe], scout.page);
-        if (swipe == SCOUT_SWIPE_LEFT && scout_full_view) scout_full_set(SCOUT_FULL_NONE);   /* back to the overview */
+        if ((swipe==SCOUT_SWIPE_UP || swipe==SCOUT_SWIPE_DOWN) && scout_rid_detail_open) {
+            if(swipe==SCOUT_SWIPE_UP)scout_rid_detail_offset++;
+            else if(scout_rid_detail_offset)scout_rid_detail_offset--;
+            scout.dirty=true;
+        } else if (swipe == SCOUT_SWIPE_LEFT && scout_full_view) scout_full_set(SCOUT_FULL_NONE);   /* back to the overview */
         else if (swipe == SCOUT_SWIPE_LEFT && scout.page == SCOUT_MENU) {
             /* Forward swipe on the menu: the page of what is detected (analog > digital > control > RID). */
             const int64_t now = esp_timer_get_time();
@@ -1107,9 +1122,9 @@ static void scout_input(void) {
     }
     if (down && !scout.touching && scout.tuner_open) {
         scout_tuner_input(x, y);
-    } else if (down && !scout.touching && scout.page == SCOUT_REMOTE_ID &&
-               ((y >= 41 && y < 64 && x >= cyd_width()-72) || (scout_fleet_view && y >= 64))) {
-        scout_fleet_input(x,y,esp_timer_get_time());
+    } else if (down && !scout.touching && (scout.page == SCOUT_REMOTE_ID || (scout.page==SCOUT_SIGNAL_LOG && scout_rid_detail_open)) &&
+               scout_remote_id_input(x,y,esp_timer_get_time())) {
+        /* Remote ID list or detail action consumed the tap. */
     } else if (down && !scout.touching && scout.page == SCOUT_ALERTS) {
         scout_alerts_input(x,y);
     } else if (down && !scout.touching && (scout.page == SCOUT_SETTINGS || scout.page == SCOUT_DISPLAY ||
@@ -1628,7 +1643,7 @@ static void scout_draw(int64_t now) {
     const int button_y = SCOUT_BUTTON_Y;
     unsigned mode = scout.scan.mode;
     bool hit = mode == FPV_HIT, locked = mode == FPV_LOCK;
-    bool sync = scout.scan.last_sync && now - scout.scan.last_sync < 1000000;
+    bool sync = scout_analog_live(scout.scan.last_sync, now);
     const uint16_t teal = scout_page_accent(), amber = CYD_RGB(255,192,96);
     const uint16_t bg = SCOUT_THEME_BG(teal);
     const uint16_t muted = CYD_RGB(145,161,182), white = CYD_RGB(238,243,250);
@@ -1794,6 +1809,8 @@ static void scout_log_time(char text[32], uint32_t boot, uint32_t seconds) {
 }
 
 static void scout_draw_signal_log(int64_t now) {
+    if(scout_rid_detail_open){scout_draw_rid_detail(now);return;}
+    if(scout_rid_history_open){scout_draw_rid_history(now);return;}
     const int width = cyd_width(), height = cyd_height();
     const unsigned rows = SCOUT_LOG_ROWS(height), start = scout.log_page;   /* log_page: first entry shown */
     const uint16_t bg = CYD_RGB(10,14,20), card = CYD_RGB(17,24,35), button = CYD_RGB(27,38,54);
@@ -1803,6 +1820,8 @@ static void scout_draw_signal_log(int64_t now) {
     const scout_bg_label_t title = {SCOUT_TITLE_X,8,detail?"Signal Details":"Signal Log",white,CYD_FONT_TITLE};
     scout_background(0,height,bg,&title,1);
     scout_back_button(button,white);
+    scout_round(width-62,6,54,28,6,button);
+    cyd_label(width-53,14,"RID",white,button,CYD_FONT_SMALL);
     if (detail) {
         const scout_log_entry_t *e = &scout_log.entries[scout.log_selection];
         char frequency[36], strength[32], logged[32], seen[32], lost[32];
@@ -2069,14 +2088,6 @@ static void scout_draw_calibration(int64_t now) {
     scout.dirty = false;
 }
 
-static void scout_rid_place(char *out, size_t size, int32_t lat, int32_t lon) {
-    const unsigned unit = SCOUT_NARROW ? 1000 : 100;   /* 4 or 5 decimals: about 11 m or 1 m */
-    const unsigned a = lat < 0 ? 0u - (unsigned)lat : (unsigned)lat, b = lon < 0 ? 0u - (unsigned)lon : (unsigned)lon;
-    const int digits = SCOUT_NARROW ? 4 : 5;
-    snprintf(out,size,"%s%u.%0*u, %s%u.%0*u",lat < 0 ? "-" : "",a/10000000,digits,a%10000000/unit,
-             lon < 0 ? "-" : "",b/10000000,digits,b%10000000/unit);
-}
-
 static void scout_rid_distance(char *out, size_t size, const scout_rid_report_t *r) {
     int64_t dlon = (int64_t)r->lon - r->pilot_lon;
     if (dlon > 1800000000) dlon -= 3600000000LL;
@@ -2089,96 +2100,15 @@ static void scout_rid_distance(char *out, size_t size, const scout_rid_report_t 
     else snprintf(out,size,"%u km",metres / 1000);
 }
 
-enum { SCOUT_RID_LINES = 17 };
-/* What a card says under its heading, as small text lines; returns how many were filled. */
-static unsigned scout_rid_details(const scout_rid_entry_t *entry, int64_t now, char lines[SCOUT_RID_LINES][48]) {
-    static const char *const states[] = {"","On ground","Airborne","EMERGENCY","Remote ID fault"};
-    const scout_rid_report_t *r = &entry->packet.report;
-    const int trend = scout_rid_trend(entry,now);
-    const char *moving = trend > 0 ? "Closer" : trend < 0 ? "Further" : "";
-    static const char *const compass[] = {"N","NE","E","SE","S","SW","W","NW"};
-    const bool wide = cyd_width() >= 320;
-    char alt[20] = "", height[20] = "", motion[28] = "", place[32], distance[12] = "";
-    unsigned n = 0;
-    int used = 0;
-    if (entry->packet.title) {
-        snprintf(lines[n++],48,"%s",r->id);
-        snprintf(lines[n++],48,"Not Remote ID%s%s",*moving ? "  " : "",moving);
-        return n;
-    }
-    if (!(r->meta & SCOUT_RID_DECODED)) {
-        snprintf(lines[n++],48,SCOUT_NARROW ? "Remote ID heard" : "Remote ID heard, not decoded");
-        if (SCOUT_NARROW) snprintf(lines[n++],48,"Not decoded");
-        return n;
-    }
-    if (r->operator_id[0]) snprintf(lines[n++],48,SCOUT_NARROW ? "Op %s" : "Operator: %s",r->operator_id);
-    if (r->meta & SCOUT_RID_BASIC) {
-        static const char *const ua[] = {"Unknown", "Aeroplane", "Rotorcraft", "Gyroplane", "Hybrid lift",
-            "Ornithopter", "Glider", "Kite", "Free balloon", "Captive balloon", "Airship", "Parachute",
-            "Rocket", "Tethered aircraft", "Ground obstacle", "Other"};
-        snprintf(lines[n++],48,"UA: %s%s",ua[r->ua_type & 15],scout_fleet_friend(&entry->packet) ? " / Friend" : "");
-    }
-    if (r->self_id[0]) snprintf(lines[n++],48,"Self (%u): %s",r->self_type,r->self_id);
-    /* Narrow cards name the maker beside the transport instead. */
-    const char *maker = SCOUT_NARROW ? NULL : rust_scout_rid_maker(r);
-    const char *state = r->status < sizeof(states)/sizeof(states[0]) ? states[r->status] : "";
-    if (maker || *state || *moving)
-        snprintf(lines[n++],48,"%s%s%s%s%s",maker ? maker : "",maker && *state ? "   " : "",state,
-                 (maker || *state) && *moving ? "   " : "",moving);
-    if (r->fields & SCOUT_RID_ALTITUDE) snprintf(alt,sizeof(alt),"Alt %d m",r->altitude_m);
-    if (r->fields & SCOUT_RID_HEIGHT) snprintf(height,sizeof(height),SCOUT_NARROW ? "H %d m" : "Height %d m",r->height_m);
-    if (r->fields & SCOUT_RID_SPEED)
-        used = snprintf(motion,sizeof(motion),"%u.%u m/s",r->speed_cms/100,r->speed_cms/10%10);
-    if (r->fields & SCOUT_RID_HEADING)
-        snprintf(motion+used,sizeof(motion)-used,"%s%s %u",used ? "  " : "",compass[(r->heading+22)/45%8],r->heading);
-    if (SCOUT_NARROW) {
-        if (*alt || *height) snprintf(lines[n++],48,"%s%s%s",alt,*alt && *height ? "  " : "",height);
-        if (*motion) strcpy(lines[n++],motion);
-    } else {
-        if (*alt || *height || (wide && *motion))
-            snprintf(lines[n++],48,"%s%s%s%s%s",alt,*alt && *height ? "   " : "",height,
-                     wide && *motion && (*alt || *height) ? "   " : "",wide ? motion : "");
-        if (!wide && *motion) strcpy(lines[n++],motion);
-    }
-    if (r->fields & SCOUT_RID_POSITION) {
-        scout_rid_place(place,sizeof(place),r->lat,r->lon);
-        if (SCOUT_NARROW) strcpy(lines[n++],"Drone");
-        snprintf(lines[n++],48,"%s%s",SCOUT_NARROW ? "" : "Drone  ",place);
-    }
-    if (r->more & (SCOUT_RID_MORE_BARO | SCOUT_RID_MORE_VSPEED)) {
-        char baro[16] = "", climb[20] = "";
-        if (r->more & SCOUT_RID_MORE_BARO) snprintf(baro,sizeof(baro),"Baro %d m",r->baro_m);
-        if (r->more & SCOUT_RID_MORE_VSPEED)
-            snprintf(climb,sizeof(climb),"Climb %+d.%u m/s",r->vspeed_dms/10,(unsigned)(r->vspeed_dms < 0 ? -r->vspeed_dms : r->vspeed_dms)%10);
-        snprintf(lines[n++],48,"%s%s%s",baro,*baro && *climb ? "   " : "",climb);
-    }
-    if (r->more & SCOUT_RID_MORE_ACC) {
-        char acc[40] = "";
-        snprintf(acc,sizeof(acc),"Acc %s",scout_rid_hacc_text(r->h_acc));
-        if (*scout_rid_vacc_text(r->v_acc)) snprintf(acc+strlen(acc),sizeof(acc)-strlen(acc)," / %s",scout_rid_vacc_text(r->v_acc));
-        if (r->h_acc | r->v_acc) snprintf(lines[n++],48,"%s",acc);
-        if (*scout_rid_sacc_text(r->s_acc) && !SCOUT_NARROW) snprintf(lines[n++],48,"Speed acc %s",scout_rid_sacc_text(r->s_acc));
-    }
-    char klass[24];
-    scout_rid_class_text(klass,sizeof(klass),r);
-    if (*klass) snprintf(lines[n++],48,"Class: %s",klass);
-    if (r->more & SCOUT_RID_MORE_AREA)
-        snprintf(lines[n++],48,"Area r%u m  %d to %d m%s",r->area_radius_m,r->floor_m,r->ceiling_m,r->area_count > 1 ? "  swarm" : "");
-    if (r->more & SCOUT_RID_MORE_OPALT) snprintf(lines[n++],48,"Pilot alt %d m",r->op_alt_m);
-    if (r->fields & SCOUT_RID_PILOT) {
-        const char *who = r->takeoff ? "Takeoff" : "Pilot";
-        if (r->fields & SCOUT_RID_POSITION) scout_rid_distance(distance,sizeof(distance),r);
-        scout_rid_place(place,sizeof(place),r->pilot_lat,r->pilot_lon);
-        if (SCOUT_NARROW) {
-            snprintf(lines[n++],48,"%s%s%s",who,*distance ? "  /  " : "",distance);
-            strcpy(lines[n++],place);
-        } else if (wide) {
-            snprintf(lines[n++],48,"%s  %s%s%s",who,place,*distance ? "  /  " : "",distance);
-        } else {
-            snprintf(lines[n++],48,"%s  %s",who,place);
-            if (*distance) snprintf(lines[n++],48,"%s from %s",distance,r->takeoff ? "takeoff" : "pilot");
-        }
-    }
+enum { SCOUT_RID_LINES = 8 };   /* menu preview only; details stream every field through bounded pages */
+static int scout_rid_measure(const char *s) { return cyd_label_width(s,CYD_FONT_SMALL); }
+static unsigned scout_rid_details(const scout_rid_entry_t *entry,int64_t now,char lines[SCOUT_RID_LINES][48]) {
+    (void)now;
+    scout_rid_page_t page={.capacity=SCOUT_RID_LINES,.pixels=cyd_width()-48,.measure=scout_rid_measure};
+    if(entry->packet.title) scout_rid_page_field(&page,"Name match",entry->packet.report.id);
+    else scout_rid_visit(&entry->packet,scout_rid_page_field,&page);
+    const unsigned n=page.count<SCOUT_RID_LINES?page.count:SCOUT_RID_LINES;
+    for(unsigned i=0;i<n;i++)strcpy(lines[i],page.lines[i]);
     return n;
 }
 
@@ -2204,7 +2134,199 @@ static void scout_fleet_input(int x, int y, int64_t now) {
         }
     }
 }
+/* Bind actions to the contact drawn under the tap, even if the receiver reuses its slot. */
+typedef struct {
+    uint8_t source[6], transport, index;
+    uint32_t key;
+    int top, bottom;
+} scout_rid_hit_t;
+static SCOUT_ALERT_RAM scout_rid_hit_t scout_rid_hits[2 * SCOUT_RID_CAPACITY];
+static unsigned scout_rid_hit_count;
+static SCOUT_ALERT_RAM scout_rid_entry_t scout_rid_selected;
+static bool scout_rid_tracking;
+static int scout_rid_peak;
+
+static const scout_rid_entry_t *scout_rid_entry(unsigned index) {
+    if (!scout_rid) return NULL;
+    return index < SCOUT_RID_CAPACITY ? &scout_rid->aircraft[index] :
+                                      &scout_rid->names[index-SCOUT_RID_CAPACITY];
+}
+static const scout_rid_entry_t *scout_rid_selected_live(int64_t now) {
+    if(scout_rid_from_log)return NULL;
+    const scout_rid_packet_t *selected = &scout_rid_selected.packet;
+    for (unsigned i = 0; scout_rid && i < SCOUT_RID_CAPACITY; i++) {
+        const scout_rid_entry_t *entry = selected->title ? &scout_rid->names[i] : &scout_rid->aircraft[i];
+        const scout_rid_packet_t *p = &entry->packet;
+        if (!scout_rid_fresh(entry,now)) continue;
+        if (p->transport != selected->transport) continue;  /* RSSI scales differ between radios */
+        if (scout_rid_identity_changed(&selected->report,&p->report)) continue;
+        if (scout_rid_same_radio(p,selected) ||
+            (!selected->title && selected->report.id[0] && !strcmp(selected->report.id,p->report.id)))
+            return entry;
+    }
+    return NULL;
+}
+
+static bool scout_remote_id_input(int x, int y, int64_t now) {
+    if (SCOUT_TOUCH && scout_rid_detail_open) {
+        if (x >= 8 && x < 66 && y >= 6 && y < 34) {
+            scout_rid_detail_open = false;
+        } else if (x >= 12 && x < cyd_width()-12 && y >= cyd_height()-36) {
+            const unsigned button = (unsigned)((x-12)*4/(cyd_width()-24));
+            const scout_rid_entry_t *live = scout_rid_selected_live(now);
+            const scout_rid_packet_t *p = live ? &live->packet : &scout_rid_selected.packet;
+            if (button == 0) {
+                if(scout_rid_from_log){scout_toast("Saved record has no live RSSI",CYD_RGB(255,192,96),now);return true;}
+                scout_rid_tracking = !scout_rid_tracking;
+                scout_rid_peak = live ? p->rssi : -128;
+            } else if (button == 1) {
+                if (p->title || !p->report.operator_id[0]) {
+                    scout_toast("Needs operator ID",CYD_RGB(255,192,96),now);
+                } else {
+                    scout_fleet_dirty |= scout_fleet_observe(&scout_fleet,&p->report);
+                    const int i = scout_fleet_find(&scout_fleet,&p->report);
+                    if (i < 0) scout_toast("Fleet is full",CYD_RGB(255,192,96),now);
+                    else {
+                        scout_fleet.entry[i].friendly ^= 1;
+                        scout_fleet_dirty = true;
+                        const bool saved = scout_fleet_save();
+                        scout_toast(saved ? (scout_fleet.entry[i].friendly ? "Added as fleet friend" : "Fleet friend removed") :
+                                    "Fleet save pending",CYD_RGB(64,218,190),now);
+                    }
+                }
+            } else if (button == 2) {
+                const bool muted = live && scout_rid_stable(p) &&
+                    scout_hush_add(&scout_zero,CYD_SIGNAL_REMOTE_ID,scout_rid_key(p),scout_rid_level(p->rssi),now);
+                scout_toast(muted ? (p->report.operator_id[0] ? "Operator ignored for 10 min" : "Ignored for 10 min") :
+                            "No new ignore added",CYD_RGB(255,192,96),now);
+            } else scout_rid_detail_offset++;
+        } else return true;
+        scout.dirty = true;
+        return true;
+    }
+    if ((y >= 41 && y < 64 && x >= cyd_width()-72) || (scout_fleet_view && y >= 64)) {
+        scout_fleet_input(x,y,now);
+        return true;
+    }
+    if (!SCOUT_TOUCH || scout_fleet_view || x < 12 || x >= cyd_width()-12) return false;
+    for (unsigned i = 0; i < scout_rid_hit_count; i++) {
+        const scout_rid_hit_t *hit = &scout_rid_hits[i];
+        if (y < hit->top || y >= hit->bottom) continue;
+        const scout_rid_entry_t *entry = scout_rid_entry(hit->index);
+        if (entry && scout_rid_fresh(entry,now) && entry->packet.transport == hit->transport &&
+            !memcmp(entry->packet.source,hit->source,sizeof(hit->source)) && scout_rid_key(&entry->packet) == hit->key) {
+            scout_rid_selected = *entry;
+            scout_rid_from_log=false;
+            scout_rid_detail_open = true;
+            scout_rid_tracking = false;
+            scout_rid_detail_offset = 0;
+            scout.dirty = true;
+        }
+        return true;
+    }
+    return false;
+}
+
+static void scout_draw_rid_detail(int64_t now) {
+    const int width = cyd_width(), height = cyd_height();
+    const uint16_t accent = scout_page_accent(), bg = SCOUT_THEME_BG(accent), button = SCOUT_THEME_BUTTON(accent);
+    const uint16_t white = CYD_RGB(238,243,250), muted = CYD_RGB(145,161,182);
+    const scout_rid_entry_t *live = scout_rid_selected_live(now);
+    if (live) scout_rid_selected = *live;
+    const scout_rid_packet_t *p = &scout_rid_selected.packet;
+    const char *id = p->title ? p->title : p->report.id[0] ? p->report.id : "Remote ID contact";
+    const bool buffered = cyd_frame_begin();
+    const scout_bg_label_t heading[] = {{SCOUT_TITLE_X,8,"Remote ID details",accent,CYD_FONT_UI}};
+    scout_background(0,height,bg,heading,1);
+    scout_back_button(button,white);
+    const cyd_font_t font = scout_fit_font(id,width-32);
+    cyd_label(16,44,id,white,bg,font);
+    char signal[48];
+    if (live && now-live->seen < 6000000) {
+        if (scout_rid_tracking && p->rssi > scout_rid_peak) scout_rid_peak = p->rssi;
+        if (scout_rid_tracking) snprintf(signal,sizeof(signal),"%d dBm   Best %d dBm",p->rssi,scout_rid_peak);
+        else snprintf(signal,sizeof(signal),"%d dBm   %s",p->rssi,p->transport == 3 ? "Bluetooth" : "Wi-Fi");
+    } else strcpy(signal,scout_rid_from_log?"Saved RID record":"Waiting for signal");
+    cyd_label(16,64,signal,muted,bg,CYD_FONT_SMALL);
+    const int bar_w = width-32;
+    if (scout_rid_tracking) {
+        int fill = live && now-live->seen < 6000000 ? (p->rssi+100)*bar_w/65 : 0;
+        if (fill < 0) fill = 0;
+        if (fill > bar_w) fill = bar_w;
+        cyd_fill(16,82,bar_w-72,5,button);
+        if(fill>bar_w-72)fill=bar_w-72;
+        if (fill) cyd_fill(16,82,fill,5,accent);
+    }
+
+    unsigned rows=(unsigned)((height-145)/16);if(rows<1)rows=1;if(rows>20)rows=20;
+    scout_rid_page_t page={.first=scout_rid_detail_offset*rows,.capacity=rows,.pixels=width-32,.measure=scout_rid_measure};
+    if(p->title)scout_rid_page_field(&page,"Name match (not RID)",p->report.id);
+    else scout_rid_visit(p,scout_rid_page_field,&page);
+    if(scout_rid_from_log){
+        const scout_rid_log_entry_t *e=&scout_rid_log_entries[scout_rid_history_selected];
+        scout_rid_log_metadata(e,scout_rid_page_field,&page);
+    }else{
+        scout_rid_field(scout_rid_page_field,&page,"Received packets","%lu",(unsigned long)scout_rid_selected.packets);
+        if(scout_rid_selected.location_seen)scout_rid_field(scout_rid_page_field,&page,"Location last received","%lld s ago",(long long)((now-scout_rid_selected.location_seen)/1000000));
+        if(scout_rid_selected.system_seen)scout_rid_field(scout_rid_page_field,&page,"System last received","%lld s ago",(long long)((now-scout_rid_selected.system_seen)/1000000));
+    }
+    if(!p->title && (p->report.fields & (SCOUT_RID_POSITION|SCOUT_RID_PILOT))==(SCOUT_RID_POSITION|SCOUT_RID_PILOT)){
+        char distance[24];scout_rid_distance(distance,sizeof(distance),&p->report);
+        scout_rid_page_field(&page,"Distance from reference",distance);
+    }
+    const unsigned pages=page.count && rows?(page.count+rows-1)/rows:1;
+    if(scout_rid_detail_offset>=pages){scout_rid_detail_offset=0;if(buffered)cyd_frame_end(0,0);scout.dirty=true;return;}
+    char paging[24];snprintf(paging,sizeof(paging),"%u / %u",scout_rid_detail_offset+1,pages);
+    cyd_label(width-66,82,paging,muted,bg,CYD_FONT_SMALL);
+    for(unsigned row=0;row<rows && page.first+row<page.count;row++)
+        cyd_label(16,101+(int)row*16,page.lines[row],white,bg,CYD_FONT_SMALL);
+    const char *const actions[] = {scout_rid_tracking ? "Stop RSSI" : "RSSI hunt",
+                                   scout_fleet_friend(p) ? "Unfriend" : "Add fleet", "Ignore", "Next"};
+    for (unsigned i = 0; i < 4; i++) {
+        const int x = 12+(int)i*(width-24)/4, end = 12+(int)(i+1)*(width-24)/4;
+        scout_round(x,height-34,end-x-3,29,6,button);
+        cyd_label(x+(end-x-3-cyd_label_width(actions[i],CYD_FONT_SMALL))/2,height-26,actions[i],
+                  i == 3 && pages == 1 ? muted : white,button,CYD_FONT_SMALL);
+    }
+    if (buffered) cyd_frame_end(0,0);
+    scout.last_draw = now;
+    scout.dirty = false;
+}
+
+static void scout_draw_rid_history(int64_t now) {
+    (void)now;
+    const int width=cyd_width(),height=cyd_height();const unsigned rows=(height-102)/45;
+    const uint16_t bg=CYD_RGB(10,14,20),white=CYD_RGB(238,243,250),muted=CYD_RGB(145,161,182),button=CYD_RGB(27,38,54);
+    const bool buffered=cyd_frame_begin();const scout_bg_label_t title={SCOUT_TITLE_X,8,"RID history",white,CYD_FONT_UI};
+    scout_background(0,height,bg,&title,1);scout_back_button(button,white);
+    for(unsigned row=0;row<rows;row++){
+        unsigned i=scout_rid_history_page*rows+row;if(i>=scout_rid_log_count)break;
+        const scout_rid_log_entry_t *e=&scout_rid_log_entries[i];const int y=48+(int)row*45;
+        scout_round(12,y,width-24,40,6,button);
+        const char *id=e->packet.report.id[0]?e->packet.report.id:"RID without identifier";
+        cyd_label(20,y+4,id,white,button,scout_fit_font(id,width-40));
+        char seen[40];snprintf(seen,sizeof(seen),"Boot %lu / %lus  %d dBm",(unsigned long)e->seen_boot,(unsigned long)e->seen_seconds,e->packet.rssi);
+        cyd_label(20,y+24,seen,muted,button,CYD_FONT_SMALL);
+    }
+    if(!scout_rid_log_count)cyd_label(16,60,"No RID records saved",white,bg,CYD_FONT_SMALL);
+    char state[48];snprintf(state,sizeof(state),scout_rid_log_fault?"RID save pending - check storage":scout_rid_log_full?"RID log full - Save to SD":"%u / %u RID records",scout_rid_log_count,SCOUT_RID_LOG_CAPACITY);
+    cyd_label(12,height-54,state,muted,bg,CYD_FONT_SMALL);
+    const char *actions[]={"Previous","Next"};for(unsigned i=0;i<2;i++){int x=i?width/2+6:12;scout_round(x,height-34,width/2-18,28,6,button);cyd_label(x+8,height-27,actions[i],white,button,CYD_FONT_SMALL);}
+    if(buffered)cyd_frame_end(0,0);
+    scout.dirty=false;scout.last_draw=now;
+}
+static void scout_rid_history_input(int x,int y,int64_t now) {
+    const unsigned rows=(cyd_height()-102)/45;
+    if(x>=8 && x<66 && y>=6 && y<34){scout_rid_history_open=false;scout.dirty=true;return;}
+    if(y>=cyd_height()-36){if(x<cyd_width()/2){if(scout_rid_history_page)scout_rid_history_page--;}else if((scout_rid_history_page+1)*rows<scout_rid_log_count)scout_rid_history_page++;scout.dirty=true;return;}
+    if(y>=48 && x>=12 && x<cyd_width()-12){unsigned i=scout_rid_history_page*rows+(unsigned)(y-48)/45;
+        if(i<scout_rid_log_count){scout_rid_history_selected=i;memset(&scout_rid_selected,0,sizeof(scout_rid_selected));scout_rid_selected.packet=scout_rid_log_entries[i].packet;scout_rid_detail_open=true;scout_rid_from_log=true;scout_rid_detail_offset=0;scout_rid_tracking=false;scout.dirty=true;}}
+    (void)now;
+}
+
 static void scout_draw_remote_id(int64_t now) {
+    if (SCOUT_TOUCH && scout_rid_detail_open) { scout_draw_rid_detail(now); return; }
+    scout_rid_hit_count = 0;
     const int width = cyd_width(), height = cyd_height();
     const int top = 64, pitch = SCOUT_NARROW ? 70 : cyd_landscape() ? 42 : 54;
     const unsigned max_shown = (unsigned)((height - top) / pitch);
@@ -2310,6 +2432,12 @@ static void scout_draw_remote_id(int64_t now) {
             last_layout[i] = layout;
             scout_background(y,height,bg,NULL,0);
         }
+        if (SCOUT_TOUCH) {
+            scout_rid_hit_t *hit = &scout_rid_hits[scout_rid_hit_count++];
+            *hit = (scout_rid_hit_t){.transport=p->transport,.index=(uint8_t)i,.key=scout_rid_key(p),
+                                     .top=y,.bottom=y+card_h};
+            memcpy(hit->source,p->source,sizeof(hit->source));
+        }
         scout_pill(12,y,width-24,card_h,card,lines,3+lines_shown);
         scout_background(next-4,next,bg,NULL,0);
     }
@@ -2386,6 +2514,8 @@ static void scout_draw_all(int64_t now) {
     const int corner_x = width-(SCOUT_NARROW ? 8 : 16)-cyd_label_width(corner,CYD_FONT_SMALL);
     const scout_bg_label_t heading[] = {
         {16,9,"SignalScout",white,CYD_FONT_TITLE},
+        {24+cyd_label_width("SignalScout",CYD_FONT_TITLE),14,
+         SCOUT_DEVICE == DEVICE_TOUCH169 && on_battery ? SCOUT_VERSION_LABEL : "",muted,CYD_FONT_SMALL},
         SCOUT_SHORT ? (scout_bg_label_t){width-16-cyd_label_width(phase,CYD_FONT_SMALL),14,phase,muted,CYD_FONT_SMALL} :
             /* Narrow (172 px): an 8 px margin keeps the version clear of the 106-px "SignalScout" title. */
             (scout_bg_label_t){corner_x,14,corner,on_battery ? battery_color : muted,CYD_FONT_SMALL},
@@ -2667,19 +2797,44 @@ static void scout_draw_bench(int64_t now) {
     scout.dirty=false;
 }
 #include "scout_alerts.h"
+static void scout_draw_splash(void) {
+    const uint16_t background = CYD_RGB(10,14,20), white = CYD_RGB(238,243,250);
+    const uint16_t accent = CYD_RGB(73,203,217), muted = CYD_RGB(145,161,182);
+    const int width = cyd_width(), height = cyd_height(), center = width / 2, top = (height - 102) / 2;
+    const bool buffered = cyd_frame_begin();
+    cyd_fill(0,0,width,height,background);
+    /* A spectrum trace in a shallow panel, centered above the product name. */
+    scout_round(center-67,top,134,40,7,CYD_RGB(20,30,44));
+    cyd_fill(center-54,top+30,108,1,muted);
+    static const uint8_t bars[] = {4,6,4,9,17,25,13,6,10,19,12,7,4,6,4};
+    for (unsigned i = 0; i < sizeof(bars); i++)
+        cyd_fill(center-51+(int)i*7,top+30-bars[i],4,bars[i],accent);
+    const char *title = "SignalScout", *subtitle = "RF receiver  /  " SCOUT_VERSION_LABEL;
+    cyd_label(center-cyd_label_width(title,CYD_FONT_TITLE)/2,top+49,title,white,background,CYD_FONT_TITLE);
+    cyd_label(center-cyd_label_width(subtitle,CYD_FONT_SMALL)/2,top+78,subtitle,muted,background,CYD_FONT_SMALL);
+    if (buffered) cyd_frame_end(0,0);
+}
 static void cyd_ui_init(void) {
     scout_load_options();
-    if (cyd_init_with_bus_hook(cyd_wallpaper_init) != ESP_OK) return;
+    const esp_err_t screen = SCOUT_TOUCH ? cyd_init_dark_with_bus_hook(cyd_wallpaper_init) :
+                                          cyd_init_with_bus_hook(cyd_wallpaper_init);
+    if (screen != ESP_OK) return;
     esp_err_t led_error=cyd_indicator_init();
     if(led_error!=ESP_OK)printf("SCOUT LED init failed: %d\n",(int)led_error);
     scout_load_indicator();
     scout_load_alerts();
     scout_battery_load();
-    const char *title = "SignalScout", *subtitle = "RF receiver";
-    cyd_label((cyd_width()-cyd_label_width(title,CYD_FONT_TITLE))/2,cyd_height()/2-57,
-              title,CYD_RGB(238,243,250),CYD_BLACK,CYD_FONT_TITLE);
-    cyd_label((cyd_width()-cyd_label_width(subtitle,CYD_FONT_SMALL))/2,cyd_height()/2-24,
-              subtitle,CYD_RGB(145,161,182),CYD_BLACK,CYD_FONT_SMALL);
+    if (SCOUT_TOUCH) {
+        scout_draw_splash();
+        cyd_backlight(true);
+    } else {
+        const char *title = "SignalScout", *subtitle = "RF receiver";
+        cyd_label((cyd_width()-cyd_label_width(title,CYD_FONT_TITLE))/2,cyd_height()/2-57,
+                  title,CYD_RGB(238,243,250),CYD_BLACK,CYD_FONT_TITLE);
+        cyd_label((cyd_width()-cyd_label_width(subtitle,CYD_FONT_SMALL))/2,cyd_height()/2-24,
+                  subtitle,CYD_RGB(145,161,182),CYD_BLACK,CYD_FONT_SMALL);
+    }
+    scout_active_at = esp_timer_get_time();
     cyd_touch_calibrate(false);
     scout.bins = heap_caps_malloc(FPV_BINS * sizeof(int16_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     if (!scout.bins) {
@@ -2692,6 +2847,8 @@ static void cyd_ui_init(void) {
     scout_wheel_init();
 #endif
     scout_log_load();
+    scout_rid_log_load();
+    scout_rid_observer=scout_rid_log_contact;
     scout_clock_load(esp_timer_get_time());
     scout_load_rescan();
     scout_load_start_page();
@@ -3054,7 +3211,7 @@ static void scout_scan_refresh(int64_t now) {
             scout_video_render_mode(esp_timer_get_time(),overlay);
         } else if (!scout_full_view) scout_video_render(esp_timer_get_time());
     }
-    bool sync=scout.scan.last_sync && now-scout.scan.last_sync<1000000;
+    bool sync = scout_analog_live(scout.scan.last_sync, now);
     /* Geiger rate = link quality / 10 clicks per second (LQ 100 % -> 10/s), at least 1 while locked. */
     const int lq = scout_lq();
     scout_led_analog_hz = held && sync && !scout.errors && lq >= 0 ? (lq >= 20 ? (unsigned)lq / 10 : 1) : 0;
@@ -3416,7 +3573,10 @@ static void scout_remote_id_step(int64_t now) {
     scout_rid_poll(now);
     for (unsigned i = 0; scout_rid && i < SCOUT_RID_CAPACITY; i++)
         if (scout_rid_fresh(&scout_rid->aircraft[i],now))
+        {
             scout_fleet_dirty |= scout_fleet_observe(&scout_fleet,&scout_rid->aircraft[i].packet.report);
+
+        }
     scout_fleet_checkpoint(now);
     if (scout_rid && scout_rid->ble_matches != ble) {
         scout_log_record(SCOUT_LOG_RID_BLE,0,scout_rid->latest_ble_rssi,now);
@@ -3552,7 +3712,7 @@ static void scout_all_step(int64_t now) {
             all->analog_channel = scout.channel;
             all->analog_polarity = scout.scan.polarity;
             all->analog_at = now;
-        }
+        } else all->analog_at = 0;   /* the completed sweep no longer finds it: stop warning now */
         scout.spectrum_step = 0;
         all->phase = SCOUT_ALL_DIGITAL;
         break;
@@ -3628,7 +3788,8 @@ static void scout_indicator_update(int64_t now) {
         if (dji > hz[CYD_SIGNAL_CONTROL]) hz[CYD_SIGNAL_CONTROL] = dji;
     }
     for (unsigned i = 0; scout_rid && i < SCOUT_RID_CAPACITY; ++i) {
-        if (!scout_rid_wanted(&scout_rid->aircraft[i],now)) continue;
+        if (!scout_rid_live(&scout_rid->aircraft[i],now) ||
+            !scout_rid_wanted(&scout_rid->aircraft[i],now)) continue;
         const unsigned rid = scout_indicator_scale(scout_rid->aircraft[i].packet.rssi, -95, -40);
         if (rid > hz[CYD_SIGNAL_REMOTE_ID]) hz[CYD_SIGNAL_REMOTE_ID] = rid;
     }
@@ -3663,7 +3824,9 @@ static void cyd_ui_step(void) {
     scout_cpu_slow(waiting);
     scout_battery_step(esp_timer_get_time());
     scout_clock_step(esp_timer_get_time());
+    scout_rid_log_checkpoint(esp_timer_get_time(),false);
     scout_page_step(esp_timer_get_time());
+    scout_indicator_update(esp_timer_get_time());   /* use this step's loss result before drawing a flash */
     const bool output = scout.page != SCOUT_SIGNAL_CAL && scout.page != SCOUT_BENCH;
     scout_smartaudio_active(output);
     if (output) scout_smartaudio_poll(esp_timer_get_time());
@@ -3695,7 +3858,6 @@ static void scout_page_step(int64_t now) {
     }
     scout_input();
     scout_log_checkpoint(now);
-    scout_indicator_update(now);
     if (scout.tuner_open) {
         if (scout_wallpaper_visible() && cyd_frame_ready() && cyd_wallpaper_update(now)) scout.dirty = true;
         if (scout.dirty) scout_draw_tuner();
