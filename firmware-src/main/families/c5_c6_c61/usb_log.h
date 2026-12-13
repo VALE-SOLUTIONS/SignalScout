@@ -1,0 +1,14 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * USB serial log switch (Settings > Display > USB serial). Off points stdout, which carries printf and
+ * ESP_LOG, at /dev/null; On points it back at the console. freopen keeps the same FILE, so every task's
+ * stdout follows. Panic dumps go through the ROM and still print; serial input is untouched.
+ */
+#pragma once
+#include <stdbool.h>
+#include <stdio.h>
+
+static bool usb_log_set(bool on, const char *console) {
+    fflush(stdout);
+    if (freopen(on ? console : "/dev/null", "w", stdout)) return true;
+    return freopen(console, "w", stdout) != NULL;   /* never leave stdout closed */
+}

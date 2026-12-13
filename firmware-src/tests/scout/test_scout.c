@@ -20,6 +20,14 @@ static void video(double offset, int pal, int polarity, double grain, int vertic
     }
 }
 int main(void) {
+    /* Analog carrier = mean discriminator frequency (the VTX PLL holds the average on channel). One bin unit
+     * is 7.8125 kHz, opposite in sign (normal video reads sync high). A line of sync, blanking and picture
+     * averaging -128 units is 1 MHz above the LO. */
+    static int16_t carrier_bins[FPV_BINS];
+    for (unsigned i = 0; i < FPV_BINS; ++i) carrier_bins[i] = (int16_t)(i % 2 ? -128 + 60 : -128 - 60);
+    assert(fpv_carrier_khz(carrier_bins, FPV_BINS) == 1000);
+    for (unsigned i = 0; i < FPV_BINS; ++i) carrier_bins[i] = 64;
+    assert(fpv_carrier_khz(carrier_bins, FPV_BINS) == -500);
     for (int pal=0;pal<=1;pal++) for(int pol=-1;pol<=1;pol+=2) for(int grain=0;grain<=12;grain+=12) {
         fpv_scan_t s = {0};
         for(int k=0;k<3;k++) {

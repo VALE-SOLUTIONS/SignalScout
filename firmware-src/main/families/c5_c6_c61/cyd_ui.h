@@ -28,6 +28,7 @@
 #include "scout_battery.h"
 #include "scout_clock.h"
 #include "smartaudio.h"
+#include "occupancy.h"
 #include "composite/bench.h"
 
 typedef struct { const char *name; unsigned mhz; } scout_channel_t;
@@ -49,7 +50,7 @@ enum { SCOUT_RECHECK_LQ=81, SCOUT_RECHECK_GAIN=12, SCOUT_RECHECK_MIN_CHECKS=6 };
 #define SCOUT_RECHECK_COOLDOWN_US 10000000LL
 typedef struct {
     fpv_scan_t sync;
-    int32_t strength;
+    int32_t strength, carrier_khz;   /* carrier_khz: measured offset from the channel, 0 until synced */
     unsigned channel, h_pairs, observations, valid_h, clean_lines, video_checks;
 } scout_candidate_t;
 #define SCOUT_SYNC_TIMEOUT_US 5000000LL
@@ -125,6 +126,7 @@ static struct {
     int64_t compare_start, compare_until, compare_next_video, compare_us, lock_us;
     int64_t last_draw, sweep_start, sweep_us, sweep_label_at, next_check, hold_started;
     int16_t *bins;
+    int32_t carrier_khz;   /* the last synced capture's carrier offset from the tuned frequency */
     fpv_scan_t scan;
 } scout;
 /* The menu was just opened: its first draw must clear the whole screen. Later sweep
@@ -173,14 +175,24 @@ static bool scout_wallpaper_visible(void) {
 }
 
 /* Peak near the tuned channel relative to the most recent band-sweep floor. */
-static int32_t scout_rssi(int64_t now) {
+static int32_t scout_level_at(unsigned mhz, int64_t now) {
     if (!scout.spectrum_valid || !scout.spectrum_updated ||
         now - scout.spectrum_updated > 5000000) return INT32_MIN;
-    const int khz = (int)scout_current_channel().mhz * 1000;
+    const int khz = (int)mhz * 1000;
     int16_t peak = INT16_MIN;
     for (int x = scout_frequency_x(khz - 3000); x <= scout_frequency_x(khz + 3000); x++)
         if (scout.spectrum_plot[x] > peak) peak = scout.spectrum_plot[x];
     return peak == INT16_MIN ? INT32_MIN : (int32_t)peak - scout.floor_est;
+}
+static int32_t scout_rssi(int64_t now) { return scout_level_at(scout_current_channel().mhz, now); }
+/* SmartAudio: the measured analog frequency (channel + carrier offset) and its level in dB above the floor. */
+static uint16_t scout_exact_mhz(unsigned channel_mhz, int32_t carrier_khz) {
+    if (carrier_khz < -8000 || carrier_khz > 8000) carrier_khz = 0;   /* outside the 20 MHz capture: not a measurement */
+    return (uint16_t)(((int32_t)channel_mhz * 1000 + carrier_khz + 500) / 1000);
+}
+static int scout_level_db(unsigned mhz, int64_t now) {
+    const int32_t level = scout_level_at(mhz, now);
+    return level == INT32_MIN ? 0 : level / 100;
 }
 
 static void scout_log_analog(int64_t now) {
@@ -232,6 +244,7 @@ static int32_t scout_measure_signal(void) {
 }
 
 static void scout_clear_signal(void) {
+    scout.carrier_khz = 0;
     scout_led_analog_hz = 0;
     scout_video_reset();
     scout.video_live = false;
@@ -513,6 +526,33 @@ static void scout_load_rescan(void) {
         nvs_close(nvs);
     }
     scout.auto_rescan = enabled != 0;
+}
+static scout_manual_log_t scout_manual_log;   /* the Manual log in progress, below */
+/* Settings > Analog / Digital > SmartAudio log: Manual (default) or Auto (NVS "cyd" sa_auto). */
+static void scout_load_log_mode(void) {
+    nvs_handle_t nvs;
+    uint8_t on = 0;
+    if (nvs_open("cyd", NVS_READONLY, &nvs) == ESP_OK) {
+        if (nvs_get_u8(nvs, "sa_auto", &on) != ESP_OK) on = 0;
+        nvs_close(nvs);
+    }
+    scout_smartaudio_set_auto(on != 0);
+}
+static void scout_toggle_log_mode(void) {
+    const bool on = !scout_smartaudio_auto();
+    nvs_handle_t nvs;
+    esp_err_t err = nvs_open("cyd", NVS_READWRITE, &nvs);
+    if (err == ESP_OK) {
+        err = nvs_set_u8(nvs, "sa_auto", on);
+        if (err == ESP_OK) err = nvs_commit(nvs);
+        nvs_close(nvs);
+    }
+    if (err != ESP_OK) { printf("SCOUT log mode save failed: %d\n", (int)err); return; }
+    scout_smartaudio_set_auto(on);
+    if (scout_manual_log.mhz) scout_smartaudio_forget(scout_manual_log.mhz);
+    scout_manual_log = (scout_manual_log_t){0};
+    printf("SCOUT SALOG mode=%s\n", on ? "auto" : "manual");
+    scout.dirty = true;
 }
 static void scout_toggle_rescan(void) {
     nvs_handle_t nvs;
@@ -1072,6 +1112,49 @@ static void scout_back_button_input(int64_t now) {
     if (!down && previous && !held && now - down_at >= 30000) { scout_haptic(); scout_cycle_page(false); }
     previous = down;
 }
+/* SmartAudio log, Manual mode: a LOG button beside Auto on a locked scanner page sends that frequency
+ * on the occupancy pin until LOG is pressed again, another channel locks, or the lock is gone 3 s. */
+static bool scout_manual_log_shown;   /* the LOG button is on screen */
+static unsigned scout_log_lock_mhz(int64_t now) {
+    if (scout_smartaudio_auto() || scout.page != SCOUT_SCAN_PAGE || scout.host || SCOUT_SHORT || scout_full_view) return 0;
+    if (scout.scan.mode == FPV_LOCK && scout_analog_live(scout.scan.last_sync, now) && !scout.rechecking && !scout.comparing)
+        return scout_exact_mhz(scout_current_channel().mhz, scout.carrier_khz);
+    if (scout.manual && scout.digital.shown.kind && scout.digital.seen >= 2) return scout.digital.shown.mhz;   /* tuned digital */
+    return 0;
+}
+/* Left bottom button split in two while LOG shows: Auto | LOG. */
+static int scout_log_button_x(void) { return 12 + (cyd_width() / 2 - 18) / 2 + 3; }
+static bool scout_log_button_hit(int x, int y) {
+    return scout_manual_log_shown && x >= scout_log_button_x() && x < cyd_width() / 2 - 6 &&
+           y >= SCOUT_BUTTON_Y && y < SCOUT_BUTTON_Y + SCOUT_BUTTON_H;
+}
+static void scout_manual_log_tap(int64_t now) {
+    char text[24];
+    if (scout_manual_log_press(&scout_manual_log, scout_log_lock_mhz(now), now)) {
+        snprintf(text, sizeof(text), "LOG %u MHz", scout_manual_log.mhz);
+        scout_smartaudio_manual(scout_manual_log.mhz, now);
+        printf("SCOUT SALOG start mhz=%u channel=%u carrier_khz=%ld\n", scout_manual_log.mhz,
+               scout_current_channel().mhz, (long)scout.carrier_khz);
+        scout_toast(text, CYD_RGB(64,218,190), now);
+    } else if (scout_manual_log.forget) {
+        printf("SCOUT SALOG stop mhz=%u\n", scout_manual_log.forget);
+        scout_toast("Log stopped", CYD_RGB(255,192,96), now);
+    }
+    scout.dirty = true;
+}
+static void scout_manual_log_tick(int64_t now) {
+    const unsigned lock = scout_log_lock_mhz(now);
+    const unsigned send = scout_manual_log_step(&scout_manual_log, lock, now);
+    if (scout_manual_log.forget) {
+        if (!scout_manual_log.mhz) printf("SCOUT SALOG end mhz=%u\n", scout_manual_log.forget);
+        scout_smartaudio_forget(scout_manual_log.forget);
+        scout_manual_log.forget = 0;
+        scout.dirty = true;
+    }
+    if (send) scout_smartaudio_manual((uint16_t)send, now);
+    if ((lock != 0) != scout_manual_log_shown) { scout_manual_log_shown = lock != 0; scout.dirty = true; }
+}
+
 static void scout_input(void) {
     int x, y;
     bool down = scout_touch_gate(cyd_touch(&x, &y), &x, &y);   /* taps on release; 1.5 s hold = mute; dark screen rules */
@@ -1167,6 +1250,8 @@ static void scout_input(void) {
             }
         }
         scout.dirty = true;
+    } else if (down && !scout.touching && scout.page == SCOUT_SCAN_PAGE && scout_log_button_hit(x, y)) {
+        scout_manual_log_tap(esp_timer_get_time());
     } else if (down && !scout.touching && scout.page == SCOUT_SIGNAL_LOG) {
         scout_log_input(x,y);
     } else if (down && !scout.touching && scout.page == SCOUT_SIGNAL_CAL) {
@@ -1723,9 +1808,19 @@ static void scout_draw(int64_t now) {
         scout_round(12, button_y, width - 24, SCOUT_BUTTON_H, 8, button);
         scout_center(12, button_y+7, width - 24, "Manual", white, button);
     } else if (refresh) {
-        scout_round(12, button_y, button_w, SCOUT_BUTTON_H, 8, button);
         scout_round(right_button, button_y, button_w, SCOUT_BUTTON_H, 8, button);
-        scout_center(12, button_y+7, button_w, SCOUT_NARROW ? "Auto" : "Auto scan", white, button);
+        if (scout_manual_log_shown) {
+            const int log_x = scout_log_button_x(), log_w = width / 2 - 6 - log_x, auto_w = log_x - 6 - 12;
+            const bool on = scout_manual_log.mhz != 0;
+            const uint16_t log_bg = on ? teal : button;
+            scout_round(12, button_y, auto_w, SCOUT_BUTTON_H, 8, button);
+            scout_center(12, button_y+7, auto_w, "Auto", white, button);
+            scout_round(log_x, button_y, log_w, SCOUT_BUTTON_H, 8, log_bg);
+            scout_center(log_x, button_y+7, log_w, "LOG", on ? CYD_RGB(10,14,20) : white, log_bg);
+        } else {
+            scout_round(12, button_y, button_w, SCOUT_BUTTON_H, 8, button);
+            scout_center(12, button_y+7, button_w, SCOUT_NARROW ? "Auto" : "Auto scan", white, button);
+        }
         if (scout.manual) {
             const int arrow = SCOUT_ARROW_W(cyd_landscape());
             scout_center(right_button,button_y+7,button_w,"Channel",white,button);
@@ -2851,6 +2946,7 @@ static void cyd_ui_init(void) {
     scout_rid_observer=scout_rid_log_contact;
     scout_clock_load(esp_timer_get_time());
     scout_load_rescan();
+    scout_load_log_mode();
     scout_load_start_page();
     scout_reopen_page(scout_start_pages[scout.start_page].page);
     scout.up = true;
@@ -3174,8 +3270,10 @@ static void scout_detect_channel(void) {
         if (good) {
             const int64_t observed_at = esp_timer_get_time();
             scout_log_analog(observed_at);
+            if (evidence.h_pairs >= 4) scout.carrier_khz = fpv_carrier_khz(scout.bins, FPV_BINS);
+            const uint16_t exact = scout_exact_mhz(scout_current_channel().mhz, scout.carrier_khz);
             if (scout.lq_samples >= 6)
-                scout_smartaudio_analog(scout_current_channel().mhz,scout_lq(),observed_at);
+                scout_smartaudio_analog(exact,scout_lq(),scout_level_db(exact,observed_at),observed_at);
         }
     }
     if (captured) {
@@ -3225,7 +3323,7 @@ static void scout_shortlist(fpv_evidence_t evidence) {
     /* The menu sweep keeps no strength, so a zeroed channel stays out of it: the next one can be found. */
     if (scout.page != SCOUT_SCAN_PAGE && scout.page != SCOUT_SIGNAL_CAL &&
         scout_friendly(CYD_SIGNAL_ANALOG, (uint32_t)mhz, SCOUT_LEVEL_LIKELY, esp_timer_get_time())) {
-        scout_smartaudio_analog((uint16_t)mhz, 100, esp_timer_get_time());   /* friendly is still occupied */
+        scout_smartaudio_analog((uint16_t)mhz, 100, scout_level_db((unsigned)mhz, esp_timer_get_time()), esp_timer_get_time());   /* friendly is still occupied */
         return;
     }
     for (unsigned i = 0; i < scout.candidate_count; i++)
@@ -3353,12 +3451,11 @@ static void scout_finish_comparison(int64_t now) {
     if (best >= 0) {
         /* Export the chosen exact channel first, then other independently validated
          * contenders. Adjacent responses to one carrier collapse in the live table. */
-        const scout_candidate_t *winner = &scout.candidates[best];
-        scout_smartaudio_analog(scout_channels[winner->channel].mhz,scout_check_coverage(winner),now);
         for (unsigned i = 0; i < scout.candidate_count; ++i) {
             const scout_candidate_t *candidate = &scout.candidates[i];
-            if ((int)i != best && candidate->sync.mode == FPV_HIT && candidate->observations >= 3)
-                scout_smartaudio_analog(scout_channels[candidate->channel].mhz,scout_check_coverage(candidate),now);
+            if ((int)i != best && (candidate->sync.mode != FPV_HIT || candidate->observations < 3)) continue;
+            const uint16_t exact = scout_exact_mhz(scout_channels[candidate->channel].mhz, candidate->carrier_khz);
+            scout_smartaudio_analog(exact,scout_check_coverage(candidate),scout_level_db(exact,now),now);
         }
     }
     if (best < 0) {
@@ -3404,6 +3501,7 @@ static void scout_compare_step(int64_t now) {
         if (evidence.polarity == candidate->sync.polarity) {
             candidate->h_pairs += evidence.h_pairs;
             if (evidence.h_pairs >= 4) candidate->valid_h++;
+            if (evidence.h_pairs >= 4 && scout_smartaudio_auto()) candidate->carrier_khz = fpv_carrier_khz(scout.bins, FPV_BINS);
         }
     }
     if (captured && now >= scout.compare_next_video && (evidence.v_pairs < 2 || evidence.h_pairs >= 4)) {
@@ -3829,7 +3927,7 @@ static void cyd_ui_step(void) {
     scout_indicator_update(esp_timer_get_time());   /* use this step's loss result before drawing a flash */
     const bool output = scout.page != SCOUT_SIGNAL_CAL && scout.page != SCOUT_BENCH;
     scout_smartaudio_active(output);
-    if (output) scout_smartaudio_poll(esp_timer_get_time());
+    if (output) { scout_manual_log_tick(esp_timer_get_time()); scout_smartaudio_poll(esp_timer_get_time()); }
     scout_alerts_step(esp_timer_get_time());   /* after the page drew: the edge flash goes on top */
     if (waiting) vTaskDelay(pdMS_TO_TICKS(10));
 }

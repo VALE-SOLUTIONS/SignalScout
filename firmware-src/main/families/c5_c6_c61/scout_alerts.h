@@ -9,11 +9,19 @@
 #include "button_gesture.h"
 #include "scout_jamming.h"
 #include "scout_sightings.h"
+#include "usb_log.h"
 #include <time.h>
 
 static bool scout_voice_on, scout_flash_on = true, scout_audio_ok, scout_muted, scout_stealth;
 static uint8_t scout_volume = 1, scout_sensitivity = 1, scout_saver;
 #define SCOUT_HAS_BUZZER (cyd_buzzer_pin() >= 0)
+/* USB serial log: the SCOUT lines on the USB console, On by default (NVS "cyd" usb_log). */
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+#define SCOUT_HAS_USB_LOG 1
+#else
+#define SCOUT_HAS_USB_LOG 0
+#endif
+static bool scout_usb_log = true;
 /* Vibration motor: Off, buzz on alert callouts, or callouts plus a short buzz per Geiger flash. Mute
  * and Zero stop both; the button-press buzz stays. */
 enum { SCOUT_VIBE_OFF, SCOUT_VIBE_ALERTS, SCOUT_VIBE_GEIGER };
@@ -84,7 +92,7 @@ static void scout_load_alerts(void) {
     scout_sightings_load();
     scout_mute_ranges_load();
     scout_audio_ok = scout_options.speaker != PART_NONE && cyd_audio_init();
-    uint8_t voice = 1, flash = 1, volume = CONFIG_CYD_C5_VOLUME_DEFAULT, sensitivity = 1, muted = 0, repeat = 0, repeat_min = 1, opacity = 0, vibe = CONFIG_CYD_C5_VIBRATION_DEFAULT, vibe_level = 2, pack = 0, simple = 0, stealth = 0;
+    uint8_t voice = 1, flash = 1, volume = CONFIG_CYD_C5_VOLUME_DEFAULT, sensitivity = 1, muted = 0, repeat = 0, repeat_min = 1, opacity = 0, vibe = CONFIG_CYD_C5_VIBRATION_DEFAULT, vibe_level = 2, pack = 0, simple = 0, stealth = 0, usb_log = 1;
     uint8_t saver = SCOUT_DEVICE == DEVICE_TOUCH169 ? SAVER_SCREEN : SAVER_OFF;   /* the board with a battery connector and gauge */
     nvs_handle_t nvs;
     if (nvs_open("cyd", NVS_READONLY, &nvs) == ESP_OK) {
@@ -107,6 +115,7 @@ static void scout_load_alerts(void) {
                 scout_timeout = timeout;
         }
         nvs_get_u8(nvs, "stealth", &stealth);
+        nvs_get_u8(nvs, "usb_log", &usb_log);
         nvs_close(nvs);
     }
     scout_voice_on = voice && scout_audio_ok;
@@ -129,6 +138,18 @@ static void scout_load_alerts(void) {
     cyd_audio_volume(scout_volume);
     cyd_indicator_sound(scout_volume);
     scout_apply_mute();
+    if (SCOUT_HAS_USB_LOG && !usb_log) {
+        printf("SCOUT USBLOG off\n");
+        scout_usb_log = !usb_log_set(false, "/dev/console");
+    }
+}
+static void scout_toggle_usb_log(void) {
+    const bool on = !scout_usb_log;
+    if (!on) printf("SCOUT USBLOG off\n");   /* the last line before the log goes quiet */
+    if (!usb_log_set(on, "/dev/console")) return;
+    scout_usb_log = on;
+    if (on) printf("SCOUT USBLOG on\n");
+    scout_alert_save("usb_log", on);
 }
 
 /* ------------------------------------------------------- confidence */
@@ -1094,7 +1115,7 @@ static void scout_alerts_input(int x, int y) {
 
 /* Display rows; the list depends on the board (SD wallpapers, touch calibration). */
 enum { SCOUT_DISP_ORIENTATION, SCOUT_DISP_FLIP, SCOUT_DISP_WALLPAPER, SCOUT_DISP_NEXT_IMAGE, SCOUT_DISP_OPACITY,
-       SCOUT_DISP_START, SCOUT_DISP_TOUCH_CAL, SCOUT_DISP_SAVER, SCOUT_DISP_TIMEOUT, SCOUT_DISP_BATTERY, SCOUT_DISP_CLOCK, SCOUT_DISP_ROWS };
+       SCOUT_DISP_START, SCOUT_DISP_TOUCH_CAL, SCOUT_DISP_SAVER, SCOUT_DISP_TIMEOUT, SCOUT_DISP_BATTERY, SCOUT_DISP_CLOCK, SCOUT_DISP_USB_LOG, SCOUT_DISP_ROWS };
 static unsigned scout_display_rows(uint8_t rows[SCOUT_DISP_ROWS]) {
     unsigned n = 0;
     rows[n++] = SCOUT_DISP_ORIENTATION;
@@ -1108,6 +1129,7 @@ static unsigned scout_display_rows(uint8_t rows[SCOUT_DISP_ROWS]) {
     rows[n++] = SCOUT_DISP_SAVER;
     if (scout_battery_present) rows[n++] = SCOUT_DISP_BATTERY;
     rows[n++] = SCOUT_DISP_CLOCK;
+    if (SCOUT_HAS_USB_LOG) rows[n++] = SCOUT_DISP_USB_LOG;
     return n;
 }
 
@@ -1164,6 +1186,16 @@ static void scout_draw_battery(void) {
     scout.last_draw = esp_timer_get_time();
 }
 
+/* A signal type's settings rows: Auto rescan (analog), SmartAudio log (analog and digital, when built in), Calibrate. */
+enum { SCOUT_SIG_RESCAN, SCOUT_SIG_LOG, SCOUT_SIG_CALIBRATE, SCOUT_SIG_ROWS };
+static unsigned scout_signal_rows(uint8_t rows[SCOUT_SIG_ROWS]) {
+    const bool video = scout_settings_kind == CYD_SIGNAL_ANALOG || scout_settings_kind == CYD_SIGNAL_DIGITAL;
+    unsigned n = 0;
+    if (scout_settings_kind == CYD_SIGNAL_ANALOG) rows[n++] = SCOUT_SIG_RESCAN;
+    if (SCOUT_HAS_SMARTAUDIO && video) rows[n++] = SCOUT_SIG_LOG;
+    rows[n++] = SCOUT_SIG_CALIBRATE;
+    return n;
+}
 static void scout_draw_settings_page(void) {
     if (scout.page == SCOUT_BATTERY) { scout_draw_battery(); return; }
     if (scout.page == SCOUT_CLOCK) { scout_draw_clock(); return; }
@@ -1187,6 +1219,7 @@ static void scout_draw_settings_page(void) {
             case SCOUT_DISP_TIMEOUT: rows[i] = (scout_row_t){"Screen timeout", scout_timeout_labels[scout_timeout], scout_timeout != SCOUT_TIMEOUT_OFF}; break;
             case SCOUT_DISP_BATTERY: rows[i] = (scout_row_t){"Battery", NULL, false}; break;
             case SCOUT_DISP_CLOCK: rows[i] = (scout_row_t){"Clock", NULL, false}; break;
+            case SCOUT_DISP_USB_LOG: rows[i] = (scout_row_t){"USB serial", scout_usb_log ? "On" : "Off", scout_usb_log}; break;
             }
         }
         scout_draw_rows("Display", rows, count);
@@ -1195,11 +1228,14 @@ static void scout_draw_settings_page(void) {
     if (scout.page == SCOUT_SIGNAL_SETTINGS) {
         char calibrate[32];
         snprintf(calibrate, sizeof(calibrate), "Calibrate %s", scout_kind_names[scout_settings_kind]);
-        scout_row_t rows[2];
-        unsigned n = 0;
-        if (scout_settings_kind == CYD_SIGNAL_ANALOG)
-            rows[n++] = (scout_row_t){"Auto rescan", scout.auto_rescan ? "On" : "Off", scout.auto_rescan};
-        rows[n++] = (scout_row_t){calibrate, NULL, false};
+        uint8_t ids[SCOUT_SIG_ROWS];
+        scout_row_t rows[SCOUT_SIG_ROWS];
+        const unsigned n = scout_signal_rows(ids);
+        for (unsigned i = 0; i < n; i++) {
+            if (ids[i] == SCOUT_SIG_RESCAN) rows[i] = (scout_row_t){"Auto rescan", scout.auto_rescan ? "On" : "Off", scout.auto_rescan};
+            else if (ids[i] == SCOUT_SIG_LOG) rows[i] = (scout_row_t){"SmartAudio log", scout_smartaudio_auto() ? "Auto" : "Manual", true};
+            else rows[i] = (scout_row_t){calibrate, NULL, false};
+        }
         scout_draw_rows(scout_kind_names[scout_settings_kind], rows, n);
         return;
     }
@@ -1269,15 +1305,17 @@ static void scout_settings_input(int x, int y) {
             break;
         case SCOUT_DISP_BATTERY: scout_open_page(SCOUT_BATTERY); break;
         case SCOUT_DISP_CLOCK: scout_open_page(SCOUT_CLOCK); break;
+        case SCOUT_DISP_USB_LOG: scout_toggle_usb_log(); break;
         }
         scout.dirty = true;
         return;
     }
     if (scout.page == SCOUT_SIGNAL_SETTINGS) {
-        const bool analog = scout_settings_kind == CYD_SIGNAL_ANALOG;
-        const int row = scout_row_hit(x, y, analog ? 2 : 1);
+        uint8_t ids[SCOUT_SIG_ROWS];
+        const int row = scout_row_hit(x, y, scout_signal_rows(ids));
         if (row < 0) return;
-        if (analog && row == 0) scout_toggle_rescan();
+        if (ids[row] == SCOUT_SIG_RESCAN) scout_toggle_rescan();
+        else if (ids[row] == SCOUT_SIG_LOG) scout_toggle_log_mode();
         else {
             scout_open_page(SCOUT_SIGNAL_CAL);
             scout_cal_select(SCOUT_CAL_ANALOG + scout_settings_kind - CYD_SIGNAL_ANALOG);

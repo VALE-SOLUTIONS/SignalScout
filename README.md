@@ -206,7 +206,7 @@ The preset in force is lit. **Advanced** opens every setting on its own row; cha
 
 ### Display
 
-Open **Settings → Display** for orientation, wallpaper, button opacity, startup page and touch calibration.
+Open **Settings → Display** for orientation, wallpaper, button opacity, startup page and touch calibration. **USB serial** (On by default) turns the `SCOUT ...` log lines on the USB port on or off; turn it off when nothing reads the port. Crash dumps still print.
 
 | Display option | Choices |
 |---|---|
@@ -295,7 +295,7 @@ Remote ID broadcasts the pilot's or takeoff position. SignalScout shows it only 
 
 - [SignalScout Wiki](https://github.com/VALE-SOLUTIONS/SignalScout/wiki)
 - [Installation, recovery, calibration and controls](docs/scanner.md)
-- [Optional occupied-frequency UART output for custom source builds](docs/occupancy-output.md)
+- [SmartAudio occupied-frequency output on CYD header IO8](docs/occupancy-output.md)
 - [Build from source](docs/build.md) · [Manual flash images and offsets](firmware/README.md) · [Browser flasher source](tools/offline-flasher)
 - [Validation and remaining hardware checks](docs/validation.md) · [Composite Bench](docs/composite-bench.md)
 - [Recovered code and video provenance](docs/reused-sources.md) · [Branding and compatibility](docs/branding.md)

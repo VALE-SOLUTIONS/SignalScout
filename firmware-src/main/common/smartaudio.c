@@ -44,7 +44,7 @@ static bool active;
 
 static void release_wire(void) {
     gpio_set_direction(TX_GPIO, GPIO_MODE_INPUT);
-    gpio_set_pull_mode(TX_GPIO, GPIO_FLOATING);
+    gpio_set_pull_mode(TX_GPIO, GPIO_PULLDOWN_ONLY);   /* defined low between frames, no external resistor */
     esp_rom_gpio_connect_out_signal(TX_GPIO, SIG_GPIO_OUT_IDX, false, false);
 }
 static bool smartaudio_send_frequency(uint16_t mhz) {
@@ -107,13 +107,23 @@ void scout_smartaudio_active(bool enabled) {
     if (!enabled) {xQueueReset(pending);release_wire();}
     xSemaphoreGive(wire);
 }
-void scout_smartaudio_analog(uint16_t mhz, unsigned confidence, int64_t now) {
-    if (pending && confidence >= CONFIG_SCOUT_SMARTAUDIO_ANALOG_CONFIDENCE)
-        scout_occupancy_observe(occupancy,mhz,SCOUT_OCCUPANCY_ANALOG,0,now);
+static bool auto_mode;   /* Manual by default; the UI loads the saved mode */
+void scout_smartaudio_set_auto(bool on) {auto_mode = on;}
+bool scout_smartaudio_auto(void) {return auto_mode;}
+void scout_smartaudio_manual(uint16_t mhz, int64_t now) {
+    /* The user confirmed it: no second digital sweep needed, so it goes in as a qualified entry. */
+    if (pending) scout_occupancy_observe(occupancy,mhz,SCOUT_OCCUPANCY_ANALOG,0,0,now);
+}
+void scout_smartaudio_forget(uint16_t mhz) {
+    if (pending) scout_occupancy_forget(occupancy,mhz);
+}
+void scout_smartaudio_analog(uint16_t mhz, unsigned confidence, int level, int64_t now) {
+    if (pending && auto_mode && confidence >= CONFIG_SCOUT_SMARTAUDIO_ANALOG_CONFIDENCE)
+        scout_occupancy_observe(occupancy,mhz,SCOUT_OCCUPANCY_ANALOG,0,level,now);
 }
 void scout_smartaudio_digital(uint16_t mhz, unsigned contrast, uint32_t pass, int64_t now) {
-    if (pending && contrast >= CONFIG_SCOUT_SMARTAUDIO_DIGITAL_CONTRAST_DB * 100u)
-        scout_occupancy_observe(occupancy,mhz,SCOUT_OCCUPANCY_DIGITAL,pass,now);
+    if (pending && auto_mode && contrast >= CONFIG_SCOUT_SMARTAUDIO_DIGITAL_CONTRAST_DB * 100u)
+        scout_occupancy_observe(occupancy,mhz,SCOUT_OCCUPANCY_DIGITAL,pass,(int)(contrast / 100),now);
 }
 static bool enqueue(uint16_t mhz, int64_t expires, void *unused) {
     (void)unused;
