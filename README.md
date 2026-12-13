@@ -206,7 +206,7 @@ The preset in force is lit. **Advanced** opens every setting on its own row; cha
 
 ### Display
 
-Open **Settings → Display** for orientation, wallpaper, button opacity, startup page and touch calibration. **USB serial** (On by default) turns the `SCOUT ...` log lines on the USB port on or off; turn it off when nothing reads the port. Crash dumps still print.
+Open **Settings → Display** for orientation, wallpaper, button opacity, startup page and touch calibration. **USB serial** (Off by default; turn it on for debugging) sends the `SCOUT ...` log lines out the USB port. Crash dumps print either way.
 
 | Display option | Choices |
 |---|---|

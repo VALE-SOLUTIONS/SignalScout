@@ -16,6 +16,8 @@ static void expect(const char *path, const char *want) {
 }
 
 int main(void) {
+    assert(!usb_log_wanted(false, 0) && !usb_log_wanted(false, 1));   /* nothing saved: Off by default */
+    assert(usb_log_wanted(true, 1) && !usb_log_wanted(true, 0));      /* a saved choice wins */
     char path[] = "/tmp/usb_log_XXXXXX";
     assert(mkstemp(path) >= 0);
     FILE *const out = stdout;
@@ -31,6 +33,6 @@ int main(void) {
     fflush(stdout);
     expect(path, "after\n");            /* back on the console ("w" starts it afresh on the host) */
     remove(path);
-    fprintf(stderr, "PASS: USB log switch silences and restores stdout\n");
+    fprintf(stderr, "PASS: USB log Off by default, switch silences and restores stdout\n");
     return 0;
 }
