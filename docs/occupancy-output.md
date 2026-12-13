@@ -18,9 +18,9 @@ The radio in SignalScout remains receive-only.
 | Waveshare ESP32-C5-Touch-LCD-1.69 | GPIO4 | Exposed IO4 pad to listener RX |
 | Waveshare ESP32-C5-LCD-1.47 | GPIO0 | Header IO0 to listener RX |
 
-Connect the grounds too. Use a 3.3 V logic input. TX is an input with no internal
-pull between frames; give the listener a weak pull-down, for example 10 kOhm, so
-its idle input is defined. No RX connection to SignalScout is used. UART1 carries
+Connect the grounds too. Use a 3.3 V logic input. Between frames TX is an input
+held low by the C5's internal pull-down (about 45 kOhm), so no external resistor
+is needed. No RX connection to SignalScout is used. UART1 carries
 this output; the existing burst transport stays on UART0 where enabled.
 
 These pins are free in normal scanning with the recorded board configurations.
@@ -53,13 +53,13 @@ This feature does not relabel those energy peaks as video.
   frequencies across detector types are only sent once per renewal interval.
 
 The volatile table holds up to **32** frequencies. Observations expire after
-**16 seconds** without qualifying evidence. Old saved log entries never enter
+**2 seconds** without qualifying evidence. Old saved log entries never enter
 the table. This exports the scanner's qualified observations; the existing
 three-contender analog comparison limit and reception limits still apply.
 It is not a simultaneous measurement of every transmitter in the band.
 
 The transmitter walks the live table, with at least **60 ms** between queued
-frames and at least **2 seconds** before repeating one frequency. A separate
+frames and **1 second** between repeats of one live frequency. A separate
 bounded UART task waits for transmission to finish and releases TX, keeping the
 serial wait out of video decoding. Queued entries are checked for expiry again
 before sending. A full table retains its fresh entries until space expires.
@@ -67,8 +67,14 @@ The table is allocated from the heap after required receiver drivers initialize.
 TX uses the pinned ESP-IDF C5 UART FIFO interface without installing a receive
 interrupt driver; the no-PSRAM board retains its RF SRAM linker guard.
 
-The listener must expire its own table, for example **8 seconds after the last
-announcement**. There is no deletion or empty-set packet in this minimal format.
+The listener must expire its own table **3 seconds after the last announcement**
+of a frequency. A live frequency repeats every second (more than 16 at once
+stretches that by 60 ms each), and a lost one goes quiet within 2 seconds, so a
+signal is dropped 2 to 5 seconds after its last detection. Evidence only arrives
+while the radio scans: the all-signal menu cycles through other bands, and the
+**Max** power saver turns the radio off for 8 seconds per cycle, so a steady
+transmitter can drop out there. A locked channel on the Analog page renews it
+continuously. There is no deletion or empty-set packet in this minimal format.
 No frame means no renewal; it does not mean that the entire RF band is clear.
 Muting or dismissing sound does not remove actual RF occupancy.
 

@@ -48,7 +48,7 @@ int main(void) {
     scout_occupancy_observe(&table,5760,SCOUT_OCCUPANCY_DIGITAL,11,200000);
     assert(scout_occupancy_poll(&table,200000,capture,&listener));
     assert(listener.mhz[2] == 5760 && listener.expires == 200000+SCOUT_OCCUPANCY_TTL_US);
-    assert(!scout_occupancy_poll(&table,1900000,capture,&listener));
+    assert(!scout_occupancy_poll(&table,SCOUT_OCCUPANCY_REFRESH_US-1,capture,&listener));
     assert(scout_occupancy_poll(&table,SCOUT_OCCUPANCY_REFRESH_US,capture,&listener));
     assert(listener.mhz[3] == 5806);
     assert(!scout_occupancy_poll(&table,SCOUT_OCCUPANCY_TTL_US+200000,capture,&listener));
@@ -86,6 +86,21 @@ int main(void) {
     scout_occupancy_observe(&table,5940,SCOUT_OCCUPANCY_ANALOG,0,SCOUT_OCCUPANCY_TTL_US);
     assert(scout_occupancy_poll(&table,SCOUT_OCCUPANCY_TTL_US,capture,&listener));
     assert(listener.mhz[listener.count-1] == 5940);
+    /* Logger contract: a live frequency repeats well inside 3 s, and a lost one goes quiet
+     * within the TTL, so "no frame for 3 s" means gone. Evidence every 500 ms until 5 s. */
+    memset(&table,0,sizeof(table));
+    listener = (listener_t){0};
+    int64_t last = -1, widest = 0;
+    for (int64_t now = 0; now < 12000000; now += 10000) {
+        if (now <= 5000000 && now % 500000 == 0) scout_occupancy_observe(&table,5880,SCOUT_OCCUPANCY_ANALOG,0,now);
+        const unsigned before = listener.count;
+        (void)scout_occupancy_poll(&table,now,capture,&listener);
+        if (listener.count != before) { if (last >= 0 && now - last > widest) widest = now - last; last = now; }
+        if (listener.count == 15) listener.count = 0;   /* reuse the capture buffer */
+    }
+    assert(widest <= SCOUT_OCCUPANCY_REFRESH_US + SCOUT_OCCUPANCY_GAP_US && widest < 3000000);
+    assert(last > 5000000 && last < 5000000 + SCOUT_OCCUPANCY_TTL_US);
+    assert(SCOUT_OCCUPANCY_TTL_US <= 2000000 && SCOUT_OCCUPANCY_REFRESH_US <= 1000000);
     puts("PASS: SmartAudio spec vectors, R5 framing, digital confirmation, freshness, alias dedup, pacing, backpressure and bounded occupancy");
     return 0;
 }

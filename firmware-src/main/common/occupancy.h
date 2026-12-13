@@ -5,8 +5,8 @@
 #include <stdint.h>
 
 enum { SCOUT_OCCUPANCY_CAPACITY = 32, SCOUT_OCCUPANCY_ANALOG = 1, SCOUT_OCCUPANCY_DIGITAL = 2 };
-#define SCOUT_OCCUPANCY_TTL_US 16000000LL
-#define SCOUT_OCCUPANCY_REFRESH_US 2000000LL
+#define SCOUT_OCCUPANCY_TTL_US 2000000LL     /* stop announcing 2 s after the last evidence */
+#define SCOUT_OCCUPANCY_REFRESH_US 1000000LL /* repeat each live frequency every second: listeners drop after 3 s */
 #define SCOUT_OCCUPANCY_GAP_US 60000LL
 
 typedef struct {

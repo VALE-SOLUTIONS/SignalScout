@@ -44,7 +44,7 @@ static bool active;
 
 static void release_wire(void) {
     gpio_set_direction(TX_GPIO, GPIO_MODE_INPUT);
-    gpio_set_pull_mode(TX_GPIO, GPIO_FLOATING);
+    gpio_set_pull_mode(TX_GPIO, GPIO_PULLDOWN_ONLY);   /* defined low between frames, no external resistor */
     esp_rom_gpio_connect_out_signal(TX_GPIO, SIG_GPIO_OUT_IDX, false, false);
 }
 static bool smartaudio_send_frequency(uint16_t mhz) {
