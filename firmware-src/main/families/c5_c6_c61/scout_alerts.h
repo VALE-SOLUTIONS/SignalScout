@@ -15,13 +15,13 @@
 static bool scout_voice_on, scout_flash_on = true, scout_audio_ok, scout_muted, scout_stealth;
 static uint8_t scout_volume = 1, scout_sensitivity = 1, scout_saver;
 #define SCOUT_HAS_BUZZER (cyd_buzzer_pin() >= 0)
-/* USB serial log: the SCOUT lines on the USB console, On by default (NVS "cyd" usb_log). */
+/* USB serial log: the SCOUT lines on the USB console, Off by default (NVS "cyd" usb_log). */
 #if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
 #define SCOUT_HAS_USB_LOG 1
 #else
 #define SCOUT_HAS_USB_LOG 0
 #endif
-static bool scout_usb_log = true;
+static bool scout_usb_log = true;   /* the console is live at boot until scout_load_alerts applies the setting */
 /* Vibration motor: Off, buzz on alert callouts, or callouts plus a short buzz per Geiger flash. Mute
  * and Zero stop both; the button-press buzz stays. */
 enum { SCOUT_VIBE_OFF, SCOUT_VIBE_ALERTS, SCOUT_VIBE_GEIGER };
@@ -92,7 +92,8 @@ static void scout_load_alerts(void) {
     scout_sightings_load();
     scout_mute_ranges_load();
     scout_audio_ok = scout_options.speaker != PART_NONE && cyd_audio_init();
-    uint8_t voice = 1, flash = 1, volume = CONFIG_CYD_C5_VOLUME_DEFAULT, sensitivity = 1, muted = 0, repeat = 0, repeat_min = 1, opacity = 0, vibe = CONFIG_CYD_C5_VIBRATION_DEFAULT, vibe_level = 2, pack = 0, simple = 0, stealth = 0, usb_log = 1;
+    uint8_t voice = 1, flash = 1, volume = CONFIG_CYD_C5_VOLUME_DEFAULT, sensitivity = 1, muted = 0, repeat = 0, repeat_min = 1, opacity = 0, vibe = CONFIG_CYD_C5_VIBRATION_DEFAULT, vibe_level = 2, pack = 0, simple = 0, stealth = 0, usb_log = 0;
+    bool usb_log_saved = false;
     uint8_t saver = SCOUT_DEVICE == DEVICE_TOUCH169 ? SAVER_SCREEN : SAVER_OFF;   /* the board with a battery connector and gauge */
     nvs_handle_t nvs;
     if (nvs_open("cyd", NVS_READONLY, &nvs) == ESP_OK) {
@@ -115,7 +116,7 @@ static void scout_load_alerts(void) {
                 scout_timeout = timeout;
         }
         nvs_get_u8(nvs, "stealth", &stealth);
-        nvs_get_u8(nvs, "usb_log", &usb_log);
+        usb_log_saved = nvs_get_u8(nvs, "usb_log", &usb_log) == ESP_OK;
         nvs_close(nvs);
     }
     scout_voice_on = voice && scout_audio_ok;
@@ -138,8 +139,8 @@ static void scout_load_alerts(void) {
     cyd_audio_volume(scout_volume);
     cyd_indicator_sound(scout_volume);
     scout_apply_mute();
-    if (SCOUT_HAS_USB_LOG && !usb_log) {
-        printf("SCOUT USBLOG off\n");
+    if (SCOUT_HAS_USB_LOG && !usb_log_wanted(usb_log_saved, usb_log)) {
+        printf("SCOUT USBLOG off (Settings > Display > USB serial)\n");
         scout_usb_log = !usb_log_set(false, "/dev/console");
     }
 }
