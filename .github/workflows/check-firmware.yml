@@ -15,6 +15,7 @@ jobs:
       - run: rustup default 1.100.0
       - run: sh tools/test_rust.sh
       - run: python3 tools/field-test/test_metrics.py
+      - run: python3 tools/control-links/test_gen_link_profiles.py
       - run: python3 tools/test_signal_log_storage.py
   firmware:
     runs-on: ubuntu-latest

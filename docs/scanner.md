@@ -141,15 +141,18 @@ reports activity without decoding digital video.
 
 **DJI-like link** marks the 15 kHz OFDM timing of DJI OcuSync links before O4,
 checked from 5.725 to 5.850 GHz. LTE equipment in the same band uses the same
-timing and can trigger it. This check has passed synthetic tests only and still
-needs a real older DJI drone.
+timing and can trigger it. This check has passed synthetic tests and a real DJI
+Mini 3 recording (RFUAV), and has not yet been tried on a live older DJI drone.
 
 The O4 timing check uses the 30 kHz spacing reported by
 [ESPsoup](https://github.com/pit711/ESPsoup).
 The Avatar check uses published symbol and prefix durations from the
 [WaveShark Artosyn implementation](https://github.com/v0l/waveshark/blob/master/crates/dsp/src/artosyn/mod.rs).
-The 1.12.9 board build is for bench testing. Real O4 and Avatar detection
-still needs validation with powered links.
+The O4 check tags every test window of six real O4 recordings (Avata 2 at
+10/20/40/60 MHz, Mini 4 Pro at 10/20 MHz, from the
+[RFUAV](https://huggingface.co/datasets/BEBO0o/RFUAV) dataset) as O4, and never as
+Avatar or DJI-like; see [control-link timing](control-link-timing.md). Avatar detection, and O4 on a
+live board, still need validation with powered links.
 
 ## Control Link Scanner
 
@@ -163,6 +166,13 @@ waterfall scrolls between **ELRS LoRa** and **DJI OcuSync**.
 - **DJI OcuSync** shows **Likely** with an estimated frequency after repeated timing matches
   near the same frequency. This is a waveform match. It cannot tell
   which end of the DJI link the signal came from. [OnAir detector](https://github.com/adswill/OnAir/wiki/Tutorial-DJI-drones) · [DJI RC specifications](https://www.dji.com/rc/specs)
+
+- **Control link** shows **Likely FrSky 9.04 ms** (or FlySky, Futaba, RadioLink, WFLY,
+  ExpressLRS and others) when no ELRS lock is held. After each sweep pass Scout listens to one
+  10 MHz slice for a second and times the bursts; the slice rotates through eight. The family
+  comes from the repeat period, burst length and bandwidth, matched against profiles measured on
+  real controllers. A model is named only when exactly one profile fits. The label clears after
+  24 s. See [control-link timing](control-link-timing.md) for coverage and limits.
 
 Each status card shows three readouts while there are recent matches.
 

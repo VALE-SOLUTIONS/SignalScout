@@ -4,6 +4,8 @@
 
 mod composite;
 mod digital;
+mod bursts;
+mod link_profiles;
 mod remote_id;
 #[cfg(feature = "device-bench")]
 mod bench;

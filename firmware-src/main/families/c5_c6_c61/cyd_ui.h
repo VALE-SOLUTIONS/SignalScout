@@ -14,6 +14,7 @@
 #include "scout_sightings.h"
 #include "scout_hunt.h"
 #include "scout_digital.h"
+#include "scout_link_timing.h"
 #include "scout_navigation.h"
 #include "scout_signal_log.h"
 #include "scout_indicator.h"
@@ -70,6 +71,10 @@ typedef struct {
     uint8_t elrs_hops, elrs_sf, dji_matches, step, phase;
     unsigned passes, errors;
     scout_control_reading_t elrs, dji;
+    scout_link_timing_t link;   /* A26: last named burst-timing link, valid while link_at != 0 */
+    int64_t link_at;
+    uint16_t link_mhz;
+    uint8_t link_slice;
 } scout_control_t;
 
 enum { SCOUT_ALL_ANALOG, SCOUT_ALL_DIGITAL, SCOUT_ALL_CONTROL, SCOUT_ALL_RID, SCOUT_ALL_REST };
@@ -2770,9 +2775,15 @@ static void scout_draw_control(bool waterfall_changed) {
     char elrs_text[24]="Scanning", dji_text[24]="Scanning";
     if (c->elrs_hops == 1) snprintf(elrs_text,sizeof(elrs_text),"Checking SF%u",c->elrs_sf);
     if (c->elrs_hops >= 2) snprintf(elrs_text,sizeof(elrs_text),"Likely ELRS SF%u",c->elrs_sf);
+    /* A26: with no ELRS lock the first card shows the link named from burst timing. */
+    char link_text[24];
+    link_text[0] = 0;
+    if (c->link_at) scout_link_text(&c->link,link_text,sizeof(link_text));
+    const bool link = !c->elrs_hops && link_text[0];
+    if (link) snprintf(elrs_text,sizeof(elrs_text),"Likely %s",link_text);
     if (c->dji_matches == 1) snprintf(dji_text,sizeof(dji_text),"Checking");
     if (c->dji_matches >= 2) snprintf(dji_text,sizeof(dji_text),"Likely %u MHz",c->dji_mhz);
-    scout_draw_control_card(12,top,card_w,card_h,"ELRS LoRa",elrs_text,c->elrs_hops != 0,c->elrs_hops >= 2,&c->elrs);
+    scout_draw_control_card(12,top,card_w,card_h,link ? "Control link" : "ELRS LoRa",elrs_text,c->elrs_hops != 0 || link,c->elrs_hops >= 2 || link,&c->elrs);
     if (full || waterfall_changed) scout_waterfall_draw(waterfall_y,waterfall_h,NULL);
     scout_draw_control_card(second_x,second_y,card_w,card_h,"DJI OcuSync",dji_text,c->dji_matches != 0,c->dji_matches >= 2,&c->dji);
     if (buffered) cyd_frame_end(0,0);
@@ -3211,11 +3222,14 @@ static bool cyd_ui_command(const char *line) {
     }
     if (scout.page == SCOUT_CONTROL) {
         const scout_control_t *c = &scout.control;
-        char status[340];
-        snprintf(status,sizeof(status),"FPV_SCOUT " SCOUT_BUILD_VERSION " ready=%u mode=CONTROL ctrl_passes=%u ctrl_errors=%u waterfall_rows=%u elrs_hops=%u elrs_sf=%u elrs_prob=%u elrs_dbfs=%d elrs_lq=%u dji_matches=%u dji_prob=%u dji_dbfs=%d dji_lq=%u\n",
+        char status[460];
+        snprintf(status,sizeof(status),"FPV_SCOUT " SCOUT_BUILD_VERSION " ready=%u mode=CONTROL ctrl_passes=%u ctrl_errors=%u waterfall_rows=%u elrs_hops=%u elrs_sf=%u elrs_prob=%u elrs_dbfs=%d elrs_lq=%u dji_matches=%u dji_prob=%u dji_dbfs=%d dji_lq=%u link_family=%s link_device=%s link_mhz=%u link_period_us=%u link_burst_us=%u link_bw_khz=%u link_bursts=%u link_score=%u\n",
                  scout.up,c->passes,c->errors,scout.waterfall_count,c->elrs_hops,c->elrs_sf,
                  c->elrs_hops ? scout_control_probability(&c->elrs,c->passes) : 0,c->elrs.dbfs,c->elrs.quality,
-                 c->dji_matches,c->dji_matches ? scout_control_probability(&c->dji,c->passes) : 0,c->dji.dbfs,c->dji.quality);
+                 c->dji_matches,c->dji_matches ? scout_control_probability(&c->dji,c->passes) : 0,c->dji.dbfs,c->dji.quality,
+                 c->link_at ? scout_link_family_name(c->link.family) : "-",
+                 c->link_at && c->link.device >= 0 ? scout_link_device_name(c->link.device) : "-",
+                 c->link_mhz,(unsigned)c->link.period_us,(unsigned)c->link.burst_us,(unsigned)c->link.bw_khz,c->link.bursts,c->link.score);
         reply(status);
         return true;
     }
@@ -3571,6 +3585,53 @@ static void scout_control_measure(scout_control_reading_t *signal, scout_rf_qual
     signal->seen = true;
 }
 
+/* A26: park on one 10 MHz slice for SCOUT_LINK_DWELL_US with the continuous engine, turn every
+ * 512 samples into a 128-bin max-hold line and let the Rust core time the bursts across hops. */
+static void scout_link_dwell(scout_control_t *c, int64_t now) {
+    static void *state;
+    if (!state) state = heap_caps_malloc(scout_bursts_size(), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    uint32_t *block = heap_caps_malloc(CONT_WORDS * 4, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    int32_t *x = heap_caps_malloc(SCOUT_LINK_NFFT * 8, MALLOC_CAP_8BIT);
+    uint32_t *mx = heap_caps_malloc(SCOUT_LINK_NFFT * 8, MALLOC_CAP_8BIT);
+    const unsigned mhz = scout_link_slice_mhz(c->link_slice++);
+    if (!state || !block || !x || !mx || !cs_init(SCOUT_LINK_NFFT) ||
+        !scout_bursts_init(state, SCOUT_LINK_NFFT, SCOUT_LINK_BIN_HZ, SCOUT_LINK_LINE_US)) {
+        c->errors++;
+        free(block); free(x); free(mx);
+        return;
+    }
+    uint32_t *acc = mx + SCOUT_LINK_NFFT;   /* unused in max-hold mode */
+    uint8_t line[SCOUT_LINK_NFFT];
+    const unsigned sh = __builtin_ctz(SCOUT_LINK_NFFT) - 6;
+    frequency_mhz = mhz;
+    c5_khz_offset = 0;
+    rx_channel_mode = rx_bandwidth_phy_mode(20);
+    rx_analog_filter = rx_bandwidth_dcap(20);
+    rx_ready = false;
+    static cont_t cont;
+    cont_start(&cont, SCOUT_LINK_RATE_IDX, block, CONT_WORDS);
+    const int64_t start = esp_timer_get_time();
+    while (esp_timer_get_time() - start < SCOUT_LINK_DWELL_US) {
+        if (!cont_next(&cont)) { c->errors++; break; }
+        const uint32_t t0 = (uint32_t)(cont.blk_t0 - start);
+        for (unsigned at = 0; at + SCOUT_LINK_STEP <= CONT_WORDS; at += SCOUT_LINK_STEP) {
+            memset(mx, 0, SCOUT_LINK_NFFT * 4);
+            cs_segment(block + at, x, acc, mx, SCOUT_LINK_NFFT, sh, 1);
+            for (unsigned bin = 0; bin < SCOUT_LINK_NFFT; bin++) line[bin] = cs_u8f(mx[cs_hpos[bin]], sh);
+            scout_bursts_line(state, line, t0 + at / 10u);
+        }
+    }
+    cont_stop(&cont);
+    free(block); free(x); free(mx);
+    rx_ready = false;
+    scout_link_timing_t found;
+    if (scout_bursts_result(state, &found) && found.family >= 0) {
+        c->link = found;
+        c->link_at = now;
+        c->link_mhz = (uint16_t)mhz;
+    }
+}
+
 static void scout_control_capture(int64_t now) {
     scout_control_t *c = &scout.control;
     const unsigned block = c->step / 21, channel = c->step % 21;
@@ -3629,6 +3690,7 @@ static void scout_control_capture(int64_t now) {
         }
     }
     if (++c->step == 84) {
+        if (scout.page == SCOUT_CONTROL) scout_link_dwell(c, now);
         c->step = 0;
         c->phase = (c->phase + 7) % 80;
         c->elrs.history = (c->elrs.history << 1) | c->elrs.seen;
@@ -3644,6 +3706,8 @@ static void scout_control_step(int64_t now) {
     const unsigned had_elrs = c->elrs_hops, had_dji = c->dji_matches;
     if (now - c->elrs_at >= 8000000) c->elrs_hops = 0;
     if (now - c->dji_at >= 8000000) c->dji_matches = 0;
+    const bool had_link = c->link_at != 0;
+    if (had_link && now - c->link_at >= 3 * 8000000) c->link_at = 0;   /* a dwell visits each slice every 8 passes */
     if (had_elrs >= 2 && !c->elrs_hops) scout_log_lost(SCOUT_LOG_ELRS,0,now);
     if (had_dji >= 2 && !c->dji_matches) scout_log_lost(SCOUT_LOG_DJI_CONTROL,c->dji_mhz,now);
     bool updated = false;
@@ -3655,7 +3719,8 @@ static void scout_control_step(int64_t now) {
 #endif
     if (c->elrs_hops >= 2 && c->elrs_at == now) scout_log_record(SCOUT_LOG_ELRS, 0, c->elrs.dbfs, now);
     if (c->dji_matches >= 2 && c->dji_at == now) scout_log_record(SCOUT_LOG_DJI_CONTROL, c->dji_mhz, c->dji.dbfs, now);
-    if (scout.page == SCOUT_CONTROL && (scout.dirty || updated || had_elrs != c->elrs_hops || had_dji != c->dji_matches))
+    if (scout.page == SCOUT_CONTROL && (scout.dirty || updated || had_elrs != c->elrs_hops || had_dji != c->dji_matches ||
+                                        c->link_at == now || had_link != (c->link_at != 0)))
         scout_draw_control(updated);
 }
 
