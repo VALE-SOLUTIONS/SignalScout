@@ -36,6 +36,26 @@ static void test_dwell(void) {
     assert(!scout_rf_dwelt(&d, 0, 5200000) && !scout_rf_dwelt(&d, 5800, 5300000));
 }
 
+/* A27: real DJI video windows from RFUAV (test/captures/digital, 40 MS/s cs8, two 16,380-sample
+ * windows each). Every window must give exactly its own timing profile, with all profiles armed. */
+static void test_real_timing(const char *name, uint32_t want) {
+    char path[96];
+    snprintf(path,sizeof(path),"test/captures/digital/%s.cs8",name);
+    FILE *file = fopen(path,"rb");
+    if (!file) { fprintf(stderr,"missing %s\n",path); assert(0); }
+    int8_t iq[2*16380];
+    unsigned windows = 0;
+    while (fread(iq,sizeof(iq),1,file) == 1) {
+        for (unsigned i = 0; i < 16380; i++)
+            samples[i] = ((uint32_t)(iq[2*i]*4) & 0x3ffu) | (((uint32_t)(iq[2*i+1]*4) & 0x3ffu) << 10);
+        const uint32_t got = scout_rf_timing(samples,16380,SCOUT_TIMING_O4 | SCOUT_TIMING_AVATAR | SCOUT_TIMING_DJI_15,NULL);
+        if (got != want) { fprintf(stderr,"%s window %u: timing %u, want %u\n",name,windows,got,want); assert(0); }
+        windows++;
+    }
+    fclose(file);
+    assert(windows == 2);
+}
+
 int main(int argc, char **argv) {
     test_dwell();
     for (unsigned i = 0; i < 1024; i++) sine[i] = (int16_t)lround(16383 * sin(i * 6.283185307179586 / 1024));
@@ -130,5 +150,9 @@ int main(int argc, char **argv) {
     assert(scout_mute_covers(5150) && scout_mute_covers(5800) && scout_mute_covers(5925));
     assert(!scout_mute_covers(5149) && !scout_mute_covers(5926) && !scout_mute_covers(0));
     assert(scout_mute_lte_preset(false) && !scout_mute_lte_on() && !scout_mute_covers(5800));
+    static const char *const o4_files[] = {"o4_avata2_bw10","o4_avata2_bw20","o4_avata2_bw40","o4_avata2_bw60","o4_mini4_pro_bw10","o4_mini4_pro_bw20"};
+    for (unsigned i = 0; i < sizeof(o4_files)/sizeof(o4_files[0]); i++) test_real_timing(o4_files[i],SCOUT_TIMING_O4);
+    test_real_timing("o3_mini3_bw10",SCOUT_TIMING_DJI_15);
+    puts("PASS: real O4 (Avata 2, Mini 4 Pro) and O3 (Mini 3) windows from RFUAV");
     puts("PASS: RF shape, synthetic O4 and Avatar timing, noise rejection, repeat evidence and alert expiry");
 }

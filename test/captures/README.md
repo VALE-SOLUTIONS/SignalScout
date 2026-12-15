@@ -8,6 +8,7 @@ Drop golden frames / IQ / CSV here. One folder per source:
 - `rid/` — Remote ID packets with known serials
 - `negative/` — Wi-Fi, LTE, camera noise that must NOT alert
 
-A host runner (future) feeds these into the same DSP the firmware uses
-and checks that the serial log matches the expected alerts. No captures
-yet; the layout is ready.
+`digital/` and `control/` hold real RFUAV-derived captures that the host tests
+(`tools/test_rust.sh`) replay through the same Rust DSP the firmware uses; each
+folder's README gives the source, license and changes. The other folders are
+still empty.
