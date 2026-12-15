@@ -45,20 +45,24 @@ adds a shared halo for simultaneous warnings and saved Remote ID details. [Relea
 - One web page with a Simulator, a Configurator (speaker, buzzer, motor, battery size) and a Flasher, online or offline
 Source build instructions
 
-## Pick your board
+## SignalScout hardware
 
-SignalScout needs an **ESP32-C5**, the only ESP32 that receives 5.8 GHz.
+Each setup starts with one ESP32-C5 core. The modular design calls for optional 2.4 GHz and 915 MHz input receivers that can be added individually or together, plus optional output modules.
 
-| Board | Screen | Touch | Voice + tones | Signal LED | Battery gauge |
-|---|---|---|---|---|---|
-| **RockBase NM-CYD-C5** | 2.8" 320×240 | ✅ | clicks only | ✅ | — |
-| **Waveshare ESP32-C5-Touch-LCD-1.69** | 1.69" 240×280 | ✅ | ✅ speaker | — | ✅ LiPo % |
-| **Waveshare ESP32-C5-LCD-1.47** | 1.47" 172×320 | BOOT button | — | ✅ | — |
-| **NiceMCU ESP32-C5 Mini** (no screen) | — | — | — | ✅ | ✅ ADC |
+| Type | Model | Board or RF band | Display | Onboard battery charging | Built-in buzzer | Speaker | Firmware-controllable LED | Status |
+|---|---|---|---|---|---|---|---|---|
+| Core | **C5-0** | [NiceMCU ESP32-C5 SuperMini](docs/headless-c5mini.md) | None | No | No, external buzzer supported | No | Yes, single-color | Installer target (experimental) |
+| Core | **C5-096** | [LILYGO T-Dongle C5](https://github.com/Xinyuan-LilyGO/T-Dongle-C5) | 0.96″, 80 × 160 | No | No | No | Yes, APA102 RGB | Candidate |
+| Core | **C5-147** | [Waveshare ESP32-C5-LCD-1.47](https://docs.waveshare.com/ESP32-C5-LCD-1.47) | 1.47″, 172 × 320 | No | No | No | Yes, WS2812 RGB | Installer target |
+| Core | **C5-169** | [Waveshare ESP32-C5-Touch-LCD-1.69](https://docs.waveshare.com/ESP32-C5-Touch-LCD-1.69) | 1.69″, 240 × 280, touch | Yes | No | Plug-in speaker supplied with the kit | Yes, RGB | Installer target |
+| Core | **C5-190** | [LILYGO T-Display C5](https://wiki.lilygo.cc/products/t-display-series/t-display-c5/) | 1.90″, 170 × 320, optional touch | Yes | No | No | No | Candidate |
+| Core | **C5-280** | [RockBase NM-CYD-C5](https://wiki.rockbaseiot.com/docs/products/nm-cyd-c5/) | 2.80″, 320 × 240, touch | No (V1.0) | No | Onboard amp and connector for an external speaker | Yes, WS2812 RGB | Installer target |
+| Input | **IN-24** | 2.4 GHz receiver | — | — | — | — | — | Planned |
+| Input | **IN-915** | 915 MHz receiver | — | — | — | — | — | Planned |
+| Output | **OUT-58** | 5.8 GHz output | — | — | — | — | — | Planned |
+| Output | **OUT-24915** | Combined 2.4 GHz and 915 MHz output | — | — | — | — | — | Planned |
 
-Not sure? Get the **NM-CYD-C5**: it has the largest screen. All four boards use the same selectable installer; choose your exact model before connecting.
-
-[Compare the C5 variants in the wiki](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Board-Variants). Both installers include a board selector and matching firmware for all four C5 variants.
+The LED column describes board hardware available for firmware control. For current firmware features, see the [board variants guide](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Board-Variants). Both installers offer the four cores marked as installer targets.
 
 ### Optional add-ons
 
