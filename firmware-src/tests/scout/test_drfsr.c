@@ -152,6 +152,19 @@ static void test_real_digital_captures(void) {
     assert(r.maker_prob_pct >= 90);
     /* Must NOT pick DJI O3 Air Unit because DJI 2.4 GHz control is active (Air Unit is 5.8 GHz / rx_only) */
     assert(!strstr(scout_drfsr_drone_name(r.top_drone[0]), "Air Unit"));
+
+    /* 3) 2.4 GHz-only DJI Mini 3 O2 (15 kHz OFDM, 10 MHz BW, no 5.8 GHz or RID) */
+    scout_drfsr_scene_init(&s);
+    s.control_active = 1;
+    s.control_mhz = 2437;
+    s.control_dji_2g4 = 1;
+    s.control_bw_khz = 10000;
+    s.digital_timing_flags = (uint8_t)o3_timing;
+    assert(scout_drfsr_classify(&s, &r));
+    assert(r.cards_fused == 1);
+    check_contains("mini3_2g4_maker", scout_drfsr_maker_name(r.top_maker), "DJI");
+    assert(r.maker_prob_pct >= 80);
+    assert(!strstr(scout_drfsr_primary_name(&r), "O4"));
 }
 
 static void test_real_control_and_analog_fusion(void) {

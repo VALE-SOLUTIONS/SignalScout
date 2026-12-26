@@ -205,9 +205,9 @@ static unsigned scout_alert_level(unsigned kind, int64_t now, unsigned *key) {
     if (kind == CYD_SIGNAL_CONTROL) {
         const scout_control_t *c = &scout.control;
         int dbfs = INT32_MIN;
-        if (c->elrs_hops >= 2 && now - c->elrs_at < 8000000 &&
+        if (c->elrs_hops >= 2 && now - c->elrs_at < SCOUT_CONTROL_AGE_US &&
             !scout_friendly(kind, 1, scout_control_level(c->elrs.dbfs), now)) { *key |= 1; dbfs = c->elrs.dbfs; }
-        if (c->dji_matches >= 2 && now - c->dji_at < 8000000 &&
+        if (c->dji_matches >= 2 && now - c->dji_at < SCOUT_CONTROL_AGE_US &&
             !scout_friendly(kind, 2, scout_control_level(c->dji.dbfs), now)) { *key |= 2; if (c->dji.dbfs > dbfs) dbfs = c->dji.dbfs; }
         return scout_dji_priority(kind,*key ? scout_control_level(dbfs) : SCOUT_LEVEL_NONE,(*key & 2) != 0,now);
     }
@@ -719,8 +719,8 @@ static void scout_flash_samples_update(int64_t now) {
     scout_flash_sample(1,have_digital ? ((uint32_t)digital.kind << 16) | digital.mhz : 0,
                        scout.spectrum_updated,digital.contrast);
     const scout_control_t *control = &scout.control;
-    const bool elrs = control->elrs_hops >= 2 && now-control->elrs_at < 8000000;
-    const bool dji = control->dji_matches >= 2 && now-control->dji_at < 8000000;
+    const bool elrs = control->elrs_hops >= 2 && now-control->elrs_at < SCOUT_CONTROL_AGE_US;
+    const bool dji = control->dji_matches >= 2 && now-control->dji_at < SCOUT_CONTROL_AGE_US;
     scout_flash_sample(2,elrs == dji ? 0 : elrs ? 1 : 2,elrs ? control->elrs_at : control->dji_at,
                        100 * (elrs ? control->elrs.dbfs : control->dji.dbfs));
 }

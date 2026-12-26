@@ -153,6 +153,41 @@ int main(int argc, char **argv) {
     static const char *const o4_files[] = {"o4_avata2_bw10","o4_avata2_bw20","o4_avata2_bw40","o4_avata2_bw60","o4_mini4_pro_bw10","o4_mini4_pro_bw20"};
     for (unsigned i = 0; i < sizeof(o4_files)/sizeof(o4_files[0]); i++) test_real_timing(o4_files[i],SCOUT_TIMING_O4);
     test_real_timing("o3_mini3_bw10",SCOUT_TIMING_DJI_15);
-    puts("PASS: real O4 (Avata 2, Mini 4 Pro) and DJI_15 (Mini 3 O2) windows from RFUAV");
-    puts("PASS: RF shape, synthetic O4 and Avatar timing, noise rejection, repeat evidence and alert expiry");
+
+    /* Moderate-SNR (7.5 dB) 10 MHz signal must still trigger scout_rf_shape. */
+    memset(bins, 0, sizeof(bins));
+    for (unsigned i = 96; i < 160; i++) bins[i] = 750;
+    scout_rf_shape(bins, &shape);
+    assert(shape.width_khz == 10000 && shape.contrast == 750);
+
+    /* Real Mini 3 O2 capture degraded with wideband white noise (~10 dB in-band SNR at 40 MS/s)
+     * must still lock onto SCOUT_TIMING_DJI_15 via the LP+DC path, while CW+DC is still rejected. */
+    {
+        FILE *f = fopen("test/captures/digital/o3_mini3_bw10.cs8", "rb");
+        assert(f != NULL);
+        int8_t iq[2 * 16380];
+        assert(fread(iq, sizeof(iq), 1, f) == 1);
+        fclose(f);
+        for (unsigned i = 0; i < 16380; i++) {
+            int ni = (int)(next_sample() % 161) - 80;
+            int nq = (int)(next_sample() % 161) - 80;
+            int si = iq[2 * i] * 2 + ni;
+            int sq = iq[2 * i + 1] * 2 + nq;
+            if (si > 511) si = 511; else if (si < -512) si = -512;
+            if (sq > 511) sq = 511; else if (sq < -512) sq = -512;
+            samples[i] = ((uint32_t)si & 0x3ffu) | (((uint32_t)sq & 0x3ffu) << 10);
+        }
+        assert(scout_rf_timing(samples, 16380, SCOUT_TIMING_O4 | SCOUT_TIMING_AVATAR | SCOUT_TIMING_DJI_15, NULL) == SCOUT_TIMING_DJI_15);
+
+        /* Pure CW tone + large DC offset must still be rejected by off-prefix guard. */
+        for (unsigned i = 0; i < 16380; i++) {
+            int si = (int)lround(120.0 * cos(0.44 * i)) + 140;
+            int sq = (int)lround(120.0 * sin(0.44 * i)) - 90;
+            samples[i] = ((uint32_t)si & 0x3ffu) | (((uint32_t)sq & 0x3ffu) << 10);
+        }
+        assert(scout_rf_timing(samples, 16380, SCOUT_TIMING_O4 | SCOUT_TIMING_AVATAR | SCOUT_TIMING_DJI_15, NULL) == 0);
+    }
+
+    puts("PASS: real O4 (Avata 2, Mini 4 Pro) and DJI_15 (Mini 3 O2, incl. noisy) windows from RFUAV");
+    puts("PASS: RF shape, synthetic O4 and Avatar timing, noise/CW rejection, repeat evidence and alert expiry");
 }

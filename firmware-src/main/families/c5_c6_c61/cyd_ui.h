@@ -66,10 +66,11 @@ typedef struct {
     bool seen;
 } scout_control_reading_t;
 
+#define SCOUT_CONTROL_AGE_US 16000000LL
 typedef struct {
     int64_t elrs_at, dji_at;
-    uint16_t elrs_mhz, dji_mhz;
-    uint8_t elrs_hops, elrs_sf, dji_matches, step, phase;
+    uint16_t elrs_mhz, dji_mhz, dji_width_khz;
+    uint8_t elrs_hops, elrs_sf, dji_matches, dji_timing, step, phase;
     unsigned passes, errors;
     scout_control_reading_t elrs, dji;
     scout_link_timing_t link;   /* A26: last named burst-timing link, valid while link_at != 0 */
@@ -1185,7 +1186,7 @@ static void scout_input(void) {
             const scout_control_t *c = &scout.control;
             if (scout.all.analog_at && now - scout.all.analog_at < SCOUT_ALL_ANALOG_AGE_US) scout_open_video_result(false);
             else if (scout.all.digital.shown.kind && scout.all.digital.shown.mhz) scout_open_video_result(true);
-            else if ((c->elrs_hops >= 2 && now - c->elrs_at < 8000000) || (c->dji_matches >= 2 && now - c->dji_at < 8000000))
+            else if ((c->elrs_hops >= 2 && now - c->elrs_at < SCOUT_CONTROL_AGE_US) || (c->dji_matches >= 2 && now - c->dji_at < SCOUT_CONTROL_AGE_US))
                 scout_open_page(SCOUT_CONTROL);
             else if (scout_rid_recent(now) || scout_rid_names(now)) scout_open_page(SCOUT_REMOTE_ID);
             scout.dirty = true;
@@ -1553,43 +1554,58 @@ static void scout_rf_probe(unsigned centre) {
     rx_ready = false;
     prepare_rx();
     uint32_t elapsed;
-    if (spec_compute(1, 256, 8, spec_bins, &elapsed)) return;
-    scout_rf_shape_t check;
-    scout_rf_shape(spec_bins, &check);
+    scout_rf_shape_t check = {0};
+    for (unsigned attempt = 0; attempt < 2 && !check.width_khz; ++attempt) {
+        if (spec_compute(1, 256, 16, spec_bins, &elapsed)) return;
+        scout_rf_shape(spec_bins, &check);
+    }
     const int confirmed = (int)shifted * 1000 + check.offset_khz;
-    if (!check.width_khz || abs(estimate - confirmed) > 2500) return;
+    if (!check.width_khz || abs(estimate - confirmed) > 3500) return;
+
+    const unsigned refined_mhz = (unsigned)((confirmed + 500) / 1000);
+    if (refined_mhz < 5650 || refined_mhz > 5925) return;
+    const uint32_t width_khz = check.width_khz > shape.width_khz ? check.width_khz : shape.width_khz;
+    const uint32_t contrast = check.contrast > shape.contrast ? check.contrast : shape.contrast;
 
     uint32_t profiles = 0;
-    if (mhz >= 5725 && mhz <= 5850 && shape.width_khz >= 6250) profiles |= SCOUT_TIMING_O4 | SCOUT_TIMING_DJI_15;
-    if (mhz >= 5650 && mhz <= 5925 && shape.width_khz >= 14000 && shape.width_khz <= 24000)
+    if (refined_mhz >= 5725 && refined_mhz <= 5850 && width_khz >= 5000) profiles |= SCOUT_TIMING_O4 | SCOUT_TIMING_DJI_15;
+    if (refined_mhz >= 5650 && refined_mhz <= 5925 && width_khz >= 14000 && width_khz <= 24000)
         profiles |= SCOUT_TIMING_AVATAR;
 
     uint8_t kind = SCOUT_RF_UNKNOWN;
-    if (profiles && !fast_capture(FPV_SAMPLES, 1, &elapsed)) {
-        const uint32_t match = scout_rf_timing(DUMP_BUF, FPV_SAMPLES, profiles, NULL);
-        if (match == SCOUT_TIMING_O4) kind = SCOUT_RF_O4;
-        if (match == SCOUT_TIMING_AVATAR) kind = SCOUT_RF_AVATAR;
-        if (match == SCOUT_TIMING_DJI_15) kind = SCOUT_RF_DJI;
+    if (profiles) {
+        /* Center the candidate at DC so 10 MHz DJI O2/O3 links sit cleanly inside the filter passband,
+         * and try up to 4 short 409 us captures (~1.6 ms) to span TDD uplink/idle slots. */
+        frequency_mhz = refined_mhz;
+        rx_ready = false;
+        prepare_rx();
+        for (unsigned attempt = 0; attempt < 4 && kind == SCOUT_RF_UNKNOWN; ++attempt) {
+            if (fast_capture(FPV_SAMPLES, 1, &elapsed)) break;
+            const uint32_t match = scout_rf_timing(DUMP_BUF, FPV_SAMPLES, profiles, NULL);
+            if (match == SCOUT_TIMING_O4) kind = SCOUT_RF_O4;
+            if (match == SCOUT_TIMING_AVATAR) kind = SCOUT_RF_AVATAR;
+            if (match == SCOUT_TIMING_DJI_15) kind = SCOUT_RF_DJI;
+        }
     }
     /* An analog FPV transmitter is wide enough to pass for a digital one: drop a hit on top of a known
      * analog channel, and an unconfirmed one (no known timing) that carries analog sync. */
     if (scout.all.analog_at && esp_timer_get_time() - scout.all.analog_at < SCOUT_ALL_ANALOG_AGE_US &&
-        abs((int)scout_channels[scout.all.analog_channel].mhz - (int)mhz) <= 25) return;
-    if (kind == SCOUT_RF_UNKNOWN && scout_cal_analog_sync(mhz)) return;
+        abs((int)scout_channels[scout.all.analog_channel].mhz - (int)refined_mhz) <= 25) return;
+    if (kind == SCOUT_RF_UNKNOWN && scout_cal_analog_sync(refined_mhz)) return;
     if (!cal_digital)
-        scout_smartaudio_digital(mhz,shape.contrast,scout_occupancy_digital_pass,esp_timer_get_time());
+        scout_smartaudio_digital(refined_mhz,contrast,scout_occupancy_digital_pass,esp_timer_get_time());
     const bool menu = scout.page == SCOUT_MENU;
-    const scout_rf_hit_t hit = {mhz, shape.width_khz, shape.contrast, kind};
+    const scout_rf_hit_t hit = {refined_mhz, width_khz, contrast, kind};
     scout_rf_hit_t *best = menu ? &scout.all.digital.best : &scout.digital.best;
     /* Zeroed signals stay off the menu, and never hide another one on the scanner page. */
     const int64_t probed = esp_timer_get_time();
-    const bool friendly = !cal_digital && (scout_friendly_analog_near(mhz,probed) ||
-                          scout_friendly(CYD_SIGNAL_DIGITAL,mhz,scout_digital_level(&hit),probed));
+    const bool friendly = !cal_digital && (scout_friendly_analog_near(refined_mhz,probed) ||
+                          scout_friendly(CYD_SIGNAL_DIGITAL,refined_mhz,scout_digital_level(&hit),probed));
     if (friendly && (menu || best->kind)) return;
     const bool replace = best->kind && !friendly && !cal_digital &&
                          scout_friendly(CYD_SIGNAL_DIGITAL,best->mhz,scout_digital_level(best),probed);
     const bool named = kind > SCOUT_RF_UNKNOWN, best_named = best->kind > SCOUT_RF_UNKNOWN;
-    if (replace || (named && !best_named) || (named == best_named && shape.contrast > best->contrast)) *best = hit;
+    if (replace || (named && !best_named) || (named == best_named && contrast > best->contrast)) *best = hit;
 }
 #endif
 static void scout_jamming_step(const int16_t *plot, unsigned n, int64_t now);   /* scout_alerts.h */
@@ -1607,7 +1623,7 @@ static void scout_spectrum_step(int64_t now) {
     frequency_mhz=centre; rx_channel_mode=rx_bandwidth_phy_mode(40);
     rx_analog_filter=rx_bandwidth_dcap(40); rx_ready=false; prepare_rx();
     uint32_t elapsed;
-    const char *err=spec_compute(1,256,4,spec_bins,&elapsed);
+    const char *err=spec_compute(1,256,8,spec_bins,&elapsed);
     if (err && scout.page == SCOUT_SIGNAL_CAL) scout.cal.baseline_error = true;
     if (!err && band24) {
         const int bandwidth = (SCOUT_BAND_24_HIGH - SCOUT_BAND_24_LOW) * 1000;
@@ -1729,24 +1745,26 @@ static bool scout_drfsr_classify_live(int64_t now, scout_drfsr_result_t *out) {
         scene.digital_timing_flags = scout_drfsr_timing_for_kind(rf.kind);
     }
     const scout_control_t *c = &scout.control;
-    if (c->elrs_hops >= 2 && now - c->elrs_at < 8000000 &&
+    if (c->elrs_hops >= 2 && now - c->elrs_at < SCOUT_CONTROL_AGE_US &&
         !scout_friendly(CYD_SIGNAL_CONTROL, 1, scout_control_level(c->elrs.dbfs), now)) {
         scene.control_active = 1;
         scene.control_elrs_sf = c->elrs_sf;
         scene.control_mhz = c->elrs_mhz ? c->elrs_mhz : 2440;
     }
-    if (c->link_at && now - c->link_at < 8000000 && c->link.family >= 0) {
+    if (c->link_at && now - c->link_at < SCOUT_CONTROL_AGE_US && c->link.family >= 0) {
         scene.control_active = 1;
         scene.control_family = c->link.family;
         scene.control_period_us = c->link.period_us;
         scene.control_bw_khz = c->link.bw_khz;
         if (!scene.control_mhz) scene.control_mhz = c->link_mhz ? c->link_mhz : 2440;
     }
-    if (c->dji_matches >= 2 && now - c->dji_at < 8000000 &&
+    if (c->dji_matches >= 2 && now - c->dji_at < SCOUT_CONTROL_AGE_US &&
         !scout_friendly(CYD_SIGNAL_CONTROL, 2, scout_control_level(c->dji.dbfs), now)) {
         scene.control_active = 1;
         scene.control_dji_2g4 = 1;
         if (!scene.control_mhz) scene.control_mhz = c->dji_mhz ? c->dji_mhz : 2440;
+        if (!scene.control_bw_khz && c->dji_width_khz) scene.control_bw_khz = c->dji_width_khz;
+        if (!scene.digital_active && c->dji_timing) scene.digital_timing_flags = c->dji_timing;
     }
     if (scout_rid) {
         const scout_rid_entry_t *best_rid = NULL;
@@ -2728,9 +2746,9 @@ static void scout_draw_all(int64_t now) {
             snprintf(digital_mhz,sizeof(digital_mhz),"%u MHz",rf.mhz);
         } else snprintf(digital,sizeof(digital),"%s / %u MHz",label,rf.mhz);
     }
-    const bool elrs = scout.control.elrs_hops >= 2 && now - scout.control.elrs_at < 8000000 &&
+    const bool elrs = scout.control.elrs_hops >= 2 && now - scout.control.elrs_at < SCOUT_CONTROL_AGE_US &&
                       !scout_friendly(CYD_SIGNAL_CONTROL,1,scout_control_level(scout.control.elrs.dbfs),now);
-    const bool dji = scout.control.dji_matches >= 2 && now - scout.control.dji_at < 8000000 &&
+    const bool dji = scout.control.dji_matches >= 2 && now - scout.control.dji_at < SCOUT_CONTROL_AGE_US &&
                      !scout_friendly(CYD_SIGNAL_CONTROL,2,scout_control_level(scout.control.dji.dbfs),now);
     const unsigned remote_count = scout_rid_wanted_count(scout_rid ? scout_rid->aircraft : NULL,now);
     const unsigned name_count = scout_rid_wanted_count(scout_rid ? scout_rid->names : NULL,now);
@@ -3748,23 +3766,42 @@ static void scout_control_capture(int64_t now) {
     uint32_t elapsed;
     scout_rf_quality_t quality;
     if (dji) {
-        if (spec_compute(1,256,4,spec_bins,&elapsed)) {
+        if (spec_compute(1,256,16,spec_bins,&elapsed)) {
             c->errors++;
         } else {
             scout_rf_shape_t shape;
             scout_rf_shape(spec_bins,&shape);
-            if (shape.width_khz >= 6250) {
-                if (fast_capture(FPV_SAMPLES,1,&elapsed)) {
-                    c->errors++;
-                } else if (scout_rf_timing(DUMP_BUF,FPV_SAMPLES,SCOUT_TIMING_O4 | SCOUT_TIMING_DJI_15,&quality)) {
-                    const unsigned mhz = ((int)frequency_mhz * 1000 + shape.offset_khz + 500) / 1000;
-                    if (mhz >= 2400 && mhz <= 2484) {
-                        if (!c->dji_matches || !scout_rf_near(mhz,c->dji_mhz)) {
-                            c->dji_mhz = mhz;
-                            c->dji_matches = 1;
-                        } else c->dji_matches = 2;
+            if (shape.width_khz >= 5000) {
+                const unsigned mhz = ((int)frequency_mhz * 1000 + shape.offset_khz + 500) / 1000;
+                if (mhz >= 2400 && mhz <= 2484) {
+                    /* Center the candidate channel at DC and take up to 4 short captures (~1.6 ms)
+                     * to span O2/O3/O4 TDD slots. Two independent OFDM timing locks confirm immediately,
+                     * and a second lock on a hopped 2.4 GHz channel also confirms (no LTE in 2.4 ISM). */
+                    frequency_mhz = mhz;
+                    rx_ready = false;
+                    prepare_rx();
+                    unsigned hits = 0;
+                    uint32_t last_match = 0;
+                    scout_rf_quality_t best_q = {0};
+                    for (unsigned attempt = 0; attempt < 4 && hits < 2; ++attempt) {
+                        if (fast_capture(FPV_SAMPLES,1,&elapsed)) {
+                            c->errors++;
+                            break;
+                        }
+                        const uint32_t match = scout_rf_timing(DUMP_BUF,FPV_SAMPLES,SCOUT_TIMING_O4 | SCOUT_TIMING_DJI_15,&quality);
+                        if (match) {
+                            hits++;
+                            last_match = match;
+                            if (quality.coherence >= best_q.coherence) best_q = quality;
+                        }
+                    }
+                    if (hits) {
+                        c->dji_mhz = (uint16_t)mhz;
+                        c->dji_width_khz = (uint16_t)shape.width_khz;
+                        c->dji_timing = (uint8_t)last_match;
+                        c->dji_matches = (hits >= 2 || c->dji_matches >= 1) ? 2 : 1;
                         c->dji_at = now;
-                        scout_control_measure(&c->dji,quality);
+                        scout_control_measure(&c->dji,best_q);
                     }
                 }
             }
@@ -3806,8 +3843,8 @@ static void scout_control_capture(int64_t now) {
 static void scout_control_step(int64_t now) {
     scout_control_t *c = &scout.control;
     const unsigned had_elrs = c->elrs_hops, had_dji = c->dji_matches;
-    if (now - c->elrs_at >= 8000000) c->elrs_hops = 0;
-    if (now - c->dji_at >= 8000000) c->dji_matches = 0;
+    if (now - c->elrs_at >= SCOUT_CONTROL_AGE_US) c->elrs_hops = 0;
+    if (now - c->dji_at >= SCOUT_CONTROL_AGE_US) { c->dji_matches = 0; c->dji_timing = 0; c->dji_width_khz = 0; }
     const bool had_link = c->link_at != 0;
     if (had_link && now - c->link_at >= 3 * 8000000) c->link_at = 0;   /* a dwell visits each slice every 8 passes */
     if (had_elrs >= 2 && !c->elrs_hops) scout_log_lost(SCOUT_LOG_ELRS,0,now);
@@ -4046,9 +4083,9 @@ static void scout_indicator_update(int64_t now) {
     /* Control links: link quality / 10 clicks per second, like analog; Remote ID: received dBm
      * (an uncalibrated display scale). */
     const scout_control_t *c = &scout.control;
-    if (c->elrs_hops >= 2 && now - c->elrs_at < 8000000)
+    if (c->elrs_hops >= 2 && now - c->elrs_at < SCOUT_CONTROL_AGE_US)
         hz[CYD_SIGNAL_CONTROL] = c->elrs.quality >= 20 ? c->elrs.quality / 10 : 1;
-    if (c->dji_matches >= 2 && now - c->dji_at < 8000000) {
+    if (c->dji_matches >= 2 && now - c->dji_at < SCOUT_CONTROL_AGE_US) {
         const unsigned dji = c->dji.quality >= 20 ? c->dji.quality / 10 : 1;
         if (dji > hz[CYD_SIGNAL_CONTROL]) hz[CYD_SIGNAL_CONTROL] = dji;
     }

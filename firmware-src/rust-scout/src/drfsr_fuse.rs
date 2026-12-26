@@ -263,12 +263,19 @@ fn score_control_against_proto(scene: &ScoutDrfsrScene, p: &DrfsrProtocol) -> i3
         }
     }
 
-    // DJI 2.4 GHz OcuSync uplink/downlink detection
+    // DJI 2.4 GHz OcuSync uplink/downlink detection (and OFDM timing: 15 kHz O2/O3 vs 30 kHz O4)
     if scene.control_dji_2g4 != 0 {
         if p.control_family == 2 {
             pos += 520;
         } else {
             neg -= 300;
+        }
+        if scene.digital_timing_flags != 0 {
+            if scene.digital_timing_flags & p.timing_mask != 0 {
+                pos += 450;
+            } else if p.timing_mask & (TIMING_O4_30K | TIMING_DJI_15K | TIMING_AVATAR_11K) != 0 {
+                neg -= 550;
+            }
         }
     }
 
