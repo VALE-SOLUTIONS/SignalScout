@@ -15,6 +15,7 @@
 #include "scout_hunt.h"
 #include "scout_digital.h"
 #include "scout_link_timing.h"
+#include "scout_drfsr.h"
 #include "scout_navigation.h"
 #include "scout_signal_log.h"
 #include "scout_indicator.h"
@@ -1703,6 +1704,78 @@ static void scout_draw_scan_channel(bool sweeping) {
     scout_strip(y,SCOUT_VIDEO_Y,backdrop,false,labels,sizeof(labels)/sizeof(labels[0]));
 }
 
+/* Multi-card DRF-SR Bayesian fusion from currently active scanner observables (stack-only, zero static RAM). */
+static bool scout_drfsr_classify_live(int64_t now, scout_drfsr_result_t *out) {
+    scout_drfsr_scene_t scene;
+    scout_drfsr_scene_init(&scene);
+    if (scout.page == SCOUT_SCAN_PAGE && (scout.scan.mode == FPV_HIT || scout.scan.mode == FPV_LOCK)) {
+        const unsigned mhz = scout_current_channel().mhz;
+        if (!scout_friendly(CYD_SIGNAL_ANALOG, mhz, SCOUT_LEVEL_LIKELY, now)) {
+            scene.analog_active = 1;
+            scene.analog_mhz = (uint16_t)mhz;
+        }
+    } else if (scout.all.analog_at && now - scout.all.analog_at < SCOUT_ALL_ANALOG_AGE_US) {
+        const unsigned mhz = scout_channels[scout.all.analog_channel].mhz;
+        if (!scout_friendly(CYD_SIGNAL_ANALOG, mhz, SCOUT_LEVEL_LIKELY, now)) {
+            scene.analog_active = 1;
+            scene.analog_mhz = (uint16_t)mhz;
+        }
+    }
+    const scout_rf_hit_t rf = scout.page == SCOUT_SCAN_PAGE ? scout.digital.shown : scout.all.digital.shown;
+    if (rf.kind && rf.mhz && !scout_friendly(CYD_SIGNAL_DIGITAL, rf.mhz, scout_digital_level(&rf), now)) {
+        scene.digital_active = 1;
+        scene.digital_mhz = rf.mhz;
+        scene.digital_width_khz = rf.width_khz;
+        scene.digital_timing_flags = scout_drfsr_timing_for_kind(rf.kind);
+    }
+    const scout_control_t *c = &scout.control;
+    if (c->elrs_hops >= 2 && now - c->elrs_at < 8000000 &&
+        !scout_friendly(CYD_SIGNAL_CONTROL, 1, scout_control_level(c->elrs.dbfs), now)) {
+        scene.control_active = 1;
+        scene.control_elrs_sf = c->elrs_sf;
+        scene.control_mhz = c->elrs_mhz ? c->elrs_mhz : 2440;
+    }
+    if (c->link_at && now - c->link_at < 8000000 && c->link.family >= 0) {
+        scene.control_active = 1;
+        scene.control_family = c->link.family;
+        scene.control_period_us = c->link.period_us;
+        scene.control_bw_khz = c->link.bw_khz;
+        if (!scene.control_mhz) scene.control_mhz = c->link_mhz ? c->link_mhz : 2440;
+    }
+    if (c->dji_matches >= 2 && now - c->dji_at < 8000000 &&
+        !scout_friendly(CYD_SIGNAL_CONTROL, 2, scout_control_level(c->dji.dbfs), now)) {
+        scene.control_active = 1;
+        scene.control_dji_2g4 = 1;
+        if (!scene.control_mhz) scene.control_mhz = c->dji_mhz ? c->dji_mhz : 2440;
+    }
+    if (scout_rid) {
+        const scout_rid_entry_t *best_rid = NULL;
+        for (unsigned i = 0; i < SCOUT_RID_CAPACITY; ++i) {
+            const scout_rid_entry_t *e = &scout_rid->aircraft[i];
+            if (!scout_rid_fresh(e, now) || !scout_rid_wanted(e, now)) continue;
+            if (!best_rid || e->seen > best_rid->seen) best_rid = e;
+        }
+        if (best_rid) {
+            scene.rid_active = 1;
+            scout_drfsr_set_mac(&scene, best_rid->packet.source);
+            if (best_rid->packet.report.serial) scout_drfsr_set_cta2063(&scene, best_rid->packet.report.id);
+        } else {
+            const scout_rid_entry_t *best_name = NULL;
+            for (unsigned i = 0; i < SCOUT_RID_CAPACITY; ++i) {
+                const scout_rid_entry_t *e = &scout_rid->names[i];
+                if (!scout_rid_fresh(e, now) || !scout_rid_wanted(e, now)) continue;
+                if (!best_name || e->seen > best_name->seen) best_name = e;
+            }
+            if (best_name) {
+                scene.rid_active = 1;
+                scout_drfsr_set_mac(&scene, best_name->packet.source);
+                scout_drfsr_set_ssid(&scene, best_name->packet.report.id);
+            }
+        }
+    }
+    return scout_drfsr_classify(&scene, out);
+}
+
 static void scout_draw(int64_t now) {
     if (scout_full_view >= SCOUT_FULL_WATERFALL) {   /* full waterfall / sweep: redrawn on each new sweep */
         static int64_t drawn, drawn_at;
@@ -1755,11 +1828,17 @@ static void scout_draw(int64_t now) {
     const char *middle = "5.8 GHz";
     const char *label = scout.comparing ? "Comparing video" : hit || locked ? "Waiting for sync" : scout.manual ? "Monitoring channel" : "Scanning";
     const char *hint = hit || locked ? "Analog video preview" : "No confirmed video";
-    char rf_detail[48];
+    char rf_detail[48], drfsr_label[44];
     const char *hint2 = "";   /* narrow panels: the confidence gets its own line */
     if (scout.digital.shown.kind && mode == FPV_SCAN && !scout.comparing && !error) {
         const char *confidence = scout.digital.shown.kind == SCOUT_RF_UNKNOWN ? "Type unconfirmed" : "Medium confidence";
         label = scout_rf_name(scout.digital.shown.kind);
+        scout_drfsr_result_t drfsr;
+        if (scout_drfsr_classify_live(now, &drfsr) && drfsr.cards_fused >= 2) {
+            scout_drfsr_format_label(&drfsr, drfsr_label, sizeof(drfsr_label));
+            if (drfsr_label[0]) label = drfsr_label;
+            confidence = "Multi-card fusion";
+        }
         if (SCOUT_NARROW) {
             snprintf(rf_detail, sizeof(rf_detail), "~%u MHz", scout.digital.shown.mhz);
             hint2 = confidence;
@@ -2592,7 +2671,7 @@ static void scout_draw_all(int64_t now) {
                                   "Sweeping control links", "Listening for Remote ID", "Resting to save power"};
     /* Short screens put the phase on the title row instead of the version. */
     const char *phase = phases[scout.all.phase];
-    char zeroed[40];
+    char zeroed[40], drfsr_phase[44];
     if (now < scout_zero.until) phase = "Zeroing: learning signals";
     else if (scout_zero.count) {
         static const char *const short_phases[] = {"Analog", "Digital", "Control", "Remote ID", "Resting"};
@@ -2600,6 +2679,14 @@ static void scout_draw_all(int64_t now) {
         phase = zeroed;
     }
     if (scout_dji_warning()) phase = "DJI link / no RID heard";
+    else if (now >= scout_zero.until) {
+        scout_drfsr_result_t drfsr;
+        if (scout_drfsr_classify_live(now, &drfsr) &&
+            (drfsr.cards_fused >= 2 || drfsr.top_prob_pct[0] >= 45 || drfsr.ambiguous_sibling)) {
+            scout_drfsr_format_label(&drfsr, drfsr_phase, sizeof(drfsr_phase));
+            if (drfsr_phase[0]) phase = drfsr_phase;
+        }
+    }
     /* LiPo boards: the charge replaces the version (portrait); short screens get the icon alone above the phase. */
     int battery = 0;
     bool charging = false;
@@ -3189,16 +3276,30 @@ static bool cyd_ui_command(const char *line) {
         static const char *const phases[] = {"ANALOG", "DIGITAL", "CONTROL", "REMOTEID", "REST"};
         const int64_t now = esp_timer_get_time();
         const bool analog = scout.all.analog_at && now - scout.all.analog_at < SCOUT_ALL_ANALOG_AGE_US;
-        char status[340];
+        char status[420], drfsr_id[36] = "-";
+        scout_drfsr_result_t drfsr = {0};
+        unsigned drfsr_pct = 0, drfsr_cards = 0;
+        if (scout_drfsr_classify_live(now, &drfsr)) {
+            const char *name = scout_drfsr_primary_name(&drfsr);
+            if (name && name[0]) {
+                size_t j = 0;
+                for (; name[j] && j + 1 < sizeof(drfsr_id); ++j)
+                    drfsr_id[j] = name[j] == ' ' ? '_' : name[j];
+                drfsr_id[j] = '\0';
+                drfsr_pct = scout_drfsr_primary_pct(&drfsr);
+                drfsr_cards = drfsr.cards_fused;
+            }
+        }
         int percent = 0;
         bool charging = false;
         const bool battery = scout_battery(&percent,&charging);
-        snprintf(status,sizeof(status),"FPV_SCOUT " SCOUT_BUILD_VERSION " ready=%u mode=ALL phase=%s analog_mhz=%u digital_mhz=%u elrs_hops=%u ctrl_passes=%u remote_reports=%u passes=%u errors=%u heap=%u options=%u battery=%u percent=%d mv=%d ma=%d mah=%lu\n",
+        snprintf(status,sizeof(status),"FPV_SCOUT " SCOUT_BUILD_VERSION " ready=%u mode=ALL phase=%s analog_mhz=%u digital_mhz=%u elrs_hops=%u ctrl_passes=%u remote_reports=%u passes=%u errors=%u heap=%u options=%u battery=%u percent=%d mv=%d ma=%d mah=%lu drfsr=%s drfsr_pct=%u drfsr_cards=%u\n",
                  scout.up,phases[scout.all.phase],analog ? scout_channels[scout.all.analog_channel].mhz : 0,
                  scout.all.digital.shown.mhz,scout.control.elrs_hops,scout.control.passes,scout_rid_recent(now),
                  scout.sweeps,scout.capture_errors,
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
-                 scout_options.crc != 0,battery,percent,scout_meter.mv,scout_meter.ma,(unsigned long)scout_meter.kept.capacity_mah);
+                 scout_options.crc != 0,battery,percent,scout_meter.mv,scout_meter.ma,(unsigned long)scout_meter.kept.capacity_mah,
+                 drfsr_id,drfsr_pct,drfsr_cards);
         reply(status);
         return true;
     }
