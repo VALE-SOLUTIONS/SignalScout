@@ -1,10 +1,10 @@
 {
   "board": "waveshare-c5-touch169",
-  "sourceRef": "888b69c07fa3e4e027bf7e29c2e9d3cc47767b24",
+  "sourceRef": "affc17f1b2f23204ff41a8cd6a3ed3337ae3c9a8",
   "idfVersion": "v6.0.2",
-  "version": "1.28.1",
+  "version": "1.28.2",
   "sdkconfigSha256": "5418a65d54a9eff628c1bffaaa515b989157ec9d6baee7dcfedbe440f385e43e",
   "embeddedPersonalWallpaper": false,
-  "baseline": "Digital video calibration on boards without PSRAM; docs/releases/v1.28.1.md",
+  "baseline": "DJI Mini 3 / O2 detection sensitivity, centering, TDD retries, and DRF-SR fusion; docs/releases/v1.28.2.md",
   "validation": "CI host tests and firmware build passed; exact hardware validation pending."
 }

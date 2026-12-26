@@ -1,10 +1,10 @@
 {
   "board": "nm-cyd-c5",
-  "sourceRef": "888b69c07fa3e4e027bf7e29c2e9d3cc47767b24",
+  "sourceRef": "affc17f1b2f23204ff41a8cd6a3ed3337ae3c9a8",
   "idfVersion": "v6.0.2",
-  "version": "1.28.1",
+  "version": "1.28.2",
   "sdkconfigSha256": "8264f5ce7b6c9aa2f3be86ddda780eb7316708e4df3eb2811cf5343db0fd59a0",
   "embeddedPersonalWallpaper": false,
-  "baseline": "Digital video calibration on boards without PSRAM; docs/releases/v1.28.1.md",
+  "baseline": "DJI Mini 3 / O2 detection sensitivity, centering, TDD retries, and DRF-SR fusion; docs/releases/v1.28.2.md",
   "validation": "CI host tests and firmware build passed; exact hardware validation pending."
 }
