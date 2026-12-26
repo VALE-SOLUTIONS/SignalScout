@@ -1191,7 +1191,13 @@ CONFIG_PARTITION_TABLE_MD5=y
 # SignalScout occupied-video output
 #
 # default:
-# CONFIG_SCOUT_SMARTAUDIO is not set
+CONFIG_SCOUT_SMARTAUDIO=y
+# default:
+CONFIG_SCOUT_SMARTAUDIO_TX_GPIO=8
+# default:
+CONFIG_SCOUT_SMARTAUDIO_ANALOG_CONFIDENCE=70
+# default:
+CONFIG_SCOUT_SMARTAUDIO_DIGITAL_CONTRAST_DB=12
 # end of SignalScout occupied-video output
 
 #

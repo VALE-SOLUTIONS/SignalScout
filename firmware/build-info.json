@@ -1,10 +1,10 @@
 {
   "board": "nm-cyd-c5",
-  "sourceRef": "dd3a1bb2b5544ff90db410510bb0fc26f9e87848",
+  "sourceRef": "888b69c07fa3e4e027bf7e29c2e9d3cc47767b24",
   "idfVersion": "v6.0.2",
-  "version": "1.28.0",
-  "sdkconfigSha256": "3715e5cc553f21f55033b7a9e75617c8d0ee6cf981d4a3325f5ccf8c29f560f1",
+  "version": "1.28.1",
+  "sdkconfigSha256": "8264f5ce7b6c9aa2f3be86ddda780eb7316708e4df3eb2811cf5343db0fd59a0",
   "embeddedPersonalWallpaper": false,
-  "baseline": "Simultaneous warning halo, warning expiry, and expanded Remote ID records; docs/releases/v1.28.0.md",
+  "baseline": "Digital video calibration on boards without PSRAM; docs/releases/v1.28.1.md",
   "validation": "CI host tests and firmware build passed; exact hardware validation pending."
 }

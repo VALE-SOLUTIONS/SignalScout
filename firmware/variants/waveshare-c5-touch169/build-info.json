@@ -1,10 +1,10 @@
 {
   "board": "waveshare-c5-touch169",
-  "sourceRef": "dd3a1bb2b5544ff90db410510bb0fc26f9e87848",
+  "sourceRef": "888b69c07fa3e4e027bf7e29c2e9d3cc47767b24",
   "idfVersion": "v6.0.2",
-  "version": "1.28.0",
+  "version": "1.28.1",
   "sdkconfigSha256": "5418a65d54a9eff628c1bffaaa515b989157ec9d6baee7dcfedbe440f385e43e",
   "embeddedPersonalWallpaper": false,
-  "baseline": "Simultaneous warning halo, warning expiry, and expanded Remote ID records; docs/releases/v1.28.0.md",
+  "baseline": "Digital video calibration on boards without PSRAM; docs/releases/v1.28.1.md",
   "validation": "CI host tests and firmware build passed; exact hardware validation pending."
 }
