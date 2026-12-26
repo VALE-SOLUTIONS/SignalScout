@@ -2,7 +2,7 @@ name: Check scanner firmware
 on:
   pull_request:
     branches: [main]
-    paths: ['firmware-src/**', 'tools/test_rust*', '.github/workflows/check-firmware.yml']
+    paths: ['firmware-src/**', 'tools/test_rust*', 'tools/test_digital_calibration.py', '.github/workflows/check-firmware.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,6 +14,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup default 1.100.0
       - run: sh tools/test_rust.sh
+      - run: python3 tools/test_digital_calibration.py
       - run: python3 tools/field-test/test_metrics.py
       - run: python3 tools/control-links/test_gen_link_profiles.py
       - run: python3 tools/test_signal_log_storage.py

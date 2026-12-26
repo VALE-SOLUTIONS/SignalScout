@@ -142,7 +142,12 @@ reports activity without decoding digital video.
 **DJI-like link** marks the 15 kHz OFDM timing of DJI OcuSync links before O4,
 checked from 5.725 to 5.850 GHz. LTE equipment in the same band uses the same
 timing and can trigger it. This check has passed synthetic tests and a real DJI
-Mini 3 recording (RFUAV), and has not yet been tried on a live older DJI drone.
+Mini 3 O2 recording (RFUAV), and has not yet been tried on a live older DJI drone.
+The label does not distinguish OcuSync generations or identify an aircraft model.
+A 2.4 GHz DJI link is checked separately by Control Link Scanner.
+Published DJI band support is not detector coverage: for example, DJI lists a
+region-dependent 5.1 GHz band for the [Mini 4 Pro](https://www.dji.com/mini-4-pro/specs)
+that this digital scanner does not cover.
 
 The O4 timing check uses the 30 kHz spacing reported by
 [ESPsoup](https://github.com/pit711/ESPsoup).
