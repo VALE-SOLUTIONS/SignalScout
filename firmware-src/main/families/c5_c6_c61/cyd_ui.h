@@ -891,8 +891,9 @@ static void scout_cal_begin(void) {
     const int64_t now = esp_timer_get_time();
     if (cal->tool != SCOUT_CAL_RID && !cal->baseline_ready) {
         if (cal->tool == SCOUT_CAL_DIGITAL) {
+            /* The LCD 1.47 has no PSRAM; this small baseline only needs byte-addressable RAM. */
             if (!cal->quiet_plot)
-                cal->quiet_plot = heap_caps_malloc(sizeof(scout.spectrum_plot), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+                cal->quiet_plot = heap_caps_malloc(sizeof(scout.spectrum_plot), MALLOC_CAP_8BIT);
             if (!cal->quiet_plot) {
                 scout_cal_finish(false);
                 return;

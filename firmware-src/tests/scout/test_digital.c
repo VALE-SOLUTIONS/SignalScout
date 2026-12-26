@@ -153,6 +153,6 @@ int main(int argc, char **argv) {
     static const char *const o4_files[] = {"o4_avata2_bw10","o4_avata2_bw20","o4_avata2_bw40","o4_avata2_bw60","o4_mini4_pro_bw10","o4_mini4_pro_bw20"};
     for (unsigned i = 0; i < sizeof(o4_files)/sizeof(o4_files[0]); i++) test_real_timing(o4_files[i],SCOUT_TIMING_O4);
     test_real_timing("o3_mini3_bw10",SCOUT_TIMING_DJI_15);
-    puts("PASS: real O4 (Avata 2, Mini 4 Pro) and O3 (Mini 3) windows from RFUAV");
+    puts("PASS: real O4 (Avata 2, Mini 4 Pro) and DJI_15 (Mini 3 O2) windows from RFUAV");
     puts("PASS: RF shape, synthetic O4 and Avatar timing, noise rejection, repeat evidence and alert expiry");
 }

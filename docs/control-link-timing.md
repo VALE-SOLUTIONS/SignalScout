@@ -47,7 +47,7 @@ xng measured a 142.7 us symbol on Avata 2 and Mini 4 Pro, while `scout_rf_timing
 - the active-sample autocorrelation (`tools/control-links/o4_lags.py`) peaks at both 33.33 us and
   142.7 us, with side lags at 126.05 and 159.38 us: the 142.7 us structure is real and sits
   alongside the 30 kHz symbol rather than replacing it;
-- a DJI Mini 3 (O3) recording shows 66.67 us only and tags DJI-like in 39 of 86 windows, never O4.
+- a DJI Mini 3 ([O2 per DJI](https://www.dji.com/mini-3/specs)) recording shows 66.67 us only and tags DJI-like in 39 of 86 windows, never O4.
 
 So the O4 check stands and was not changed. The 142.7 us lag could later separate O4 from 5G NR-U,
 which also uses 30 kHz spacing. The test windows are in `test/captures/digital/`.

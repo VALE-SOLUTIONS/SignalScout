@@ -8,7 +8,7 @@ every window with the right profile when all profiles are armed.
 |---|---|---|
 | `o4_avata2_bw10/20/40/60.cs8` | DJI Avata 2, O4, 10/20/40/60 MHz video | O4 (33.3 us) |
 | `o4_mini4_pro_bw10/20.cs8` | DJI Mini 4 Pro, O4, 10/20 MHz video | O4 (33.3 us) |
-| `o3_mini3_bw10.cs8` | DJI Mini 3, O3 | DJI_15 (66.7 us) |
+| `o3_mini3_bw10.cs8` | DJI Mini 3, [O2 per DJI](https://www.dji.com/mini-3/specs) | DJI_15 (66.7 us) |
 
 ## Source and license
 
