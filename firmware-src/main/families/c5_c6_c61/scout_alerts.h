@@ -793,7 +793,7 @@ static void scout_battery_warn(int64_t now) {
 
 /* Last warning, retained until tapped or restarted. The edge/warble alone indicate fresh RF. */
 static void scout_threat_draw(void) {
-    static char shown[64];
+    static SCOUT_ALERT_RAM char shown[64];
     char text[64];
     static const uint16_t colours[] = {0, CYD_RGB(255,210,0), CYD_RGB(255,120,0), CYD_RGB(0,230,90), CYD_RGB(40,110,255)};
     const bool hidden = scout_dark || scout.page == SCOUT_MENU || scout.page == SCOUT_BENCH || scout_full_view ||

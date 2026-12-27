@@ -150,12 +150,12 @@ static uint8_t scout_opacity;
 static const uint8_t scout_opacity_percent[] = {100, 85, 70, 55, 40};
 #define SCOUT_OPACITY_COUNT (sizeof(scout_opacity_percent) / sizeof(scout_opacity_percent[0]))
 static unsigned scout_led_analog_hz;
-static int64_t scout_digital_hit_at, scout_hits_at[CYD_SIGNAL_REMOTE_ID + 1];
-static uint32_t scout_hit_count[CYD_SIGNAL_REMOTE_ID + 1];
+static SCOUT_ALERT_RAM int64_t scout_digital_hit_at, scout_hits_at[CYD_SIGNAL_REMOTE_ID + 1];
+static SCOUT_ALERT_RAM uint32_t scout_hit_count[CYD_SIGNAL_REMOTE_ID + 1];
 static uint16_t scout_digital_hit_mhz;
 static uint8_t scout_digital_hit_kind;
 /* Warning memory is deliberately separate from the live receive indicators. RAM only. */
-static struct { char label[44]; unsigned kind; int64_t at; } scout_warning;
+static SCOUT_ALERT_RAM struct { char label[44]; unsigned kind; int64_t at; } scout_warning;
 static void scout_warning_ack(void);
 static void scout_warning_text(char *out, size_t size, int64_t now) {
     if (!scout_warning.at) { out[0] = 0; return; }
@@ -4125,7 +4125,7 @@ static void scout_all_background(int64_t now) {
 /* LED colours and Geiger rates for the current detections. A scanner page shows its own signal types;
  * elsewhere every type counts. Types that are active together take turns (cyd_turn.h). */
 static void scout_indicator_update(int64_t now) {
-    static int64_t consumed[4], rid_consumed[SCOUT_RID_CAPACITY];
+    static SCOUT_ALERT_RAM int64_t consumed[4], rid_consumed[SCOUT_RID_CAPACITY];
     unsigned hits = 0;
     unsigned hz[CYD_SIGNAL_REMOTE_ID + 1] = {0};
     if (scout.page == SCOUT_SCAN_PAGE) hz[CYD_SIGNAL_ANALOG] = scout_led_analog_hz;
