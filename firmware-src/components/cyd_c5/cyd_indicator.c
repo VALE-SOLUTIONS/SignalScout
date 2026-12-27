@@ -151,8 +151,8 @@ static _Atomic int64_t last_at;
 unsigned cyd_indicator_halo(int64_t *at_us) {
     const unsigned test = atomic_load(&test_kind);
     *at_us = atomic_load(&last_at);
-    /* Test alerts adds one halo colour each stage. Live colours use the current rates,
-     * so a lost signal leaves the halo even if the pulse is still fading. */
+    /* Test alerts adds one halo colour each stage. Receive mode exposes the last actual
+     * pulse's colours and timestamp; the UI fades it without restarting from a cached track. */
     return test ? (1u << test) - 1u : atomic_load(&receive_driven) ?
         atomic_load(&pulse_mask) : cyd_turn_mask(atomic_load(&rates_now));
 }

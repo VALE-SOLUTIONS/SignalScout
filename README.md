@@ -119,7 +119,7 @@ Tap a card to open its scanner for detail; leaving it puts the menu back to scan
 
 These 1.21 screenshots use the Waveshare 1.69 layout with a demo R5 signal and grayscale test bars. The spoken callouts are audio; the screenshots show the visible detection and confirmation states.
 
-1. The Analog Video card turns yellow and shows **R5 / 5806 MHz**. The screen edge flashes yellow and the Geiger clicks speed up as the signal gets stronger.
+1. The Analog Video card turns yellow and shows **R5 / 5806 MHz**. The screen edge and selected click sound pulse when fresh accepted detections arrive.
 
    <p><img src="docs/img/1.21.0/walkthrough/scout-example-detected.png" width="240" alt="1.21 main menu showing R5 at 5806 MHz with a yellow analog alert and screen-edge flash"></p>
 

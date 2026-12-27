@@ -159,8 +159,11 @@ static void scout_warning_ack(void);
 static void scout_warning_text(char *out, size_t size, int64_t now) {
     if (!scout_warning.at) { out[0] = 0; return; }
     const unsigned age = now > scout_warning.at ? (unsigned)((now - scout_warning.at) / 1000000) : 0;
-    if (age < 60) snprintf(out, size, "%.26s / last %us", scout_warning.label, age);
-    else snprintf(out, size, "%.26s / last %um", scout_warning.label, age / 60);
+    const int available = cyd_width() - (scout.page == SCOUT_MENU ? 32 : CYD_PIN_TP_IRQ >= 0 ? 80 : 16);
+    for (int length = 26; length >= 4; --length) {
+        snprintf(out, size, "%.*s / last %u%s", length, scout_warning.label, age < 60 ? age : age / 60, age < 60 ? "s" : "m");
+        if (cyd_label_width(out,CYD_FONT_SMALL) <= available) break;
+    }
 }
 
 static scout_channel_t scout_current_channel(void) {
@@ -1179,9 +1182,9 @@ static void scout_manual_log_tick(int64_t now) {
 static void scout_input(void) {
     int x, y;
     bool down = scout_touch_gate(cyd_touch(&x, &y), &x, &y);   /* taps on release; 1.5 s hold = mute; dark screen rules */
-    if (down && !scout_swipe && scout_warning.at &&
+    if (down && !scout_swipe && scout_warning.at && !scout_full_view && !scout.video_full && !scout.tuner_open && scout.page != SCOUT_BENCH &&
         ((scout.page == SCOUT_MENU && y >= (SCOUT_SHORT ? 6 : 30) && y < (SCOUT_SHORT ? 32 : 53)) ||
-         (scout.page != SCOUT_MENU && x >= (SCOUT_TOUCH ? 72 : 8) && y >= 6 && y < 34))) {
+         (scout.page != SCOUT_MENU && x >= (CYD_PIN_TP_IRQ >= 0 ? 72 : 8) && y >= 6 && y < 34))) {
         scout_warning_ack();
         return;
     }
@@ -2752,9 +2755,9 @@ static void scout_draw_all(int64_t now) {
         SCOUT_SHORT ? (scout_bg_label_t){width-16-cyd_label_width(phase,CYD_FONT_SMALL),14,phase,muted,CYD_FONT_SMALL} :
             /* Narrow (172 px): an 8 px margin keeps the version clear of the 106-px "SignalScout" title. */
             (scout_bg_label_t){corner_x,14,corner,on_battery ? battery_color : muted,CYD_FONT_SMALL},
-        {16,35,SCOUT_SHORT ? "" : phase,muted,CYD_FONT_SMALL},
+        {16,35,SCOUT_SHORT ? "" : phase,warning[0] ? CYD_RGB(255,192,96) : muted,CYD_FONT_SMALL},
         SCOUT_SHORT ? (scout_bg_label_t){127,14,clock,white,CYD_FONT_SMALL} :
-            (scout_bg_label_t){width-16-cyd_label_width(clock,CYD_FONT_SMALL),35,SCOUT_NARROW ? "" : clock,white,CYD_FONT_SMALL},
+            (scout_bg_label_t){width-16-cyd_label_width(clock,CYD_FONT_SMALL),35,SCOUT_NARROW || warning[0] ? "" : clock,white,CYD_FONT_SMALL},
     };
     /* Narrow panels split each result over two lines instead of "label / MHz". */
     char analog[24] = "", digital[40] = "", digital_mhz[16] = "", remote[28] = "";
