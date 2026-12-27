@@ -26,6 +26,8 @@ static rmt_channel_handle_t channel;
 static rmt_encoder_handle_t encoder;
 static esp_timer_handle_t timer;
 static atomic_uint rates_now;   /* cyd_turn.h: flashes per second, 8 bits per kind */
+static atomic_uint pending_hits, pulse_mask;
+static atomic_bool receive_driven;
 static atomic_bool led_on = true, sound_on, test_requested;
 /* One immutable frame per colour (index = cyd_signal_t, 0 = off), GRB wire order. On the heap:
  * static data must end below the RF dump bank, and boards without PSRAM have bytes to spare there. */
@@ -151,7 +153,8 @@ unsigned cyd_indicator_halo(int64_t *at_us) {
     *at_us = atomic_load(&last_at);
     /* Test alerts adds one halo colour each stage. Live colours use the current rates,
      * so a lost signal leaves the halo even if the pulse is still fading. */
-    return test ? (1u << test) - 1u : cyd_turn_mask(atomic_load(&rates_now));
+    return test ? (1u << test) - 1u : atomic_load(&receive_driven) ?
+        atomic_load(&pulse_mask) : cyd_turn_mask(atomic_load(&rates_now));
 }
 
 static void tick(void *unused) {
@@ -161,11 +164,25 @@ static void tick(void *unused) {
     static unsigned flash, beep, beep_age, beep_base, beep_pack;
     static cyd_turn_t turn;
     static bool turn_flash;
+    static unsigned pulse_kind;
     const int64_t now = esp_timer_get_time();
     if (atomic_exchange(&test_requested, false)) test_start = now;
     const uint32_t rates = atomic_load(&rates_now);
     if (cyd_turn_step(&turn, rates, now)) turn_flash = true;
     unsigned kind = turn.kind, hz = cyd_turn_rate(rates, kind);
+    const bool live = atomic_load(&receive_driven);
+    const unsigned hits = atomic_exchange(&pending_hits, 0);
+    if (live) {
+        kind = pulse_kind;
+        if (hits && !flash) {
+            /* Rotate priority when several kinds arrive together. No backlog after RF stops. */
+            for (unsigned n = 1; n <= CYD_SIGNAL_REMOTE_ID; ++n) {
+                const unsigned k = (pulse_kind + n - 1) % CYD_SIGNAL_REMOTE_ID + 1;
+                if (hits & (1u << (k - 1))) { kind = k; break; }
+            }
+        }
+        hz = hits ? 1 : 0;
+    }
     bool led = atomic_load(&led_on);
     if (test_start) {
         const int64_t elapsed = now - test_start;
@@ -175,10 +192,12 @@ static void tick(void *unused) {
     atomic_store(&test_kind, test_start ? kind : 0);
     bool new_flash = false;
     if (flash) --flash;
-    else if (kind && hz && (turn_flash || esp_random() % TICK_HZ < hz)) {   /* p = rate / 120 per tick */
+    else if (kind && hz && ((live && !test_start) ? hits != 0 : (turn_flash || esp_random() % TICK_HZ < hz))) {
         turn_flash = false;
         flash = FLASH_TICKS;
         new_flash = true;
+        pulse_kind = kind;
+        atomic_store(&pulse_mask, live && !test_start ? hits : 1u << (kind - 1));
         atomic_store(&last_at, now);
         if (atomic_load(&sound_on) && buzzer_pin >= 0) {
             beep_pack = atomic_load(&click_pack);
@@ -247,10 +266,17 @@ fail:
 }
 
 void cyd_indicator_signals(const unsigned *rate_hz) {
+    atomic_store(&receive_driven, false);
+    atomic_store(&pending_hits, 0);
+    atomic_store(&pulse_mask, 0);
     uint32_t rates = 0;
     for (unsigned k = CYD_SIGNAL_ANALOG; rate_hz && k <= CYD_SIGNAL_REMOTE_ID; k++)
         rates |= (uint32_t)(rate_hz[k] > 30 ? 30 : rate_hz[k]) << (8 * (k - 1));
     atomic_store(&rates_now, rates);
+}
+void cyd_indicator_hits(unsigned mask) {
+    atomic_store(&receive_driven, true);
+    atomic_fetch_or(&pending_hits, mask & 15u);
 }
 void cyd_indicator_enable(bool led, bool sound) {
     atomic_store(&led_on, led);

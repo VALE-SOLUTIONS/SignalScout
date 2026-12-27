@@ -150,6 +150,17 @@ static uint8_t scout_opacity;
 static const uint8_t scout_opacity_percent[] = {100, 85, 70, 55, 40};
 #define SCOUT_OPACITY_COUNT (sizeof(scout_opacity_percent) / sizeof(scout_opacity_percent[0]))
 static unsigned scout_led_analog_hz;
+static int64_t scout_digital_hit_at, scout_hits_at[CYD_SIGNAL_REMOTE_ID + 1];
+static uint16_t scout_digital_hit_mhz;
+/* Warning memory is deliberately separate from the live receive indicators. RAM only. */
+static struct { char label[44]; unsigned kind; int64_t at; } scout_warning;
+static void scout_warning_ack(void);
+static void scout_warning_text(char *out, size_t size, int64_t now) {
+    if (!scout_warning.at) { out[0] = 0; return; }
+    const unsigned age = now > scout_warning.at ? (unsigned)((now - scout_warning.at) / 1000000) : 0;
+    if (age < 60) snprintf(out, size, "%.26s / last %us", scout_warning.label, age);
+    else snprintf(out, size, "%.26s / last %um", scout_warning.label, age / 60);
+}
 
 static scout_channel_t scout_current_channel(void) {
     if (scout.manual_mhz) return (scout_channel_t){"Custom", scout.manual_mhz};
@@ -1166,6 +1177,12 @@ static void scout_manual_log_tick(int64_t now) {
 static void scout_input(void) {
     int x, y;
     bool down = scout_touch_gate(cyd_touch(&x, &y), &x, &y);   /* taps on release; 1.5 s hold = mute; dark screen rules */
+    if (down && !scout_swipe && scout_warning.at &&
+        ((scout.page == SCOUT_MENU && y >= (SCOUT_SHORT ? 6 : 30) && y < (SCOUT_SHORT ? 32 : 53)) ||
+         (scout.page != SCOUT_MENU && x >= (SCOUT_TOUCH ? 72 : 8) && y >= 6 && y < 34))) {
+        scout_warning_ack();
+        return;
+    }
     if (scout_plot_tap_at && esp_timer_get_time() - scout_plot_tap_at >= SCOUT_DOUBLE_TAP_US) {
         scout_plot_tap_at = 0;   /* no second tap: it was a single one */
         if (scout.page == SCOUT_SCAN_PAGE && !scout_full_view) scout_navigation_action(SCOUT_NAV_SCAN_DISPLAY);
@@ -1602,6 +1619,10 @@ static void scout_rf_probe(unsigned centre) {
     const bool friendly = !cal_digital && (scout_friendly_analog_near(refined_mhz,probed) ||
                           scout_friendly(CYD_SIGNAL_DIGITAL,refined_mhz,scout_digital_level(&hit),probed));
     if (friendly && (menu || best->kind)) return;
+    if (!cal_digital && !friendly) {
+        scout_digital_hit_at = probed;
+        scout_digital_hit_mhz = refined_mhz;
+    }
     const bool replace = best->kind && !friendly && !cal_digital &&
                          scout_friendly(CYD_SIGNAL_DIGITAL,best->mhz,scout_digital_level(best),probed);
     const bool named = kind > SCOUT_RF_UNKNOWN, best_named = best->kind > SCOUT_RF_UNKNOWN;
@@ -2706,6 +2727,9 @@ static void scout_draw_all(int64_t now) {
         }
     }
     /* LiPo boards: the charge replaces the version (portrait); short screens get the icon alone above the phase. */
+    char warning[64];
+    scout_warning_text(warning, sizeof(warning), now);
+    if (warning[0]) phase = warning;
     int battery = 0;
     bool charging = false;
     const bool on_battery = scout_battery(&battery, &charging);
@@ -3776,7 +3800,7 @@ static void scout_control_capture(int64_t now) {
                 if (mhz >= 2400 && mhz <= 2484) {
                     /* Center the candidate channel at DC and take up to 4 short captures (~1.6 ms)
                      * to span O2/O3/O4 TDD slots. Two independent OFDM timing locks confirm immediately,
-                     * and a second lock on a hopped 2.4 GHz channel also confirms (no LTE in 2.4 ISM). */
+                     * or a later lock on the same centre and timing profile confirms. */
                     frequency_mhz = mhz;
                     rx_ready = false;
                     prepare_rx();
@@ -3789,17 +3813,20 @@ static void scout_control_capture(int64_t now) {
                             break;
                         }
                         const uint32_t match = scout_rf_timing(DUMP_BUF,FPV_SAMPLES,SCOUT_TIMING_O4 | SCOUT_TIMING_DJI_15,&quality);
-                        if (match) {
+                        if (match == SCOUT_TIMING_O4 || match == SCOUT_TIMING_DJI_15) {
+                            if (last_match && last_match != match) hits = 0;
                             hits++;
                             last_match = match;
                             if (quality.coherence >= best_q.coherence) best_q = quality;
                         }
                     }
                     if (hits) {
+                        const bool same = c->dji_matches && c->dji_timing == last_match &&
+                                          scout_rf_near(c->dji_mhz,mhz) && now-c->dji_at < SCOUT_CONTROL_AGE_US;
+                        c->dji_matches = (hits >= 2 || same) ? 2 : 1;
                         c->dji_mhz = (uint16_t)mhz;
                         c->dji_width_khz = (uint16_t)shape.width_khz;
                         c->dji_timing = (uint8_t)last_match;
-                        c->dji_matches = (hits >= 2 || c->dji_matches >= 1) ? 2 : 1;
                         c->dji_at = now;
                         scout_control_measure(&c->dji,best_q);
                     }
@@ -4074,6 +4101,8 @@ static void scout_all_background(int64_t now) {
 /* LED colours and Geiger rates for the current detections. A scanner page shows its own signal types;
  * elsewhere every type counts. Types that are active together take turns (cyd_turn.h). */
 static void scout_indicator_update(int64_t now) {
+    static int64_t consumed[4], rid_consumed[SCOUT_RID_CAPACITY];
+    unsigned hits = 0;
     unsigned hz[CYD_SIGNAL_REMOTE_ID + 1] = {0};
     if (scout.page == SCOUT_SCAN_PAGE) hz[CYD_SIGNAL_ANALOG] = scout_led_analog_hz;
     else if (scout.all.analog_at && now - scout.all.analog_at < SCOUT_ALL_ANALOG_AGE_US)
@@ -4099,7 +4128,42 @@ static void scout_indicator_update(int64_t now) {
     for (unsigned k = CYD_SIGNAL_ANALOG; k <= CYD_SIGNAL_REMOTE_ID; ++k)
         if ((scout.page == SCOUT_SCAN_PAGE && k > CYD_SIGNAL_DIGITAL) || (scout.page == SCOUT_CONTROL && k != CYD_SIGNAL_CONTROL) ||
             (scout.page == SCOUT_REMOTE_ID && k != CYD_SIGNAL_REMOTE_ID)) hz[k] = 0;
-    cyd_indicator_signals(hz);
+    /* Track/identity grace periods still serve the cards and classifier. Only new receive
+     * timestamps can pulse the edge/LED/warble; no random pulses from those retained tracks. */
+    const int64_t analog_at = scout.page == SCOUT_SCAN_PAGE ? scout.scan.last_sync : scout.all.analog_at;
+    if (scout_hit_new(&consumed[0], analog_at, now) && hz[CYD_SIGNAL_ANALOG]) hits |= 1u;
+    if (scout_hit_new(&consumed[1], scout_digital_hit_at, now) && hz[CYD_SIGNAL_DIGITAL] &&
+        scout_rf_near(scout_digital_hit_mhz, rf.mhz)) hits |= 2u;
+    /* Check both sources independently so a friendly ELRS hit cannot pulse for a stale DJI track. */
+    const bool elrs_hit = scout_hit_new(&consumed[2], c->elrs_at, now);
+    const bool dji_hit = scout_hit_new(&consumed[3], c->dji_at, now);
+    if (hz[CYD_SIGNAL_CONTROL] &&
+        ((elrs_hit && c->elrs_hops >= 2 && !scout_friendly(CYD_SIGNAL_CONTROL,1,scout_control_level(c->elrs.dbfs),now)) ||
+         (dji_hit && c->dji_matches >= 2 && !scout_friendly(CYD_SIGNAL_CONTROL,2,scout_control_level(c->dji.dbfs),now)))) hits |= 4u;
+    for (unsigned i = 0; scout_rid && i < SCOUT_RID_CAPACITY; ++i)
+        if (scout_hit_new(&rid_consumed[i],scout_rid->aircraft[i].seen,now) && hz[CYD_SIGNAL_REMOTE_ID] &&
+            scout_rid_wanted(&scout_rid->aircraft[i],now)) hits |= 8u;
+    for (unsigned k = CYD_SIGNAL_ANALOG; k <= CYD_SIGNAL_REMOTE_ID; ++k)
+        if (hits & (1u << (k - 1))) scout_hits_at[k] = now;
+    if (hits) {
+        unsigned kind = 0, key = 0, level = 0;
+        for (unsigned k = CYD_SIGNAL_ANALOG; k <= CYD_SIGNAL_REMOTE_ID; ++k) {
+            unsigned candidate_key;
+            const unsigned candidate_level = scout_alert_level(k,now,&candidate_key);
+            if ((hits & (1u << (k - 1))) && candidate_level >= level) {
+                kind = k; key = candidate_key; level = candidate_level;
+            }
+        }
+        scout_threat_text(scout_warning.label,sizeof(scout_warning.label),kind,key,level);
+        scout_drfsr_result_t result;
+        if (scout_drfsr_classify_live(now,&result) &&
+            (result.cards_fused >= 2 || result.top_prob_pct[0] >= 45 || result.ambiguous_sibling))
+            scout_drfsr_format_label(&result,scout_warning.label,sizeof(scout_warning.label));
+        scout_warning.kind = kind;
+        scout_warning.at = now;
+        scout_redraw_page();
+    }
+    cyd_indicator_hits(hits);
 }
 
 static void scout_page_step(int64_t now);

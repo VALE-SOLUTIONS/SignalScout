@@ -194,7 +194,7 @@ The preset in force is lit. **Advanced** opens every setting on its own row; cha
 | Voice repeat | Single / Continuous / Limited | *Single* = once per contact · *Continuous* = every 10 s · *Limited* = every N minutes |
 | Repeat every | 1 / 2 / 5 / 10 / 15 min | Shown only for *Limited* |
 | Callout style | Detailed / Simple | *Detailed*: "Analog F P V. Likely." · *Simple*: "Analog video signal detected." (no confidence) |
-| Geiger clicks | On / Off | Click rate follows signal quality |
+| Geiger clicks | On / Off | One pulse per fresh, accepted receive event; no simulated clicks from a retained detection |
 | Click sound | Classic / Cricket / Scritch / Warble / Ticking | Short clicks · three quick chirps · raspy chatter · rising and falling notes · short dry ticks |
 | Screen flash | On / Off | Coloured edge flash, like a "hit" indicator |
 | LED | On / Off | Boards with an RGB LED |

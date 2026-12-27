@@ -4,6 +4,15 @@
 #include <stdbool.h>
 #include <stdio.h>
 
+/* Consume each receive timestamp once. Cached tracks, redraws and page changes are not hits.
+ * A delayed UI iteration must not replay old activity as though RF were arriving now. */
+#define SCOUT_HIT_FRESH_US 250000LL
+static inline bool scout_hit_new(int64_t *consumed, int64_t at, int64_t now) {
+    if (!at || at <= *consumed || at > now) return false;
+    *consumed = at;
+    return now - at < SCOUT_HIT_FRESH_US;
+}
+
 /* A held video channel is not a live signal after its sync pulses stop. */
 #define SCOUT_ANALOG_LIVE_US 250000LL
 static inline bool scout_analog_live(int64_t last_sync, int64_t now) {

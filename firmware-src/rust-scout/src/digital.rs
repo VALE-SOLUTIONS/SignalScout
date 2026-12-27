@@ -55,7 +55,17 @@ fn iq(word: u32) -> (i32, i32) {
     (((word << 22) as i32) >> 22, ((word << 12) as i32) >> 22)
 }
 
-fn coherence_diff(samples: &[u32], start: usize, lag: usize, length: usize) -> u32 {
+#[derive(Default)]
+struct Correlation { real: i32, imag: i32, energy: u32 }
+impl Correlation {
+    fn score(&self) -> u32 {
+        let (real, imag) = (self.real.unsigned_abs(), self.imag.unsigned_abs());
+        let magnitude = real.max(imag) + 3 * real.min(imag) / 8;
+        if self.energy == 0 { 0 } else { (magnitude * 20 / (self.energy / 10).max(1)).min(100) }
+    }
+}
+
+fn coherence_diff(samples: &[u32], start: usize, lag: usize, length: usize) -> Correlation {
     let (mut real, mut imag, mut energy) = (0i32, 0i32, 0u32);
     for index in (start..start + length).step_by(4) {
         let (i, q) = iq(samples[index]);
@@ -68,15 +78,12 @@ fn coherence_diff(samples: &[u32], start: usize, lag: usize, length: usize) -> u
         imag += b * c - a * d;
         energy += (a * a + b * b + c * c + d * d) as u32;
     }
-    let (real, imag) = (real.unsigned_abs(), imag.unsigned_abs());
-    let magnitude = real.max(imag) + 3 * real.min(imag) / 8;
-    // At most 86 terms with signed I/Q differences halved above.
-    if energy == 0 { 0 } else { (magnitude * 20 / (energy / 10).max(1)).min(100) }
+    Correlation { real, imag, energy }
 }
 
 /// 2-tap low-pass + DC-removed coherence. Recovers ~12-14 dB of SNR on centered 10-20 MHz
 /// links (such as DJI Mini 3 O2 at 40 MS/s) where 1-z^-1 differentiation amplifies out-of-band noise.
-fn coherence_lp2_dc(samples: &[u32], start: usize, lag: usize, length: usize) -> u32 {
+fn coherence_lp2_dc(samples: &[u32], start: usize, lag: usize, length: usize) -> Correlation {
     let (mut sa_i, mut sa_q, mut sb_i, mut sb_q, mut count) = (0i32, 0i32, 0i32, 0i32, 0i32);
     for index in (start..start + length).step_by(4) {
         let (i, q) = iq(samples[index]);
@@ -89,7 +96,7 @@ fn coherence_lp2_dc(samples: &[u32], start: usize, lag: usize, length: usize) ->
         sb_q += (next_q + next_prev_q) / 2;
         count += 1;
     }
-    if count == 0 { return 0; }
+    if count == 0 { return Correlation::default(); }
     let (ma_i, ma_q, mb_i, mb_q) = (sa_i / count, sa_q / count, sb_i / count, sb_q / count);
     let (mut real, mut imag, mut energy) = (0i32, 0i32, 0u32);
     for index in (start..start + length).step_by(4) {
@@ -103,9 +110,7 @@ fn coherence_lp2_dc(samples: &[u32], start: usize, lag: usize, length: usize) ->
         imag += b * c - a * d;
         energy += (a * a + b * b + c * c + d * d) as u32;
     }
-    let (real, imag) = (real.unsigned_abs(), imag.unsigned_abs());
-    let magnitude = real.max(imag) + 3 * real.min(imag) / 8;
-    if energy == 0 { 0 } else { (magnitude * 20 / (energy / 10).max(1)).min(100) }
+    Correlation { real, imag, energy }
 }
 
 fn matches_timing_with(
@@ -113,31 +118,41 @@ fn matches_timing_with(
     lag: usize,
     period: usize,
     prefix: usize,
-    eval: fn(&[u32], usize, usize, usize) -> u32,
+    symbols: usize,
+    eval: fn(&[u32], usize, usize, usize) -> Correlation,
 ) -> u32 {
     let length = 3 * prefix / 4;
-    let needed = 2 * period + lag + length;
+    let needed = (symbols - 1) * period + lag + length;
     if samples.len() <= needed { return 0; }
     let limit = samples.len() - needed;
     for start in (1..limit).step_by(prefix / 5) {
         let mut quality = 100;
-        let matched = (0..3).all(|symbol| {
+        let (mut real, mut imag, mut energy) = (0i64, 0i64, 0u64);
+        let matched = (0..symbols).all(|symbol| {
             let at = start + symbol * period;
             let after = at + period / 2;
             let guard = if after + lag + length <= samples.len() { after } else { at - period / 2 };
-            let on_prefix = eval(samples, at, lag, length);
+            let correlation = eval(samples, at, lag, length);
+            real += i64::from(correlation.real);
+            imag += i64::from(correlation.imag);
+            energy += u64::from(correlation.energy);
+            let on_prefix = correlation.score();
             quality = quality.min(on_prefix);
-            on_prefix >= 68 && on_prefix >= 30 + eval(samples, guard, lag, length)
+            on_prefix >= 68 && on_prefix >= 30 + eval(samples, guard, lag, length).score()
         });
-        if matched { return quality; }
+        // A real CP has a consistent complex phase across symbols (carrier offset).
+        // Magnitude-only checks can accept unrelated correlations in ambient RF.
+        let (real, imag) = (real.unsigned_abs(), imag.unsigned_abs());
+        let magnitude = real.max(imag) + 3 * real.min(imag) / 8;
+        if matched && magnitude * 20 / (energy / 10).max(1) >= 68 { return quality; }
     }
     0
 }
 
-fn matches_timing(samples: &[u32], lag: usize, period: usize, prefix: usize) -> u32 {
-    let diff = matches_timing_with(samples, lag, period, prefix, coherence_diff);
+fn matches_timing(samples: &[u32], lag: usize, period: usize, prefix: usize, symbols: usize) -> u32 {
+    let diff = matches_timing_with(samples, lag, period, prefix, symbols, coherence_diff);
     if diff != 0 { return diff; }
-    matches_timing_with(samples, lag, period, prefix, coherence_lp2_dc)
+    matches_timing_with(samples, lag, period, prefix, symbols, coherence_lp2_dc)
 }
 
 #[repr(C)]
@@ -147,8 +162,8 @@ pub struct Quality {
     pub coherence: u32,
 }
 
-/// Look for three symbols whose cyclic prefix repeats, with an off-prefix
-/// comparison to reject CW and strongly correlated narrow signals.
+/// Four phase-consistent symbols for O4/pre-O4 DJI, three for Avatar (longer symbols
+/// in the same capture). Off-prefix comparisons reject CW and narrow signals.
 #[no_mangle]
 pub unsafe extern "C" fn scout_rf_timing(samples: *const u32, n: usize, profiles: u32, quality: *mut Quality) -> u32 {
     let mut quality = quality.as_mut();
@@ -160,7 +175,7 @@ pub unsafe extern "C" fn scout_rf_timing(samples: *const u32, n: usize, profiles
     // symbols at 22.4 MS/s, expressed in Scout's 40 MS/s samples.
     for (flag, lag, period, prefix) in [(1, 1333, 1427, 94), (2, 3657, 4114, 457), (4, 2667, 2854, 188)] {
         if profiles & flag == 0 { continue; }
-        let score = matches_timing(samples, lag, period, prefix);
+        let score = matches_timing(samples, lag, period, prefix, if flag == 2 { 3 } else { 4 });
         if score != 0 {
             found |= flag;
             best = best.max(score);

@@ -307,6 +307,10 @@ static void scout_jamming_step(const int16_t *plot, unsigned n, int64_t now) {
     }
 }
 static void scout_redraw_page(void) { scout_menu_stale = true; scout.dirty = true; }
+static void scout_warning_ack(void) {
+    memset(&scout_warning,0,sizeof(scout_warning));
+    scout_redraw_page();
+}
 
 static void scout_say(uint8_t clip) { if (scout_audio_ok && !scout_stealth) cyd_audio_say(&clip, 1); }
 
@@ -643,6 +647,7 @@ static void scout_alert_voice(int64_t now) {
         const int64_t repeat_us = scout_repeat == SCOUT_REPEAT_CONTINUOUS ? SCOUT_CONTINUOUS_US :
                                   scout_repeat == SCOUT_REPEAT_LIMITED ? scout_repeat_minutes[scout_repeat_min] * 60000000LL : 0;
         const bool repeat = same && repeat_us && now - scout_said[k].spoken >= repeat_us;
+        if (repeat && (!scout_hits_at[k] || now - scout_hits_at[k] >= SCOUT_HIT_FRESH_US)) continue;
         /* Announce a new signal, or the same one coming closer; never a fade (no chatter). */
         if (same && level <= scout_said[k].level && !repeat) { scout_settle[k].at = 0; continue; }
         /* Settle first: a signal usually firms up within a second (hit, then lock), so wait and call
@@ -786,16 +791,15 @@ static void scout_battery_warn(int64_t now) {
     if (scout_out().voice) scout_say(level == 2 ? CYD_VOICE_BATTERY_CRITICAL : CYD_VOICE_BATTERY_LOW);
 }
 
-/* The current threat, in the title bar of every page but the menu (whose cards show it) and full-screen
- * views: a solid pill in the signal's colour, dark text. It goes when the threat does. */
+/* Last warning, retained until tapped or restarted. The edge/warble alone indicate fresh RF. */
 static void scout_threat_draw(void) {
-    static char shown[32];
-    char text[32];
+    static char shown[64];
+    char text[64];
     static const uint16_t colours[] = {0, CYD_RGB(255,210,0), CYD_RGB(255,120,0), CYD_RGB(0,230,90), CYD_RGB(40,110,255)};
     const bool hidden = scout_dark || scout.page == SCOUT_MENU || scout.page == SCOUT_BENCH || scout_full_view ||
                         scout.video_full || scout.tuner_open;
-    scout_threat_text(text, sizeof(text), hidden ? 0 : scout_threat.kind, scout_threat.key, scout_threat.level);
-    if (!hidden && scout_dji_no_rid[scout_threat.kind]) snprintf(text,sizeof(text),"DJI / NO RID HEARD");
+    scout_warning_text(text, sizeof(text), esp_timer_get_time());
+    if (hidden) text[0] = 0;
     const bool jam = !hidden && !text[0] && scout_jamming_active();   /* a drone alert outranks it */
     if (jam) snprintf(text,sizeof(text),"JAMMING");
     const bool changed = strcmp(text, shown) != 0;
@@ -810,7 +814,7 @@ static void scout_threat_draw(void) {
     const int x = SCOUT_TOUCH ? 72 : 8, w = cyd_width() - x - 8;
     const int font = cyd_label_width(text, CYD_FONT_UI) <= w - 12 ? CYD_FONT_UI : CYD_FONT_SMALL;
     const scout_bg_label_t label[] = {{x + (w - cyd_label_width(text, font)) / 2, font == CYD_FONT_UI ? 11 : 14, text, CYD_RGB(10,14,20), font}};
-    scout_pill(x, 6, w, 28, jam ? CYD_RGB(255,96,96) : colours[scout_threat.kind <= CYD_SIGNAL_REMOTE_ID ? scout_threat.kind : 0], label, 1);
+    scout_pill(x, 6, w, 28, jam ? CYD_RGB(255,96,96) : colours[scout_warning.kind <= CYD_SIGNAL_REMOTE_ID ? scout_warning.kind : 0], label, 1);
 }
 
 /* A18 Track: while tracking, a click that comes faster the stronger the tracked signal is. Mute and Stealth apply. */
@@ -822,6 +826,11 @@ static void scout_hunt_click(int64_t now) {
     next_at = now + scout_hunt_interval_us(scout_hunt.rssi - scout.floor_est);
 }
 static void scout_alerts_step(int64_t now) {
+    static int64_t warning_second;
+    if (scout_warning.at && now / 1000000 != warning_second) {
+        warning_second = now / 1000000;
+        scout_redraw_page();
+    }
     if (scout_toast_until && now >= scout_toast_until) { scout_toast_until = 0; scout_redraw_page(); }
     scout_hunt_click(now);
     scout_zero_step(now);
