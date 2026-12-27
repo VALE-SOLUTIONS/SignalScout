@@ -1,10 +1,10 @@
 {
   "board": "waveshare-c5-lcd147",
-  "sourceRef": "affc17f1b2f23204ff41a8cd6a3ed3337ae3c9a8",
+  "sourceRef": "a8efa4c9e5df9bcdc764548e52b8892cc35e93c4",
   "idfVersion": "v6.0.2",
-  "version": "1.28.2",
+  "version": "1.28.4",
   "sdkconfigSha256": "be1a6375d7fa2ba470be71517640c1bc430422a08ca6bbc1f2ac2dbac26f5c61",
   "embeddedPersonalWallpaper": false,
-  "baseline": "DJI Mini 3 / O2 detection sensitivity, centering, TDD retries, and DRF-SR fusion; docs/releases/v1.28.2.md",
+  "baseline": "DJI family tracking across channels, fresh-hit alerts, and display mirroring; docs/releases/v1.28.4.md",
   "validation": "CI host tests and firmware build passed; exact hardware validation pending."
 }

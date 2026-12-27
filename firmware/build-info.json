@@ -1,10 +1,10 @@
 {
   "board": "nm-cyd-c5",
-  "sourceRef": "affc17f1b2f23204ff41a8cd6a3ed3337ae3c9a8",
+  "sourceRef": "a8efa4c9e5df9bcdc764548e52b8892cc35e93c4",
   "idfVersion": "v6.0.2",
-  "version": "1.28.2",
+  "version": "1.28.4",
   "sdkconfigSha256": "8264f5ce7b6c9aa2f3be86ddda780eb7316708e4df3eb2811cf5343db0fd59a0",
   "embeddedPersonalWallpaper": false,
-  "baseline": "DJI Mini 3 / O2 detection sensitivity, centering, TDD retries, and DRF-SR fusion; docs/releases/v1.28.2.md",
+  "baseline": "DJI family tracking across channels, fresh-hit alerts, and display mirroring; docs/releases/v1.28.4.md",
   "validation": "CI host tests and firmware build passed; exact hardware validation pending."
 }
