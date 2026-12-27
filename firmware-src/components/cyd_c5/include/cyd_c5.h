@@ -35,6 +35,8 @@ bool cyd_landscape(void);
 void cyd_set_landscape(bool landscape);
 /* Rotated 180 degrees (board mounted the other way up); touch follows. Saved with the orientation. */
 bool cyd_flipped(void);
+bool cyd_mirrored(void);
+void cyd_set_mirrored(bool mirrored);
 void cyd_set_orientation(bool landscape, bool flipped);
 /* The same without saving it: a view that forces an orientation for a while. */
 void cyd_set_orientation_transient(bool landscape, bool flipped);

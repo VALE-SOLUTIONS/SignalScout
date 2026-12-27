@@ -210,12 +210,15 @@ The preset in force is lit. **Advanced** opens every setting on its own row; cha
 
 ### Display
 
-Open **Settings → Display** for orientation, wallpaper, button opacity, startup page and touch calibration. **USB serial** (Off by default; turn it on for debugging) sends the `SCOUT ...` log lines out the USB port. Crash dumps print either way.
+On the **Waveshare 1.47**, wake the screen and return to the main menu. Hold **BOOT for 2 seconds** and release to advance one step. The four rotations repeat mirrored, then return to normal. Four holds from any position toggle mirroring while keeping the same rotation. The device saves each step.
+
+Open **Settings → Display** on touchscreen boards for orientation, mirroring, wallpaper, button opacity, startup page and touch calibration. **USB serial** (Off by default; turn it on for debugging) sends the `SCOUT ...` log lines out the USB port. Crash dumps print either way.
 
 | Display option | Choices |
 |---|---|
 | Orientation | Portrait / Landscape |
 | Flip 180 | On / Off |
+| Mirror display | Reverses left and right for both the picture and touch. Off by default. Combine with Flip 180 for a vertical reflection. |
 | Wallpaper | Main / All / Off (PNG or animated GIF from microSD; **Next wallpaper image** picks another) |
 | Button opacity | 100 / 85 / 70 / 55 / 40 % |
 | Start page | Menu, a scanner, Spectrum, Signal Log or Settings |

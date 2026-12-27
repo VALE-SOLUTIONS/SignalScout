@@ -663,9 +663,12 @@ static void scout_apply_orientation(bool landscape, bool flipped) {
     scout_open_page(scout.page);  /* rebuild the page for the new size */
     scout.dirty = true;
 }
-/* No-touch boards (one button): Portrait -> Landscape -> Portrait flipped -> Landscape flipped. */
+/* BOOT cycles four rotations, then the same four mirrored on the LCD 1.47. */
 static void scout_next_orientation(void) {
     const unsigned next = ((cyd_landscape() ? 1u : 0u) + (cyd_flipped() ? 2u : 0u) + 1) % 4;
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_LCD147
+    if (next == 0) cyd_set_mirrored(!cyd_mirrored());
+#endif
     scout_apply_orientation(next & 1, next & 2);
 }
 

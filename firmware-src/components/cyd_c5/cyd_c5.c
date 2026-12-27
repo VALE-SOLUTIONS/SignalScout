@@ -33,7 +33,7 @@ static uint16_t *frame_buf;
 static bool frame_open;
 static bool bus_up;
 static bool bl_on, bl_dim;
-static bool display_landscape, display_flipped;
+static bool display_landscape, display_flipped, display_mirrored;
 
 typedef struct { int16_t a0, a1, b0, b1; uint8_t swap, valid; } cyd_cal_t;
 static cyd_cal_t cal;
@@ -224,24 +224,36 @@ bool cyd_flipped(void) { return display_flipped; }
 
 static void lcd_orientation(void) {
     /* MADCTL MY/MX/MV: portrait 00, landscape A0 (MV MY); a 180-degree turn toggles MX and MY. */
-    const uint8_t madctl = display_landscape ? (display_flipped ? 0x60 : 0xA0) : (display_flipped ? 0xC0 : 0x00);
+    uint8_t madctl = display_landscape ? (display_flipped ? 0x60 : 0xA0) : (display_flipped ? 0xC0 : 0x00);
+    /* MV swaps axes, so screen X follows MY in landscape and MX in portrait. */
+    if (display_mirrored) madctl ^= display_landscape ? 0x80 : 0x40;
     lcd_cmd(0x36, &madctl, 1);
 }
 
-void cyd_set_orientation(bool landscape, bool flipped) {
-    if (display_landscape == landscape && display_flipped == flipped) return;
-    display_landscape = landscape;
-    display_flipped = flipped;
+static void save_orientation(void) {
     lcd_orientation();
     nvs_handle_t h;
     esp_err_t err = nvs_open("cyd", NVS_READWRITE, &h);
     if (err == ESP_OK) {
-        err = nvs_set_u8(h, "landscape", landscape);
-        if (err == ESP_OK) err = nvs_set_u8(h, "flip", flipped);
+        err = nvs_set_u8(h, "landscape", display_landscape);
+        if (err == ESP_OK) err = nvs_set_u8(h, "flip", display_flipped);
+        if (err == ESP_OK) err = nvs_set_u8(h, "mirror", display_mirrored);
         if (err == ESP_OK) err = nvs_commit(h);
         nvs_close(h);
     }
     if (err != ESP_OK) printf("SCOUT display preference save failed: %d\n", (int)err);
+}
+bool cyd_mirrored(void) { return display_mirrored; }
+void cyd_set_mirrored(bool mirrored) {
+    if (display_mirrored == mirrored) return;
+    display_mirrored = mirrored;
+    save_orientation();
+}
+void cyd_set_orientation(bool landscape, bool flipped) {
+    if (display_landscape == landscape && display_flipped == flipped) return;
+    display_landscape = landscape;
+    display_flipped = flipped;
+    save_orientation();
 }
 void cyd_set_landscape(bool landscape) { cyd_set_orientation(landscape, display_flipped); }
 void cyd_set_orientation_transient(bool landscape, bool flipped) {
@@ -619,6 +631,10 @@ static bool tp_raw(int *rx, int *ry) {
     return down;
 }
 
+static void mirror_touch_x(int *x) {
+    if (display_mirrored) *x = cyd_width() - 1 - *x;
+}
+
 /* Keep landscape calibration in its original coordinate system. */
 static void touch_display_point(int *x, int *y) {
     /* Landscape calibration is mirrored; a flipped panel mirrors once more. */
@@ -626,6 +642,7 @@ static void touch_display_point(int *x, int *y) {
         *x = cyd_width() - 1 - *x;
         *y = cyd_height() - 1 - *y;
     }
+    mirror_touch_x(x);
 }
 
 bool cyd_touch(int *x, int *y) {
@@ -643,6 +660,7 @@ bool cyd_touch(int *x, int *y) {
     } else {                         /* MADCTL 60: MV + MX */
         *x = ry; *y = CYD_W - 1 - rx;
     }
+    mirror_touch_x(x);
     return true;
 #endif
     if (!tp_raw(&rx, &ry)) return false;
@@ -760,6 +778,7 @@ static esp_err_t cyd_init_panel(void (*setup)(void), bool light) {
     if (nvs_open("cyd", NVS_READONLY, &h) == ESP_OK) {
         uint8_t saved = 0;
         display_landscape = nvs_get_u8(h, "landscape", &saved) == ESP_OK && saved == 1;
+        display_mirrored = nvs_get_u8(h, "mirror", &saved) == ESP_OK && saved == 1;
         display_flipped = nvs_get_u8(h, "flip", &saved) == ESP_OK && saved == 1;
         nvs_close(h);
     }

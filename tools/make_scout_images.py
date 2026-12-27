@@ -103,6 +103,8 @@ const char *rust_scout_rid_maker(const scout_rid_report_t *r) { return r->serial
 static bool wallpaper;
 static cyd_wallpaper_mode_t wallpaper_mode;
 bool cyd_landscape(void) { return landscape; }
+bool cyd_mirrored(void) { return false; }
+void cyd_set_mirrored(bool mirrored) { (void)mirrored; }
 bool cyd_flipped(void) { return false; }
 cyd_signal_t cyd_indicator_last_flash(int64_t *at) { *at=1000000;return CYD_SIGNAL_ANALOG; }
 bool cyd_wallpaper_active(void) { return wallpaper; }

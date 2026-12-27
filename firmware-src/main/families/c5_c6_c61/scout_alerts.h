@@ -1115,12 +1115,13 @@ static void scout_alerts_input(int x, int y) {
 }
 
 /* Display rows; the list depends on the board (SD wallpapers, touch calibration). */
-enum { SCOUT_DISP_ORIENTATION, SCOUT_DISP_FLIP, SCOUT_DISP_WALLPAPER, SCOUT_DISP_NEXT_IMAGE, SCOUT_DISP_OPACITY,
+enum { SCOUT_DISP_ORIENTATION, SCOUT_DISP_FLIP, SCOUT_DISP_MIRROR, SCOUT_DISP_WALLPAPER, SCOUT_DISP_NEXT_IMAGE, SCOUT_DISP_OPACITY,
        SCOUT_DISP_START, SCOUT_DISP_TOUCH_CAL, SCOUT_DISP_SAVER, SCOUT_DISP_TIMEOUT, SCOUT_DISP_BATTERY, SCOUT_DISP_CLOCK, SCOUT_DISP_USB_LOG, SCOUT_DISP_ROWS };
 static unsigned scout_display_rows(uint8_t rows[SCOUT_DISP_ROWS]) {
     unsigned n = 0;
     rows[n++] = SCOUT_DISP_ORIENTATION;
     rows[n++] = SCOUT_DISP_FLIP;
+    rows[n++] = SCOUT_DISP_MIRROR;
     rows[n++] = SCOUT_DISP_WALLPAPER;
     if (CONFIG_CYD_C5_TOUCH) rows[n++] = SCOUT_DISP_NEXT_IMAGE;   /* wallpapers from the SD card */
     if (cyd_frame_ready()) rows[n++] = SCOUT_DISP_OPACITY;
@@ -1211,6 +1212,7 @@ static void scout_draw_settings_page(void) {
             switch (ids[i]) {
             case SCOUT_DISP_ORIENTATION: rows[i] = (scout_row_t){"Orientation", cyd_landscape() ? "Landscape" : "Portrait", true}; break;
             case SCOUT_DISP_FLIP: rows[i] = (scout_row_t){"Flip 180", cyd_flipped() ? "On" : "Off", cyd_flipped()}; break;
+            case SCOUT_DISP_MIRROR: rows[i] = (scout_row_t){"Mirror display", cyd_mirrored() ? "On" : "Off", cyd_mirrored()}; break;
             case SCOUT_DISP_WALLPAPER: rows[i] = (scout_row_t){"Wallpaper", modes[cyd_wallpaper_mode()], true}; break;
             case SCOUT_DISP_NEXT_IMAGE: rows[i] = (scout_row_t){"Next wallpaper image", NULL, false}; break;
             case SCOUT_DISP_OPACITY: rows[i] = (scout_row_t){"Button opacity", opacity, true}; break;
@@ -1294,6 +1296,10 @@ static void scout_settings_input(int x, int y) {
         switch (ids[row]) {
         case SCOUT_DISP_ORIENTATION: scout_apply_orientation(!cyd_landscape(), cyd_flipped()); break;
         case SCOUT_DISP_FLIP: scout_apply_orientation(cyd_landscape(), !cyd_flipped()); break;
+        case SCOUT_DISP_MIRROR:
+            cyd_set_mirrored(!cyd_mirrored());
+            scout_redraw_page();
+            break;
         case SCOUT_DISP_WALLPAPER: scout_navigation_action(SCOUT_NAV_WALLPAPER_MODE); break;
         case SCOUT_DISP_NEXT_IMAGE: scout_navigation_action(SCOUT_NAV_WALLPAPER); break;
         case SCOUT_DISP_OPACITY: scout_cycle_opacity(); break;

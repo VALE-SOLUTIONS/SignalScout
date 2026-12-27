@@ -38,6 +38,7 @@
     .frame[data-board=lcd147] .screen { aspect-ratio: 43 / 80; }
     .frame[data-board=watch][data-orientation=Landscape] .screen { aspect-ratio: 7 / 6; }
     .frame[data-board=lcd147][data-orientation=Landscape] .screen { aspect-ratio: 80 / 43; }
+    .screen[data-mirrored=true] { scale: -1 1; }
     .screen[data-flipped=true] { transform: rotate(180deg); }
     .screen .pair .tile { min-height: 3.2em; text-align: left; border-left: 4px solid var(--signal, #40dabe); }
     .screen .pick[data-menu-card] { border-left: 4px solid var(--signal); }
@@ -265,6 +266,7 @@
     rescan: saved.rescan !== false,
     wallpaper: ["Main", "All", "Off"].includes(saved.wallpaper) ? saved.wallpaper : "Off",
     board: Object.hasOwn(profiles, saved.board) ? saved.board : "cyd",
+    mirrored: saved.mirrored === true,
     flipped: saved.flipped === true,
     opacity: [100,85,70,55,40].includes(saved.opacity) ? saved.opacity : 100,
     saver: ["Off","Screen","Max"].includes(saved.saver) ? saved.saver : "Screen",
@@ -518,6 +520,7 @@
   }
   function displaySettings() {
     return row("Orientation",settings.orientation,"orientation")+row("Flip 180",settings.flipped?"On":"Off","flip")
+      +row("Mirror display",settings.mirrored?"On":"Off","mirror")
       +row("Wallpaper",settings.wallpaper,"wallpaper")+(profile().sd?button("Next wallpaper image","next-image",'class="row"'):"")
       +(profile().psram?row("Button opacity",settings.opacity+"%","opacity"):"")
       +row("Start page",startPages[settings.startup],"startup")
@@ -604,6 +607,7 @@
     $("orientation-note").textContent = (state.fullscreen ? "Landscape" : settings.orientation)+(settings.flipped?" · flipped":"");
     $("power-press").hidden = $("battery-controls").hidden = settings.board!=="watch";
     $("main-press").hidden = profile().touch === true;
+    screen.dataset.mirrored = settings.mirrored;
     screen.dataset.flipped = settings.flipped;
     screen.style.setProperty("--opacity",settings.opacity/100);
     screen.dataset.page = page;
@@ -814,6 +818,7 @@
       case "switch-editor": state.editor = state.editor === "preset" ? "frequency" : "preset"; break;
       case "auto-rescan": settings.rescan = !settings.rescan; persist(); break;
       case "orientation": nextOrientation(); break;
+      case "mirror": settings.mirrored=!settings.mirrored;persist();break;
       case "flip": settings.flipped=!settings.flipped;persist();break;
       case "saver": settings.saver={Off:"Screen",Screen:"Max",Max:"Off"}[settings.saver];persist();break;
       case "opacity": {const values=[100,85,70,55,40];settings.opacity=values[(values.indexOf(settings.opacity)+1)%values.length];persist();break;}
@@ -918,7 +923,13 @@
   $("audio-test").addEventListener("click",previewAudio);
   $("audio-clicks").addEventListener("click",async()=>{settings.alerts.clicks="On";persist();state.said={};await previewAudio();if(state.page==="alerts")render();});
   const cyclePages=["menu","scan","control","rid","spectrum","log"];
-  function nextOrientation(){const next=((settings.orientation==="Landscape"?1:0)+(settings.flipped?2:0)+1)%4;settings.orientation=next&1?"Landscape":"Portrait";settings.flipped=!!(next&2);persist();}
+  function nextOrientation(){
+    const next=((settings.orientation==="Landscape"?1:0)+(settings.flipped?2:0)+1)%4;
+    if(settings.board==="lcd147" && next===0) settings.mirrored=!settings.mirrored;
+    settings.orientation=next&1?"Landscape":"Portrait";
+    settings.flipped=!!(next&2);
+    persist();
+  }
   function cyclePage(forward=true) {
     if(state.fullscreen||state.fullGraph){state.fullscreen=false;state.fullGraph="";render();return;}
     const i=cyclePages.indexOf(state.page);
