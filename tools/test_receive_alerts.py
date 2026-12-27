@@ -19,6 +19,7 @@ harness = r'''
 #include <stdio.h>
 #include "cyd_turn.h"
 #include "scout_indicator.h"
+#include "scout_digital.h"
 #define CYD_SIGNAL_NONE 0
 #define CYD_SIGNAL_ANALOG 1
 #define CYD_SIGNAL_DIGITAL 2
@@ -74,6 +75,27 @@ static void cyd_audio_click(unsigned kind) { clicks++; clicked_kind=kind; }
 harness += driver + r'''
 static void advance(unsigned ticks) { while(ticks--) { clock_us+=8333; tick(NULL); } }
 int main(void) {
+    scout_rf_track_t track={0};
+    const unsigned channels[]={5761,5780,5835};
+    for(unsigned i=0;i<3;i++) {
+        track.best=(scout_rf_hit_t){channels[i],10000,1500,SCOUT_RF_DJI};
+        scout_rf_finish_sweep(&track);
+    }
+    assert(track.shown.kind==SCOUT_RF_DJI && track.shown.mhz==5835 && track.family_checks==3);
+    scout_rf_dwell_t dwell={0};
+    assert(!scout_rf_dwelt_hit(&dwell,(scout_rf_hit_t){5761,10000,1500,SCOUT_RF_DJI},1000000));
+    assert(!scout_rf_dwelt_hit(&dwell,(scout_rf_hit_t){5780,10000,1500,SCOUT_RF_DJI},2500000));
+    assert(scout_rf_dwelt_hit(&dwell,(scout_rf_hit_t){5835,10000,1500,SCOUT_RF_DJI},3000000));
+    assert(!scout_rf_dwelt_hit(&dwell,(scout_rf_hit_t){0},3100000));
+    assert(!scout_rf_dwelt_hit(&dwell,(scout_rf_hit_t){5761,10000,1500,SCOUT_RF_DJI},3200000));
+    scout_rf_finish_sweep(&track);scout_rf_finish_sweep(&track);
+    assert(!track.shown.kind);
+    track=(scout_rf_track_t){0};
+    for(unsigned i=0;i<3;i++) {
+        track.best=(scout_rf_hit_t){channels[i],10000,1500,SCOUT_RF_UNKNOWN};
+        scout_rf_finish_sweep(&track);
+    }
+    assert(!track.shown.kind); /* generic energy at unrelated frequencies does not confirm */
     int64_t consumed=0, at;
     assert(!scout_hit_new(&consumed,0,100));
     assert(!scout_hit_new(&consumed,200,100)); /* future */

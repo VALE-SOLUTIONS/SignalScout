@@ -107,6 +107,8 @@ Turn it on. The **main menu** scans everything in a loop, and each card lights i
 
 Tap a card to open its scanner for detail; leaving it puts the menu back to scanning everything.
 
+For Mini 3 testing, use a linked controller with a live camera view and leave SignalScout on the main menu. See [DJI recognition, timing, SSID leads and coverage limits](docs/dji-recognition.md): an O2-family waveform is not an exact model identification, and neither an SSID nor Remote ID is required for waveform detection.
+
 <p align="center">
   <img src="docs/img/1.21.0/nm-cyd-c5/scout-menu.png" width="240" alt="Scanning main menu with four signal cards">
 </p>

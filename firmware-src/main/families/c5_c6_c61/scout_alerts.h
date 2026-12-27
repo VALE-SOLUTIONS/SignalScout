@@ -180,7 +180,7 @@ static unsigned scout_alert_video_level(unsigned kind, int64_t now, unsigned *ke
     if (kind == CYD_SIGNAL_DIGITAL) {
         static scout_rf_dwell_t dwell;
         const scout_rf_hit_t rf = scout.page == SCOUT_SCAN_PAGE ? scout.digital.shown : scout.all.digital.shown;
-        if (!scout_rf_dwelt(&dwell, rf.kind ? rf.mhz : 0, now)) return SCOUT_LEVEL_NONE;
+        if (!scout_rf_dwelt_hit(&dwell, rf, now)) return SCOUT_LEVEL_NONE;
         if (scout_mute_covers(rf.mhz)) return SCOUT_LEVEL_NONE;   /* A11: a muted range (e.g. LTE 46) */
         *key = rf.mhz;
         return scout_digital_level(&rf);
