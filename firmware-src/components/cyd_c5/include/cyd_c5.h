@@ -172,6 +172,9 @@ typedef enum {
 esp_err_t cyd_indicator_init(void);
 /* Flash rates indexed by cyd_signal_t (NULL = all off). Kinds that are active together take turns. */
 void cyd_indicator_signals(const unsigned *rate_hz);
+/* Receive-driven mode: bit 0 = analog, bit 3 = Remote ID. One pulse per new hit;
+ * simultaneous hits coalesce, with no synthetic pulses between captures. */
+void cyd_indicator_hits(unsigned mask);
 void cyd_indicator_enable(bool led, bool sound);
 /* Shows each signal colour for one second (and clicks, if sound is on). */
 void cyd_indicator_test(void);

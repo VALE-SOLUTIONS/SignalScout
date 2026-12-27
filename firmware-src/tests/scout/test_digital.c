@@ -26,6 +26,23 @@ static void make_symbols(unsigned lag, unsigned period) {
         for (unsigned i = 0; i < period - lag; i++) samples[index + i] = samples[index + i + lag];
 }
 
+/* Magnitude-only CP tests mistake these unrelated phase rotations for OFDM.
+ * A consistent carrier offset has the same delayed-product phase each symbol. */
+static void make_incoherent_symbols(unsigned lag, unsigned period) {
+    make_symbols(lag,period);
+    unsigned symbol = 0;
+    for (unsigned start = 37; start + period <= 16380; start += period, symbol++) {
+        for (unsigned n = 0; n < period-lag; ++n) {
+            uint32_t word = samples[start+n];
+            int i = (int32_t)(word<<22)>>22, q = (int32_t)(word<<12)>>22;
+            const unsigned phase = symbol & 3;
+            int a = phase == 0 ? i : phase == 1 ? -q : phase == 2 ? -i : q;
+            int b = phase == 0 ? q : phase == 1 ? i : phase == 2 ? -q : -i;
+            samples[start+n] = ((uint32_t)a & 1023) | (((uint32_t)b & 1023)<<10);
+        }
+    }
+}
+
 /* A digital link must hold a frequency for the dwell time; a wandering centre is the same link. */
 static void test_dwell(void) {
     scout_rf_dwell_t d = {0};
@@ -188,6 +205,10 @@ int main(int argc, char **argv) {
         assert(scout_rf_timing(samples, 16380, SCOUT_TIMING_O4 | SCOUT_TIMING_AVATAR | SCOUT_TIMING_DJI_15, NULL) == 0);
     }
 
+    make_incoherent_symbols(1333,1427);
+    assert(scout_rf_timing(samples,16380,5,NULL) == 0);
+    make_incoherent_symbols(2667,2854);
+    assert(scout_rf_timing(samples,16380,5,NULL) == 0);
     puts("PASS: real O4 (Avata 2, Mini 4 Pro) and DJI_15 (Mini 3 O2, incl. noisy) windows from RFUAV");
     puts("PASS: RF shape, synthetic O4 and Avatar timing, noise/CW rejection, repeat evidence and alert expiry");
 }

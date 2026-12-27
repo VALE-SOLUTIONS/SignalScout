@@ -107,6 +107,8 @@ Turn it on. The **main menu** scans everything in a loop, and each card lights i
 
 Tap a card to open its scanner for detail; leaving it puts the menu back to scanning everything.
 
+For Mini 3 testing, use a linked controller with a live camera view and leave SignalScout on the main menu. See [DJI recognition, timing, SSID leads and coverage limits](docs/dji-recognition.md): an O2-family waveform is not an exact model identification, and neither an SSID nor Remote ID is required for waveform detection.
+
 <p align="center">
   <img src="docs/img/1.21.0/nm-cyd-c5/scout-menu.png" width="240" alt="Scanning main menu with four signal cards">
 </p>
@@ -119,7 +121,7 @@ Tap a card to open its scanner for detail; leaving it puts the menu back to scan
 
 These 1.21 screenshots use the Waveshare 1.69 layout with a demo R5 signal and grayscale test bars. The spoken callouts are audio; the screenshots show the visible detection and confirmation states.
 
-1. The Analog Video card turns yellow and shows **R5 / 5806 MHz**. The screen edge flashes yellow and the Geiger clicks speed up as the signal gets stronger.
+1. The Analog Video card turns yellow and shows **R5 / 5806 MHz**. The screen edge and selected click sound pulse when fresh accepted detections arrive.
 
    <p><img src="docs/img/1.21.0/walkthrough/scout-example-detected.png" width="240" alt="1.21 main menu showing R5 at 5806 MHz with a yellow analog alert and screen-edge flash"></p>
 
@@ -194,7 +196,7 @@ The preset in force is lit. **Advanced** opens every setting on its own row; cha
 | Voice repeat | Single / Continuous / Limited | *Single* = once per contact · *Continuous* = every 10 s · *Limited* = every N minutes |
 | Repeat every | 1 / 2 / 5 / 10 / 15 min | Shown only for *Limited* |
 | Callout style | Detailed / Simple | *Detailed*: "Analog F P V. Likely." · *Simple*: "Analog video signal detected." (no confidence) |
-| Geiger clicks | On / Off | Click rate follows signal quality |
+| Geiger clicks | On / Off | One pulse per fresh, accepted receive event; no simulated clicks from a retained detection |
 | Click sound | Classic / Cricket / Scritch / Warble / Ticking | Short clicks · three quick chirps · raspy chatter · rising and falling notes · short dry ticks |
 | Screen flash | On / Off | Coloured edge flash, like a "hit" indicator |
 | LED | On / Off | Boards with an RGB LED |
