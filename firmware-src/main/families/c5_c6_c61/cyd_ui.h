@@ -152,6 +152,7 @@ static const uint8_t scout_opacity_percent[] = {100, 85, 70, 55, 40};
 static unsigned scout_led_analog_hz;
 static int64_t scout_digital_hit_at, scout_hits_at[CYD_SIGNAL_REMOTE_ID + 1];
 static uint16_t scout_digital_hit_mhz;
+static uint8_t scout_digital_hit_kind;
 /* Warning memory is deliberately separate from the live receive indicators. RAM only. */
 static struct { char label[44]; unsigned kind; int64_t at; } scout_warning;
 static void scout_warning_ack(void);
@@ -455,6 +456,7 @@ static void scout_open_page(unsigned page) {
     const bool was_locked = scout.page == SCOUT_SCAN_PAGE && scout.scan.mode == FPV_LOCK && scout.channel;
     const unsigned locked_channel = scout.channel;
     const int locked_polarity = scout.scan.polarity;
+    const int64_t locked_sync = scout.scan.last_sync;
     if (from_menu && to_background && !scout_page_restart) {
         scout.page = page;
         scout.tuner_open = false;
@@ -524,7 +526,7 @@ static void scout_open_page(unsigned page) {
         if (was_locked) {
             scout.all.analog_channel = locked_channel;
             scout.all.analog_polarity = locked_polarity;
-            scout.all.analog_at = esp_timer_get_time();
+            scout.all.analog_at = locked_sync;
         }
         memset(scout.rid_log_seen,0,sizeof(scout.rid_log_seen));
         scout_start_auto(false);
@@ -1622,6 +1624,7 @@ static void scout_rf_probe(unsigned centre) {
     if (!cal_digital && !friendly) {
         scout_digital_hit_at = probed;
         scout_digital_hit_mhz = refined_mhz;
+        scout_digital_hit_kind = kind;
     }
     const bool replace = best->kind && !friendly && !cal_digital &&
                          scout_friendly(CYD_SIGNAL_DIGITAL,best->mhz,scout_digital_level(best),probed);
@@ -4133,7 +4136,8 @@ static void scout_indicator_update(int64_t now) {
     const int64_t analog_at = scout.page == SCOUT_SCAN_PAGE ? scout.scan.last_sync : scout.all.analog_at;
     if (scout_hit_new(&consumed[0], analog_at, now) && hz[CYD_SIGNAL_ANALOG]) hits |= 1u;
     if (scout_hit_new(&consumed[1], scout_digital_hit_at, now) && hz[CYD_SIGNAL_DIGITAL] &&
-        scout_rf_near(scout_digital_hit_mhz, rf.mhz)) hits |= 2u;
+        scout_rf_near(scout_digital_hit_mhz, rf.mhz) &&
+        (rf.kind == SCOUT_RF_UNKNOWN || scout_digital_hit_kind == rf.kind)) hits |= 2u;
     /* Check both sources independently so a friendly ELRS hit cannot pulse for a stale DJI track. */
     const bool elrs_hit = scout_hit_new(&consumed[2], c->elrs_at, now);
     const bool dji_hit = scout_hit_new(&consumed[3], c->dji_at, now);

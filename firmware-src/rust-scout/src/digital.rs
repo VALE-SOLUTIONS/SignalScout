@@ -162,8 +162,8 @@ pub struct Quality {
     pub coherence: u32,
 }
 
-/// Four phase-consistent symbols for O4/pre-O4 DJI, three for Avatar (longer symbols
-/// in the same capture). Off-prefix comparisons reject CW and narrow signals.
+/// Four phase-consistent symbols for O4; three for pre-O4 DJI (weak 10 MHz links)
+/// and Avatar (longer symbols). Off-prefix comparisons reject CW and narrow signals.
 #[no_mangle]
 pub unsafe extern "C" fn scout_rf_timing(samples: *const u32, n: usize, profiles: u32, quality: *mut Quality) -> u32 {
     let mut quality = quality.as_mut();
@@ -175,7 +175,7 @@ pub unsafe extern "C" fn scout_rf_timing(samples: *const u32, n: usize, profiles
     // symbols at 22.4 MS/s, expressed in Scout's 40 MS/s samples.
     for (flag, lag, period, prefix) in [(1, 1333, 1427, 94), (2, 3657, 4114, 457), (4, 2667, 2854, 188)] {
         if profiles & flag == 0 { continue; }
-        let score = matches_timing(samples, lag, period, prefix, if flag == 2 { 3 } else { 4 });
+        let score = matches_timing(samples, lag, period, prefix, if flag == 1 { 4 } else { 3 });
         if score != 0 {
             found |= flag;
             best = best.max(score);

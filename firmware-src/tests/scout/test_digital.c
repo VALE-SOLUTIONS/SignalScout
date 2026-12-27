@@ -127,10 +127,6 @@ int main(int argc, char **argv) {
     assert(scout_rf_timing(samples,16380,7,NULL) == SCOUT_TIMING_O4);
     make_symbols(2667,2854);
     assert(scout_rf_timing(samples,16380,7,NULL) == SCOUT_TIMING_DJI_15);
-    make_incoherent_symbols(1333,1427);
-    assert(scout_rf_timing(samples,16380,5,NULL) == 0);
-    make_incoherent_symbols(2667,2854);
-    assert(scout_rf_timing(samples,16380,5,NULL) == 0);
     assert(scout_rf_timing(samples,4000,3,NULL) == 0);
     for (unsigned i = 0; i < 16380; i++) samples[i] = 123;
     assert(scout_rf_timing(samples,16380,3,NULL) == 0);
@@ -209,6 +205,10 @@ int main(int argc, char **argv) {
         assert(scout_rf_timing(samples, 16380, SCOUT_TIMING_O4 | SCOUT_TIMING_AVATAR | SCOUT_TIMING_DJI_15, NULL) == 0);
     }
 
+    make_incoherent_symbols(1333,1427);
+    assert(scout_rf_timing(samples,16380,5,NULL) == 0);
+    make_incoherent_symbols(2667,2854);
+    assert(scout_rf_timing(samples,16380,5,NULL) == 0);
     puts("PASS: real O4 (Avata 2, Mini 4 Pro) and DJI_15 (Mini 3 O2, incl. noisy) windows from RFUAV");
     puts("PASS: RF shape, synthetic O4 and Avatar timing, noise/CW rejection, repeat evidence and alert expiry");
 }
