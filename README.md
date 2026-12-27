@@ -43,7 +43,6 @@ improves live DJI Mini 3 / O2 detection sensitivity and integrates DRF-SR multi-
 - Battery page on the 1.69" board: charge, time left, average draw and how long a full battery lasts, from your battery's mAh
 - Low and critical battery warnings (on 1.69" board)
 - One web page with a Simulator, a Configurator (speaker, buzzer, motor, battery size) and a Flasher, online or offline
-Source build instructions
 
 ## SignalScout hardware
 
@@ -88,11 +87,11 @@ Both tools are available online and as self-contained offline downloads:
 | Tool | Open online | Download for offline use |
 |---|---|---|
 | Simulator, Configurator and Flasher | [Open the page](https://vale-solutions.github.io/SignalScout/) | [Offline page — all four C5 boards](https://vale-solutions.github.io/SignalScout/SignalScout-1.28.2-Offline-Flasher.html) |
-| Simulator only | [Try the simulator](https://vale-solutions.github.io/SignalScout/simulator/) | [Offline simulator](https://vale-solutions.github.io/SignalScout/SignalScout-1.25.0-Offline-Simulator.html) |
+| Simulator only | [Try the simulator](https://vale-solutions.github.io/SignalScout/simulator/) | [Offline simulator](https://vale-solutions.github.io/SignalScout/SignalScout-1.28.2-Offline-Simulator.html) |
 
 Each online tool offers its own offline download. The simulator needs no hardware and uses demo signals; it models the Settings, Display, Alerts, Battery and button controls for all three display boards ([guide](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Offline-Simulator)).
 
-> All three display boards use the stable personal-build line (user-reported), now firmware 1.25.0. Headless remains experimental and reports 1.21.0-headless. Every package records its source and configuration under [firmware](firmware). [Build SignalScout yourself](docs/build.md).
+> All three display boards use the stable personal-build line (user-reported), now firmware 1.28.2 (build-checked; hardware verification pending). Headless remains experimental and reports 1.21.0-headless. Every package records its source and configuration under [firmware](firmware). [Build SignalScout yourself](docs/build.md).
 
 ## How to use it
 
