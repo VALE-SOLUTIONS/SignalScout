@@ -151,6 +151,7 @@ static const uint8_t scout_opacity_percent[] = {100, 85, 70, 55, 40};
 #define SCOUT_OPACITY_COUNT (sizeof(scout_opacity_percent) / sizeof(scout_opacity_percent[0]))
 static unsigned scout_led_analog_hz;
 static int64_t scout_digital_hit_at, scout_hits_at[CYD_SIGNAL_REMOTE_ID + 1];
+static uint32_t scout_hit_count[CYD_SIGNAL_REMOTE_ID + 1];
 static uint16_t scout_digital_hit_mhz;
 static uint8_t scout_digital_hit_kind;
 /* Warning memory is deliberately separate from the live receive indicators. RAM only. */
@@ -3118,6 +3119,23 @@ static void cyd_ui_host_command(const char *line) {
 }
 /* Read-only diagnostics do not interrupt scanning or take the host lease. */
 static bool cyd_ui_command(const char *line) {
+    if (!strcmp(line,"SCOUT ACTIVITY?")) {
+        const int64_t now = esp_timer_get_time();
+        char status[320];
+        snprintf(status,sizeof(status),"SCOUT ACTIVITY analog=%lu digital=%lu control=%lu rid=%lu warning_kind=%u warning_age_ms=%lld dji_matches=%u dji_mhz=%u dji_timing=%u dji_age_ms=%lld\n",
+                 (unsigned long)scout_hit_count[1],(unsigned long)scout_hit_count[2],
+                 (unsigned long)scout_hit_count[3],(unsigned long)scout_hit_count[4],scout_warning.kind,
+                 (long long)(scout_warning.at ? (now-scout_warning.at)/1000 : -1),
+                 scout.control.dji_matches,scout.control.dji_mhz,scout.control.dji_timing,
+                 (long long)(scout.control.dji_at ? (now-scout.control.dji_at)/1000 : -1));
+        reply(status);
+        return true;
+    }
+    if (!strcmp(line,"SCOUT WARNING CLEAR")) {
+        scout_warning_ack();
+        reply("OK\n");
+        return true;
+    }
 #ifdef SCOUT_VIDEO_PROBE
     if (!strcmp(line, "SCOUT ALL OPEN")) {
         scout_open_page(SCOUT_MENU);
@@ -4151,7 +4169,7 @@ static void scout_indicator_update(int64_t now) {
         if (scout_hit_new(&rid_consumed[i],scout_rid->aircraft[i].seen,now) && hz[CYD_SIGNAL_REMOTE_ID] &&
             scout_rid_wanted(&scout_rid->aircraft[i],now)) hits |= 8u;
     for (unsigned k = CYD_SIGNAL_ANALOG; k <= CYD_SIGNAL_REMOTE_ID; ++k)
-        if (hits & (1u << (k - 1))) scout_hits_at[k] = now;
+        if (hits & (1u << (k - 1))) { scout_hits_at[k] = now; scout_hit_count[k]++; }
     if (hits) {
         unsigned kind = 0, key = 0, level = 0;
         for (unsigned k = CYD_SIGNAL_ANALOG; k <= CYD_SIGNAL_REMOTE_ID; ++k) {
