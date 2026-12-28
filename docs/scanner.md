@@ -470,7 +470,7 @@ button wakes by touch only during or shortly after an alert.
 
 **Settings → Display → Wake on detection** turns the display on for a new detection that
 passes the current alert filters. It works after the screen timeout or a manual screen-off.
-It defaults to Off and is saved. Repeat callouts, sensitivity upgrades on the same contact,
+It defaults to On, and your choice is saved. Repeat callouts, sensitivity upgrades on the same contact,
 and Stealth mode leave the screen dark. The setting controls the display while the scanner
 is running. Over USB, use `WAKEALERT 1` to enable, `WAKEALERT 0` to disable, or `WAKEALERT` to
 read the setting. The USB command also works on the Waveshare 1.47.

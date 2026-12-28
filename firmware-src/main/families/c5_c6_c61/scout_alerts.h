@@ -86,7 +86,7 @@ enum { SCOUT_TIMEOUT_OFF, SCOUT_TIMEOUT_30S, SCOUT_TIMEOUT_1M, SCOUT_TIMEOUT_2M,
 static const uint16_t scout_timeout_seconds[] = {0, 30, 60, 120, 300};
 static const char *const scout_timeout_labels[] = {"Off", "30 s", "1 min", "2 min", "5 min"};
 static uint8_t scout_timeout = SCOUT_TIMEOUT_2M;
-static bool scout_wake_on_alert;
+static bool scout_wake_on_alert = true;
 
 static void scout_load_alerts(void) {
     scout_fleet_load();
@@ -112,7 +112,8 @@ static void scout_load_alerts(void) {
         nvs_get_u8(nvs, "voice_style", &simple);
         nvs_get_u8(nvs, "saver", &saver);
         uint8_t wake_on_alert;
-        scout_wake_on_alert = nvs_get_u8(nvs, "wake_on_alert", &wake_on_alert) == ESP_OK && wake_on_alert == 1;
+        if (nvs_get_u8(nvs, "wake_on_alert", &wake_on_alert) == ESP_OK)
+            scout_wake_on_alert = wake_on_alert != 0;
         if (SCOUT_TOUCH) {
             uint8_t timeout;
             if (nvs_get_u8(nvs, "screen_timeout", &timeout) == ESP_OK && timeout < SCOUT_TIMEOUT_COUNT)
