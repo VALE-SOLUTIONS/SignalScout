@@ -86,6 +86,7 @@ enum { SCOUT_TIMEOUT_OFF, SCOUT_TIMEOUT_30S, SCOUT_TIMEOUT_1M, SCOUT_TIMEOUT_2M,
 static const uint16_t scout_timeout_seconds[] = {0, 30, 60, 120, 300};
 static const char *const scout_timeout_labels[] = {"Off", "30 s", "1 min", "2 min", "5 min"};
 static uint8_t scout_timeout = SCOUT_TIMEOUT_2M;
+static bool scout_wake_on_alert = true;
 
 static void scout_load_alerts(void) {
     scout_fleet_load();
@@ -110,6 +111,9 @@ static void scout_load_alerts(void) {
         nvs_get_u8(nvs, "pack", &pack);
         nvs_get_u8(nvs, "voice_style", &simple);
         nvs_get_u8(nvs, "saver", &saver);
+        uint8_t wake_on_alert;
+        if (nvs_get_u8(nvs, "wake_on_alert", &wake_on_alert) == ESP_OK)
+            scout_wake_on_alert = wake_on_alert != 0;
         if (SCOUT_TOUCH) {
             uint8_t timeout;
             if (nvs_get_u8(nvs, "screen_timeout", &timeout) == ESP_OK && timeout < SCOUT_TIMEOUT_COUNT)
@@ -466,6 +470,12 @@ static void scout_set_saver(unsigned mode) {
     scout_active_at = esp_timer_get_time();
     scout.dirty = true;
 }
+static void scout_set_wake_on_alert(bool enabled) {
+    if (scout_wake_on_alert == enabled) return;
+    scout_wake_on_alert = enabled;
+    scout_alert_save("wake_on_alert", enabled);
+    scout.dirty = true;
+}
 static void scout_screen_step(int64_t now) {
     static bool dim;
     if (scout_dark) { dim = false; return; }
@@ -667,6 +677,7 @@ static void scout_alert_voice(int64_t now) {
         scout_active_at = now;
         printf("SCOUT ALERT say kind=%s key=%u level=%u t_us=%lld\n", scout_alert_kinds[k], key, said_level, (long long)now);
         const scout_outputs_t out = scout_out();
+        if (saver_wake_on_detection(scout_wake_on_alert, scout_dark, scout_stealth, !same)) scout_set_dark(false);
         if (out.vibrate) {   /* more and longer pulses the closer it is */
             static const uint8_t pulses[] = {0, 1, 1, 2, 3};
             cyd_vibrate(pulses[said_level], said_level >= SCOUT_LEVEL_IMMINENT ? 350 : 220);
@@ -1125,7 +1136,7 @@ static void scout_alerts_input(int x, int y) {
 
 /* Display rows; the list depends on the board (SD wallpapers, touch calibration). */
 enum { SCOUT_DISP_ORIENTATION, SCOUT_DISP_FLIP, SCOUT_DISP_MIRROR, SCOUT_DISP_WALLPAPER, SCOUT_DISP_NEXT_IMAGE, SCOUT_DISP_OPACITY,
-       SCOUT_DISP_START, SCOUT_DISP_TOUCH_CAL, SCOUT_DISP_SAVER, SCOUT_DISP_TIMEOUT, SCOUT_DISP_BATTERY, SCOUT_DISP_CLOCK, SCOUT_DISP_USB_LOG, SCOUT_DISP_ROWS };
+       SCOUT_DISP_START, SCOUT_DISP_TOUCH_CAL, SCOUT_DISP_SAVER, SCOUT_DISP_TIMEOUT, SCOUT_DISP_WAKE_ALERT, SCOUT_DISP_BATTERY, SCOUT_DISP_CLOCK, SCOUT_DISP_USB_LOG, SCOUT_DISP_ROWS };
 static unsigned scout_display_rows(uint8_t rows[SCOUT_DISP_ROWS]) {
     unsigned n = 0;
     rows[n++] = SCOUT_DISP_ORIENTATION;
@@ -1136,7 +1147,10 @@ static unsigned scout_display_rows(uint8_t rows[SCOUT_DISP_ROWS]) {
     if (cyd_frame_ready()) rows[n++] = SCOUT_DISP_OPACITY;
     rows[n++] = SCOUT_DISP_START;
     if (CONFIG_CYD_C5_TOUCH && !CYD_TOUCH_I2C) rows[n++] = SCOUT_DISP_TOUCH_CAL;
-    if (SCOUT_TOUCH) rows[n++] = SCOUT_DISP_TIMEOUT;
+    if (SCOUT_TOUCH) {
+        rows[n++] = SCOUT_DISP_TIMEOUT;
+        rows[n++] = SCOUT_DISP_WAKE_ALERT;
+    }
     rows[n++] = SCOUT_DISP_SAVER;
     if (scout_battery_present) rows[n++] = SCOUT_DISP_BATTERY;
     rows[n++] = SCOUT_DISP_CLOCK;
@@ -1229,6 +1243,9 @@ static void scout_draw_settings_page(void) {
             case SCOUT_DISP_TOUCH_CAL: rows[i] = (scout_row_t){"Calibrate touch", NULL, false}; break;
             case SCOUT_DISP_SAVER: rows[i] = (scout_row_t){"Battery saver", savers[scout_saver], scout_saver != 0}; break;
             case SCOUT_DISP_TIMEOUT: rows[i] = (scout_row_t){"Screen timeout", scout_timeout_labels[scout_timeout], scout_timeout != SCOUT_TIMEOUT_OFF}; break;
+            case SCOUT_DISP_WAKE_ALERT:
+                rows[i] = (scout_row_t){"Wake on detection", scout_wake_on_alert ? "On" : "Off", scout_wake_on_alert};
+                break;
             case SCOUT_DISP_BATTERY: rows[i] = (scout_row_t){"Battery", NULL, false}; break;
             case SCOUT_DISP_CLOCK: rows[i] = (scout_row_t){"Clock", NULL, false}; break;
             case SCOUT_DISP_USB_LOG: rows[i] = (scout_row_t){"USB serial", scout_usb_log ? "On" : "Off", scout_usb_log}; break;
@@ -1319,6 +1336,7 @@ static void scout_settings_input(int x, int y) {
             scout_timeout = (uint8_t)((scout_timeout + 1u) % SCOUT_TIMEOUT_COUNT);
             scout_alert_save("screen_timeout", scout_timeout);
             break;
+        case SCOUT_DISP_WAKE_ALERT: scout_set_wake_on_alert(!scout_wake_on_alert); break;
         case SCOUT_DISP_BATTERY: scout_open_page(SCOUT_BATTERY); break;
         case SCOUT_DISP_CLOCK: scout_open_page(SCOUT_CLOCK); break;
         case SCOUT_DISP_USB_LOG: scout_toggle_usb_log(); break;
