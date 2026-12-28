@@ -21,6 +21,10 @@ static inline unsigned saver_touch_screen(unsigned mode, uint16_t timeout_second
     if (idle_us >= (int64_t)timeout_seconds * 1000000) return SCREEN_OFF;
     return mode != SAVER_OFF && idle_us >= SAVER_DIM_US ? SCREEN_DIM : SCREEN_FULL;
 }
+/* Called only when the detector has accepted a callout. Distance upgrades and repeats stay dark. */
+static inline bool saver_wake_on_detection(bool enabled, bool display_dark, bool stealth, bool new_contact) {
+    return enabled && display_dark && !stealth && new_contact;
+}
 static inline bool saver_may_rest(unsigned mode, int64_t now, int64_t alert_at, bool zeroing) {
     return mode == SAVER_MAX && !zeroing && (!alert_at || now - alert_at >= SAVER_TRACK_US);
 }

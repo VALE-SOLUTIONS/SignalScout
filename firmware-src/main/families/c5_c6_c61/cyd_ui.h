@@ -3303,6 +3303,11 @@ static bool cyd_ui_command(const char *line) {
         reply(message);
         return true;
     }
+    if (!strcmp(line, "WAKEALERT") || !strcmp(line, "WAKEALERT 0") || !strcmp(line, "WAKEALERT 1")) {
+        if (line[9] == ' ') scout_set_wake_on_alert(line[10] == '1');
+        reply(scout_wake_on_alert ? "SCOUT WAKEALERT 1\n" : "SCOUT WAKEALERT 0\n");
+        return true;
+    }
     if (!strncmp(line, "TIME", 4)) {
         char text[32] = "not set", message[56];
         utc = scout_clock_now(esp_timer_get_time());

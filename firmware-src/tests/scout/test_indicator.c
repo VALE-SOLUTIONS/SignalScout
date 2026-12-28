@@ -161,6 +161,11 @@ static void test_outputs(void) {
 }
 
 static void test_saver(void) {
+    assert(saver_wake_on_detection(true, true, false, true));
+    assert(!saver_wake_on_detection(false, true, false, true));
+    assert(!saver_wake_on_detection(true, false, false, true));
+    assert(!saver_wake_on_detection(true, true, true, true));
+    assert(!saver_wake_on_detection(true, true, false, false));
     assert(saver_screen(SAVER_OFF, 10 * SAVER_DARK_US) == SCREEN_FULL);
     assert(saver_screen(SAVER_SCREEN, SAVER_DIM_US - 1) == SCREEN_FULL);
     assert(saver_screen(SAVER_SCREEN, SAVER_DIM_US) == SCREEN_DIM);
