@@ -976,7 +976,7 @@ static void scout_cal_input(int x, int y) {
     }
 #if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
     {
-        const int btn_y = SCOUT_SETUP_FOOT_Y - 44, btn_h = 32;
+        const int btn_y = SCOUT_SETUP_FOOT_Y - 48, btn_h = 36;
         if (y < btn_y || y >= btn_y + btn_h) return;
     }
 #else
@@ -2474,15 +2474,18 @@ static void scout_draw_calibration(int64_t now) {
             action = "Try again";
             break;
         }
-        cyd_label(14, 92, heading, amber, bg, CYD_FONT_UI);
-        cyd_label(14, 114, first, dim, bg, CYD_FONT_SMALL);
-        cyd_label(14, 132, second, dim, bg, CYD_FONT_SMALL);
-        cyd_label(14, 150, baseline, dim, bg, CYD_FONT_SMALL);
+        cyd_label(14, 96, heading, amber, bg, CYD_FONT_TITLE);
+        cyd_label(14, 124, first, dim, bg, CYD_FONT_UI);
+        cyd_label(14, 146, second, dim, bg, CYD_FONT_UI);
+        cyd_label(14, 168, baseline, dim, bg, CYD_FONT_UI);
         if (action) {
-            const int y = SCOUT_SETUP_FOOT_Y - 44;
-            scout_round(12, y, width - 24, 32, 6, sel);
-            scout_apostle_box(12, y, width - 24, 32, stroke);
-            scout_center(12, y + 8, width - 24, action, ink, sel);
+            const int y = SCOUT_SETUP_FOOT_Y - 48;
+            scout_round(12, y, width - 24, 36, 4, sel);
+            scout_apostle_box(12, y, width - 24, 36, stroke);
+            {
+                const int tw = cyd_label_width(action, CYD_FONT_TITLE);
+                cyd_label(12 + (width - 24 - tw) / 2, y + 6, action, ink, sel, CYD_FONT_TITLE);
+            }
         }
     }
     scout.last_draw = now;

@@ -1052,10 +1052,20 @@ static int scout_setup_row_h(unsigned count) {
     return pitch - 6 < 22 ? pitch - 4 : pitch - 6;
 }
 static void scout_apostle_box(int x, int y, int w, int h, uint16_t colour) {
-    cyd_hline(x, y, w, colour);
-    cyd_hline(x, y + h - 1, w, colour);
-    cyd_vline(x, y, h, colour);
-    cyd_vline(x + w - 1, y, h, colour);
+    int cut = SCOUT_SETUP_CHAMFER;
+    if (cut > w / 3) cut = w / 3;
+    if (cut > h / 3) cut = h / 3;
+    if (cut < 2) cut = 2;
+    /* Top + bottom: skip the chamfered corners (TL / BR). */
+    cyd_hline(x + cut, y, w - cut, colour);
+    cyd_hline(x, y + h - 1, w - cut, colour);
+    /* Left + right: skip the chamfered corners (TL / BR). */
+    cyd_vline(x, y + cut, h - cut, colour);
+    cyd_vline(x + w - 1, y, h - cut, colour);
+    /* Top-left diagonal. */
+    for (int i = 0; i <= cut; ++i) cyd_hline(x + i, y + cut - i, 1, colour);
+    /* Bottom-right diagonal. */
+    for (int i = 0; i <= cut; ++i) cyd_hline(x + w - 1 - i, y + h - 1 - (cut - i), 1, colour);
 }
 static void scout_apostle_setup_chrome(const char *banner, const char *title) {
     const int width = cyd_width(), height = cyd_height();
@@ -1064,26 +1074,28 @@ static void scout_apostle_setup_chrome(const char *banner, const char *title) {
     const uint16_t foot_ink = CYD_RGB(194,138,62), foot_dim = CYD_RGB(160,120,64);
     cyd_fill(0, 0, width, height, bg);
     scout_apostle_box(6, 6, width - 12, height - 12, border);
-    cyd_fill(8, 8, width - 16, 16, header);
-    cyd_label(12, 10, "VALE", ink, header, CYD_FONT_SMALL);
+    cyd_fill(8, 8, width - 16, 22, header);
+    cyd_label(12, 12, "VALE", ink, header, CYD_FONT_UI);
     {
         const char *ss = "SIGNALSCOUT";
-        cyd_label(width - 12 - cyd_label_width(ss, CYD_FONT_SMALL), 10, ss, ink, header, CYD_FONT_SMALL);
+        cyd_label(width - 12 - cyd_label_width(ss, CYD_FONT_UI), 12, ss, ink, header, CYD_FONT_UI);
     }
-    scout_round(12, 34, width - 24, 22, 4, CYD_RGB(16,26,18));
-    scout_apostle_box(12, 34, width - 24, 22, amber);
+    scout_round(12, 36, width - 24, 26, 4, CYD_RGB(16,26,18));
+    scout_apostle_box(12, 36, width - 24, 26, amber);
     {
-        const int tw = cyd_label_width(banner, CYD_FONT_SMALL);
-        cyd_label((width - tw) / 2, 39, banner, amber, CYD_RGB(16,26,18), CYD_FONT_SMALL);
+        const int tw = cyd_label_width(banner, CYD_FONT_UI);
+        cyd_label((width - tw) / 2, 41, banner, amber, CYD_RGB(16,26,18), CYD_FONT_UI);
     }
-    cyd_label(14, 66, title, amber, bg, CYD_FONT_TITLE);
-    cyd_fill(12, SCOUT_SETUP_FOOT_Y, width - 24, 40, foot);
-    scout_apostle_box(12, SCOUT_SETUP_FOOT_Y, width - 24, 40, CYD_RGB(161,108,45));
+    cyd_label(14, 70, title, amber, bg, CYD_FONT_TITLE);
+    cyd_fill(12, SCOUT_SETUP_FOOT_Y, width - 24, 48, foot);
+    scout_apostle_box(12, SCOUT_SETUP_FOOT_Y, width - 24, 48, CYD_RGB(161,108,45));
     {
         const char *a = "HOLD: ENTER";
-        const char *b = "TAP: NEXT  ·  GPIO0: BACK";
-        cyd_label((width - cyd_label_width(a, CYD_FONT_SMALL)) / 2, SCOUT_SETUP_FOOT_Y + 10, a, foot_ink, foot, CYD_FONT_SMALL);
-        cyd_label((width - cyd_label_width(b, CYD_FONT_SMALL)) / 2, SCOUT_SETUP_FOOT_Y + 24, b, foot_dim, foot, CYD_FONT_SMALL);
+        const char *b = "TAP: NEXT";
+        const char *c = "GPIO0: BACK";
+        cyd_label((width - cyd_label_width(a, CYD_FONT_UI)) / 2, SCOUT_SETUP_FOOT_Y + 8, a, foot_ink, foot, CYD_FONT_UI);
+        cyd_label((width - cyd_label_width(b, CYD_FONT_UI)) / 2, SCOUT_SETUP_FOOT_Y + 26, b, foot_dim, foot, CYD_FONT_UI);
+        cyd_label((width - cyd_label_width(c, CYD_FONT_SMALL)) / 2, SCOUT_SETUP_FOOT_Y + 42, c, foot_dim, foot, CYD_FONT_SMALL);
     }
 }
 #endif
@@ -1096,20 +1108,21 @@ static void scout_draw_rows(const char *title, const scout_row_t *rows, unsigned
     scout_apostle_setup_chrome("CONFIGURATION", title);
     const int pitch = scout_setup_pitch(count), row_h = scout_setup_row_h(count);
     for (unsigned i = 0; i < count; i++) {
-        const int y = SCOUT_SETUP_ROW_Y + (int)i * pitch, text_y = y + (row_h - 16) / 2;
+        const int y = SCOUT_SETUP_ROW_Y + (int)i * pitch, text_y = y + (row_h - 23) / 2;
         const bool focused = i == scout_setup_focus;
         const uint16_t row_bg = focused ? sel : idle;
         const uint16_t label_fg = focused ? ink : dim;
         const uint16_t value_fg = focused ? ink : (rows[i].on ? on : dim);
-        scout_round(12, y, width - 24, row_h, 6, row_bg);
+        scout_round(12, y, width - 24, row_h, 4, row_bg);
         scout_apostle_box(12, y, width - 24, row_h, stroke);
         if (!rows[i].value) {
-            scout_center(12, text_y, width - 24, rows[i].name, label_fg, row_bg);
+            const int tw = cyd_label_width(rows[i].name, CYD_FONT_TITLE);
+            cyd_label(12 + (width - 24 - tw) / 2, text_y, rows[i].name, label_fg, row_bg, CYD_FONT_TITLE);
             continue;
         }
-        cyd_label(20, text_y, rows[i].name, label_fg, row_bg, CYD_FONT_UI);
-        cyd_label(width - 28 - cyd_label_width(rows[i].value, CYD_FONT_UI), text_y, rows[i].value,
-                  value_fg, row_bg, CYD_FONT_UI);
+        cyd_label(20, text_y, rows[i].name, label_fg, row_bg, CYD_FONT_TITLE);
+        cyd_label(width - 28 - cyd_label_width(rows[i].value, CYD_FONT_TITLE), text_y, rows[i].value,
+                  value_fg, row_bg, CYD_FONT_TITLE);
     }
     scout.dirty = false;
 #else
@@ -1485,7 +1498,7 @@ static void scout_setup_activate_focus(void) {
         if (scout.cal.tool == SCOUT_CAL_MENU) {
             scout_cal_select(SCOUT_CAL_ANALOG + scout_setup_focus);
         } else {
-            scout_cal_input(cyd_width() / 2, SCOUT_SETUP_FOOT_Y - 28);
+            scout_cal_input(cyd_width() / 2, SCOUT_SETUP_FOOT_Y - 30);
         }
         return;
     }
