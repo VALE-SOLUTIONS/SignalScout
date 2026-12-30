@@ -1441,10 +1441,12 @@ static void scout_input(void) {
         if (!boot && scout.boot_down && !boot_long) {
             const int64_t held = now - boot_at;
             if (scout.page == SCOUT_SETTINGS) {
-                if (held >= SCOUT_BOOT_HOLD_US) {
+                /* Enter only on a fresh hold+release. If this press already opened
+                 * Settings (boot_mid), releasing must not also select a row. */
+                if (!boot_mid && held >= SCOUT_BOOT_HOLD_US) {
                     boot_mid = true;
                     scout_boot_action(false);   /* Enter / select current row */
-                } else if (held >= SCOUT_BOOT_DEBOUNCE_US) {
+                } else if (!boot_mid && held >= SCOUT_BOOT_DEBOUNCE_US) {
                     scout_boot_next();           /* cycle highlighted row */
                 }
             } else if (!boot_mid && held >= SCOUT_BOOT_DEBOUNCE_US) {
@@ -1466,7 +1468,34 @@ static void scout_input(void) {
 #if CONFIG_CYD_C5_ENCODER
         scout_wheel_input(now);
 #endif
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+        /* GPIO0 screen button: Back only inside Settings (hub or sub-pages). */
+        {
+            static bool side_down;
+            static int64_t side_at;
+            const bool side = cyd_alert_button();
+            const bool in_setup = scout.page == SCOUT_SETTINGS || scout.page == SCOUT_DISPLAY ||
+                scout.page == SCOUT_ALERTS || scout.page == SCOUT_SIGNAL_SETTINGS ||
+                scout.page == SCOUT_SIGNAL_CAL || scout.page == SCOUT_CLOCK ||
+                scout.page == SCOUT_BATTERY;
+            if (in_setup) {
+                if (side && !side_down) {
+                    side_at = now;
+                    (void)scout_wake();
+                } else if (!side && side_down && now - side_at >= SCOUT_BOOT_DEBOUNCE_US) {
+                    scout_haptic();
+                    scout_open_page(scout.page == SCOUT_SETTINGS ? SCOUT_MENU : SCOUT_SETTINGS);
+                    scout.dirty = true;
+                }
+                side_down = side;
+            } else {
+                side_down = false;
+                scout_main_button(side, now);
+            }
+        }
+#else
         scout_main_button(cyd_alert_button(), now);
+#endif
     }
 #else
     scout_main_button(boot || cyd_alert_button(), esp_timer_get_time());
