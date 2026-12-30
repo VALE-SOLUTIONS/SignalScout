@@ -1006,17 +1006,38 @@ static void scout_cycle_page(bool forward) {
 #if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
 #include "scout_apostle.h"
 #endif
-/* Boards without a touch panel: BOOT alone navigates. A short press opens the next page of
- * the cycle; a hold released after 0.7 s presses the page's left button, a 2 s hold its
- * right button. */
+/* Boards without a touch panel: BOOT alone navigates. On LilyGO T-Display: short tap
+ * walks the detail-page cycle; ~0.7 s hold opens Settings (or the in-overlay action);
+ * 2 s hold goes back. Other button-only boards keep left/right hold mapping. */
 #define SCOUT_BOOT_HOLD_US 700000LL
 #define SCOUT_BOOT_LONG_US 2000000LL
 #define SCOUT_BOOT_DEBOUNCE_US 30000LL
 static void scout_boot_next(void) {
 #if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
-    if (scout.page == SCOUT_MENU && apostle_monitor_action(true, false)) return;
+    /* Tap only steers an open home overlay; otherwise it always advances detail pages. */
+    if (scout.page == SCOUT_MENU && (apostle_notice_open || apostle_selected ||
+                                    (scout.errors >= 3 && !apostle_fault_ack)) &&
+        apostle_monitor_action(true, false)) return;
     if (scout.page == SCOUT_SETTINGS) {
         apostle_settings_focus = (apostle_settings_focus + 1) % (sizeof(apostle_settings_pages) / sizeof(apostle_settings_pages[0]));
+        scout.dirty = true;
+        return;
+    }
+    if (scout.page == SCOUT_REMOTE_ID) {
+        const scout_rid_entry_t *records[SCOUT_RID_CAPACITY];
+        const unsigned rid_count = apostle_rid_records(esp_timer_get_time(), records);
+        if (rid_count > 1) {
+            ++apostle_rid_focus;
+            if (apostle_rid_focus % rid_count != 0) {
+                scout.dirty = true;
+                return;
+            }
+        }
+    }
+    if (scout.page == SCOUT_DISPLAY || scout.page == SCOUT_ALERTS ||
+        scout.page == SCOUT_SIGNAL_SETTINGS || scout.page == SCOUT_SIGNAL_CAL ||
+        scout.page == SCOUT_CLOCK) {
+        scout_open_page(SCOUT_SETTINGS);
         scout.dirty = true;
         return;
     }
@@ -1024,18 +1045,26 @@ static void scout_boot_next(void) {
     scout_cycle_page(true);
 }
 
-/* The page's bottom buttons: left (hold) or right (long hold). The menu has none: a hold opens
- * the analog result, a long hold turns the screen (no Settings page without touch). */
+/* Hold (~0.7 s) vs long-hold (2 s). LilyGO T-Display: hold opens Settings from detail
+ * pages; long-hold returns home / closes overlays. */
 static void scout_boot_action(bool right) {
 #if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
     if (scout.page == SCOUT_MENU) {
+        if (!right && !(apostle_notice_open || apostle_selected ||
+                        (scout.errors >= 3 && !apostle_fault_ack))) {
+            apostle_settings_focus = 0;
+            scout_open_page(SCOUT_SETTINGS);
+            scout.dirty = true;
+            return;
+        }
         (void)apostle_monitor_action(false, right);
         return;
     }
     if (right) {
         const bool setup_page = scout.page == SCOUT_DISPLAY || scout.page == SCOUT_ALERTS ||
-            scout.page == SCOUT_SIGNAL_SETTINGS || scout.page == SCOUT_SIGNAL_CAL || scout.page == SCOUT_CLOCK;
-        scout_open_page(setup_page ? SCOUT_SETTINGS : SCOUT_MENU);
+            scout.page == SCOUT_SIGNAL_SETTINGS || scout.page == SCOUT_SIGNAL_CAL || scout.page == SCOUT_CLOCK ||
+            scout.page == SCOUT_SETTINGS;
+        scout_open_page(setup_page && scout.page != SCOUT_SETTINGS ? SCOUT_SETTINGS : SCOUT_MENU);
         scout.dirty = true;
         return;
     }
@@ -1044,11 +1073,17 @@ static void scout_boot_action(bool right) {
         scout.dirty = true;
         return;
     }
-    if (scout.page == SCOUT_REMOTE_ID) {
-        ++apostle_rid_focus;
+    if (scout.page == SCOUT_DISPLAY || scout.page == SCOUT_ALERTS ||
+        scout.page == SCOUT_SIGNAL_SETTINGS || scout.page == SCOUT_SIGNAL_CAL ||
+        scout.page == SCOUT_CLOCK) {
+        scout_open_page(SCOUT_SETTINGS);
         scout.dirty = true;
         return;
     }
+    apostle_settings_focus = 0;
+    scout_open_page(SCOUT_SETTINGS);
+    scout.dirty = true;
+    return;
 #endif
     switch (scout.page) {
     case SCOUT_MENU:

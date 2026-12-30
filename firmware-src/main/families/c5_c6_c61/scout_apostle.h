@@ -107,6 +107,13 @@ static void apostle_monitor(int64_t now) {
         cyd_apostle_draw(APOSTLE_FAULT, 0, &label, 1);
         return;
     }
+    for (unsigned i = 0; i < count; ++i) pending |= 1u << (kinds[i] - 1);
+    /* Rising-edge unacked hits open the notice overlay so hold can stay Settings. */
+    {
+        static unsigned apostle_prev_pending;
+        if ((pending & ~apostle_prev_pending) && !apostle_selected) apostle_notice_open = true;
+        apostle_prev_pending = pending;
+    }
     if (count && apostle_notice_open) {
         if (apostle_selected) {
             bool present = false;
@@ -117,7 +124,6 @@ static void apostle_monitor(int64_t now) {
         else apostle_notice_list(kinds, count);
         return;
     }
-    for (unsigned i = 0; i < count; ++i) pending |= 1u << (kinds[i] - 1);
     char values[4][24] = {{0}}, ages[4][12] = {{0}};
     const char *value[4], *age[4];
     for (unsigned i = 0; i < 4; ++i) {
@@ -135,7 +141,7 @@ static void apostle_monitor(int64_t now) {
     const char *status = degraded ? "RECEIVER DEGRADED" :
                          now < scout_zero.until ? "SIGNAL BASELINE" : phases[scout.all.phase];
     cyd_apostle_home(status, degraded ? APOSTLE_RED : APOSTLE_GREEN,
-                    count > 1 ? "HOLD: REVIEW NOTICES" : count ? "HOLD: ACKNOWLEDGE" : "HOLD: SETTINGS",
+                    "HOLD: SETTINGS",
                     value, age, pending);
 }
 
@@ -158,11 +164,9 @@ static bool apostle_monitor_action(bool next, bool back) {
             scout_warning_ack();
         }
     } else if (next) return false;
-    else if (count > 1) apostle_notice_open = true;
-    else if (count == 1) {
-        apostle_ack[kinds[0]] = scout_hits_at[kinds[0]];
-        scout_warning_ack();
-    } else {
+    else {
+        /* Hold from a quiet home opens Settings. Notice review is entered when a
+         * new unacked hit auto-opens the overlay (see apostle_monitor). */
         apostle_settings_focus = 0;
         scout_open_page(SCOUT_SETTINGS);
     }

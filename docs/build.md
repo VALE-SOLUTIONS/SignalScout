@@ -78,14 +78,18 @@ Both profiles use native USB and the 16 MB flash / 8 MB PSRAM configuration.
 CST816S touch on the T-Display is optional hardware; SignalScout treats the
 board as buttons-only when the controller is absent (`touch=0` on
 `SCOUT BOARD?`). A tap on GPIO0 toggles the screen, a double tap toggles mute,
-and a hold starts Zero. BOOT navigates between pages.
+and a hold starts Zero. On the T-Display, BOOT short-tap walks Home → Scan →
+Spectrum → Remote ID → Signal Log; a ~0.7 s hold opens the Settings hub (or
+the on-screen overlay action while a notice/fault is open); a 2 s hold goes
+back.
 
 The T-Display uses the supplied VALE APOSTLE portrait artwork for monitoring,
 events, receiver faults, Remote ID, spectrum and the settings hub. The
 reference is 172 × 320 and the physical panel omits the outer column on each
-side. BOOT taps advance and a two-second hold goes back. A shorter hold
-performs the action printed at the bottom of the current screen. Live RF data
-fills the slots that hold example values and plots in the SVGs.
+side. BOOT short-taps advance the detail pages. A ~0.7 s hold opens Settings
+(from Home or any detail page) or performs the overlay action while a notice
+is open. A two-second hold goes back. Live RF data fills the slots that hold
+example values and plots in the SVGs.
 The editable originals and generated RGB565 assets live in
 [`firmware-src/components/cyd_c5/apostle`](../firmware-src/components/cyd_c5/apostle).
 With Node.js and `sharp` installed, run
