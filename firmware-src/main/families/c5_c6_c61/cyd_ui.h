@@ -1425,32 +1425,25 @@ static void scout_input(void) {
             boot_mid = boot_long = scout_wake();
         }
 #if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
-        /* Outside Settings: open Settings at 0.7 s while held.
-         * Inside Settings: wait for release so a longer hold can still mean Back.
-         * Never fire Back on the same press that already committed a mid action
-         * (that was bouncing Enter right back to the hub). */
-        if (boot && !boot_mid && scout.page != SCOUT_SETTINGS &&
-            now - boot_at >= SCOUT_BOOT_HOLD_US) {
-            boot_mid = true;
-            scout_boot_action(false);
-        }
-        if (boot && !boot_long && now - boot_at >= SCOUT_BOOT_LONG_US) {
-            boot_long = true;
-            if (!boot_mid) scout_boot_action(true);
-        }
-        if (!boot && scout.boot_down && !boot_long) {
-            const int64_t held = now - boot_at;
-            if (scout.page == SCOUT_SETTINGS) {
-                /* Enter only on a fresh hold+release. If this press already opened
-                 * Settings (boot_mid), releasing must not also select a row. */
-                if (!boot_mid && held >= SCOUT_BOOT_HOLD_US) {
-                    boot_mid = true;
-                    scout_boot_action(false);   /* Enter / select current row */
-                } else if (!boot_mid && held >= SCOUT_BOOT_DEBOUNCE_US) {
-                    scout_boot_next();           /* cycle highlighted row */
-                }
-            } else if (!boot_mid && held >= SCOUT_BOOT_DEBOUNCE_US) {
-                scout_boot_next();
+        /* BOOT: short tap cycles; 0.7 s hold commits (open Settings, or Enter a
+         * Settings row). GPIO0 is Back inside Settings, so 2 s BOOT Back is only
+         * used outside the setup tree. */
+        {
+            const bool in_setup = scout.page == SCOUT_SETTINGS || scout.page == SCOUT_DISPLAY ||
+                scout.page == SCOUT_ALERTS || scout.page == SCOUT_SIGNAL_SETTINGS ||
+                scout.page == SCOUT_SIGNAL_CAL || scout.page == SCOUT_CLOCK ||
+                scout.page == SCOUT_BATTERY;
+            if (boot && !boot_mid && now - boot_at >= SCOUT_BOOT_HOLD_US) {
+                boot_mid = true;
+                scout_boot_action(false);   /* Settings hub → Enter; elsewhere → open Settings */
+            }
+            if (boot && !boot_long && now - boot_at >= SCOUT_BOOT_LONG_US) {
+                boot_long = true;
+                if (!boot_mid && !in_setup) scout_boot_action(true);
+            }
+            if (!boot && scout.boot_down && !boot_mid && !boot_long &&
+                now - boot_at >= SCOUT_BOOT_DEBOUNCE_US) {
+                scout_boot_next();           /* tap: next page / next Settings row */
             }
         }
 #else
