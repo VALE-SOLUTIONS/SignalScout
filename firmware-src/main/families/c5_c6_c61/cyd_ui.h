@@ -1001,6 +1001,12 @@ static void scout_cycle_page(bool forward) {
     scout.dirty = true;
 }
 
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+/* Highlighted row on Display/Alerts/… setup pages (see scout_alerts.h helpers). */
+static unsigned scout_setup_focus;
+static void scout_setup_cycle_focus(void);
+static void scout_setup_activate_focus(void);
+#endif
 #if CYD_PIN_TP_IRQ < 0 && !CONFIG_CYD_C5_BOARD_LILYGO_T_DONGLE
 #define SCOUT_BOOT_NAVIGATION 1
 #if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
@@ -1069,6 +1075,7 @@ static void scout_boot_action(bool right) {
         return;
     }
     if (scout.page == SCOUT_SETTINGS) {
+        scout_setup_focus = 0;
         scout_open_page(apostle_settings_pages[apostle_settings_focus]);
         scout.dirty = true;
         return;
@@ -1425,17 +1432,21 @@ static void scout_input(void) {
             boot_mid = boot_long = scout_wake();
         }
 #if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
-        /* BOOT: short tap cycles; 0.7 s hold commits (open Settings, or Enter a
-         * Settings row). GPIO0 is Back inside Settings, so 2 s BOOT Back is only
-         * used outside the setup tree. */
+        /* BOOT: short tap cycles; 0.7 s hold commits (open Settings, Enter a Settings
+         * hub row, or activate the highlighted setup-page row). GPIO0 is Back
+         * inside Settings, so 2 s BOOT Back is only used outside the setup tree. */
         {
             const bool in_setup = scout.page == SCOUT_SETTINGS || scout.page == SCOUT_DISPLAY ||
                 scout.page == SCOUT_ALERTS || scout.page == SCOUT_SIGNAL_SETTINGS ||
                 scout.page == SCOUT_SIGNAL_CAL || scout.page == SCOUT_CLOCK ||
                 scout.page == SCOUT_BATTERY;
+            const bool setup_list = scout.page == SCOUT_DISPLAY || scout.page == SCOUT_ALERTS ||
+                scout.page == SCOUT_SIGNAL_SETTINGS || scout.page == SCOUT_CLOCK ||
+                scout.page == SCOUT_BATTERY;
             if (boot && !boot_mid && now - boot_at >= SCOUT_BOOT_HOLD_US) {
                 boot_mid = true;
-                scout_boot_action(false);   /* Settings hub → Enter; elsewhere → open Settings */
+                if (setup_list) scout_setup_activate_focus();
+                else scout_boot_action(false);   /* hub Enter, or open Settings */
             }
             if (boot && !boot_long && now - boot_at >= SCOUT_BOOT_LONG_US) {
                 boot_long = true;
@@ -1443,7 +1454,8 @@ static void scout_input(void) {
             }
             if (!boot && scout.boot_down && !boot_mid && !boot_long &&
                 now - boot_at >= SCOUT_BOOT_DEBOUNCE_US) {
-                scout_boot_next();           /* tap: next page / next Settings row */
+                if (setup_list) scout_setup_cycle_focus();
+                else scout_boot_next();           /* pages / Settings hub rows */
             }
         }
 #else

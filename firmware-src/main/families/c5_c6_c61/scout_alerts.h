@@ -919,10 +919,22 @@ static void scout_draw_alert_list(void) {
     static const char *const repeats[] = {"Single", "Continuous", "Limited"};
     uint8_t rows[SCOUT_ALERT_MAX_ROWS];
     const unsigned count = scout_alert_rows(rows);
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+    if (count && scout_setup_focus >= count) scout_setup_focus = 0;
+#endif
     const int pitch = scout_alert_pitch(count), row_h = SCOUT_ALERT_H(pitch);
     for (unsigned i = 0; i < count; i++) {
         const int y = SCOUT_ALERT_Y + (int)i * pitch, text_y = y + (row_h - 16) / 2;
-        scout_round(16,y,card_w,row_h,row_h < 26 ? 7 : 9,button);
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+        const bool focused = !SCOUT_TOUCH && i == scout_setup_focus;
+        const uint16_t row_bg = focused ? CYD_RGB(183,125,48) : button;
+        const uint16_t label_fg = focused ? CYD_RGB(8,11,9) : muted;
+        const uint16_t value_fg = focused ? CYD_RGB(8,11,9) : teal;
+        const uint16_t center_fg = focused ? CYD_RGB(8,11,9) : white;
+#else
+        const uint16_t row_bg = button, label_fg = muted, value_fg = teal, center_fg = white;
+#endif
+        scout_round(16,y,card_w,row_h,row_h < 26 ? 7 : 9,row_bg);
         const char *name = "", *value = "";
         char minutes[12];
         bool on = false;
@@ -944,16 +956,25 @@ static void scout_draw_alert_list(void) {
         case SCOUT_ALERT_SENSITIVITY: name = "Sensitivity"; on = true; value = sensitivities[scout_sensitivity]; break;
         case SCOUT_ALERT_STEALTH: name = "Stealth"; on = scout_stealth; value = on ? "On" : "Off"; break;
         case SCOUT_ALERT_LTE: name = "Mute LTE 46 digital"; on = scout_mute_lte_on(); value = on ? "On" : "Off"; break;
-        case SCOUT_ALERT_TEST: scout_center(16,text_y,card_w,"Test alerts",white,button); continue;
+        case SCOUT_ALERT_TEST: scout_center(16,text_y,card_w,"Test alerts",center_fg,row_bg); continue;
         case SCOUT_ALERT_MORE: {
             char more[16];
             snprintf(more, sizeof(more), "More  %u/%u", scout_alert_page + 1, scout_alert_pages);
-            scout_center(16,text_y,card_w,more,CYD_RGB(64,218,190),button);
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+            scout_center(16,text_y,card_w,more,focused ? center_fg : CYD_RGB(64,218,190),row_bg);
+#else
+            scout_center(16,text_y,card_w,more,CYD_RGB(64,218,190),row_bg);
+#endif
             continue;
         }
         }
-        cyd_label(28,text_y,name,muted,button,CYD_FONT_UI);
-        cyd_label(16+card_w-12-cyd_label_width(value,CYD_FONT_UI),text_y,value,on ? teal : muted,button,CYD_FONT_UI);
+        cyd_label(28,text_y,name,label_fg,row_bg,CYD_FONT_UI);
+        cyd_label(16+card_w-12-cyd_label_width(value,CYD_FONT_UI),text_y,value,
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+                  focused ? value_fg : (on ? teal : muted),row_bg,CYD_FONT_UI);
+#else
+                  on ? teal : muted,row_bg,CYD_FONT_UI);
+#endif
     }
     if (buffered) cyd_frame_end(0,0);
     scout.dirty = false;
@@ -1054,19 +1075,32 @@ static void scout_draw_rows(const char *title, const scout_row_t *rows, unsigned
     const int width = cyd_width(), card_w = width - 32;
     const uint16_t bg = CYD_RGB(10,14,20), button = CYD_RGB(27,38,54);
     const uint16_t white = CYD_RGB(238,243,250), muted = CYD_RGB(145,161,182), teal = CYD_RGB(64,218,190);
+    const uint16_t focus_bg = CYD_RGB(183,125,48), focus_fg = CYD_RGB(8,11,9);
     const bool buffered = scout_wallpaper_visible() && cyd_frame_begin();
     const scout_bg_label_t heading[] = {{SCOUT_TITLE_X,8,title,white,CYD_FONT_TITLE}};
     scout_background(0,cyd_height(),bg,heading,1);
     scout_back_button(button,white);
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+    if (count && scout_setup_focus >= count) scout_setup_focus = 0;
+#endif
     const int pitch = scout_alert_pitch(count), row_h = SCOUT_ALERT_H(pitch);
     for (unsigned i = 0; i < count; i++) {
         const int y = SCOUT_ALERT_Y + (int)i * pitch, text_y = y + (row_h - 16) / 2;
-        scout_round(16,y,card_w,row_h,row_h < 26 ? 7 : 9,button);
-        if (!rows[i].value) { scout_center(16,text_y,card_w,rows[i].name,white,button); continue; }
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+        const bool focused = !SCOUT_TOUCH && i == scout_setup_focus;
+        const uint16_t row_bg = focused ? focus_bg : button;
+        const uint16_t label_fg = focused ? focus_fg : muted;
+        const uint16_t value_fg = focused ? focus_fg : (rows[i].on ? teal : muted);
+        const uint16_t center_fg = focused ? focus_fg : white;
+#else
+        const uint16_t row_bg = button, label_fg = muted, value_fg = rows[i].on ? teal : muted, center_fg = white;
+#endif
+        scout_round(16,y,card_w,row_h,row_h < 26 ? 7 : 9,row_bg);
+        if (!rows[i].value) { scout_center(16,text_y,card_w,rows[i].name,center_fg,row_bg); continue; }
         const cyd_font_t font = SCOUT_TOUCH && row_h < 18 ? CYD_FONT_SMALL : CYD_FONT_UI;
-        cyd_label(28,text_y,rows[i].name,muted,button,font);
+        cyd_label(28,text_y,rows[i].name,label_fg,row_bg,font);
         cyd_label(16+card_w-12-cyd_label_width(rows[i].value,font),text_y,rows[i].value,
-                  rows[i].on ? teal : muted,button,font);
+                  value_fg,row_bg,font);
     }
     if (buffered) cyd_frame_end(0,0);
     scout.dirty = false;
@@ -1133,7 +1167,11 @@ static void scout_alerts_input(int x, int y) {
     if (row < 0) return;
     if (row < SCOUT_PRESETS) scout_use_preset((unsigned)row, esp_timer_get_time());
     else if (row == SCOUT_PRESET_ROW_TEST) scout_alert_test();
-    else { scout_alert_advanced = true; scout_alert_page = 0; }
+    else { scout_alert_advanced = true; scout_alert_page = 0;
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+           scout_setup_focus = 0;
+#endif
+         }
     scout.dirty = true;
 }
 
@@ -1371,3 +1409,44 @@ static void scout_settings_input(int x, int y) {
     else scout_open_page(SCOUT_SIGNAL_CAL);
     scout.dirty = true;
 }
+
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+/* Button-only setup pages: BOOT tap cycles the highlight, hold activates it. */
+static unsigned scout_setup_row_count(void) {
+    switch (scout.page) {
+    case SCOUT_DISPLAY: {
+        uint8_t ids[SCOUT_DISP_ROWS];
+        return scout_display_rows(ids);
+    }
+    case SCOUT_ALERTS:
+        if (scout_alert_advanced) {
+            uint8_t rows[SCOUT_ALERT_MAX_ROWS];
+            return scout_alert_rows(rows);
+        }
+        return SCOUT_PRESET_ROWS;
+    case SCOUT_SIGNAL_SETTINGS: {
+        uint8_t ids[SCOUT_SIG_ROWS];
+        return scout_signal_rows(ids);
+    }
+    case SCOUT_CLOCK: return SCOUT_CLOCK_ROWS;
+    case SCOUT_BATTERY: return SCOUT_BATT_ROWS;
+    default: return 0;
+    }
+}
+static void scout_setup_cycle_focus(void) {
+    const unsigned n = scout_setup_row_count();
+    if (!n) return;
+    scout_setup_focus = (scout_setup_focus + 1u) % n;
+    scout.dirty = true;
+}
+static void scout_setup_activate_focus(void) {
+    const unsigned n = scout_setup_row_count();
+    if (!n) return;
+    if (scout_setup_focus >= n) scout_setup_focus = 0;
+    const int pitch = scout_alert_pitch(n);
+    const int y = SCOUT_ALERT_Y + (int)scout_setup_focus * pitch + SCOUT_ALERT_H(pitch) / 2;
+    const int x = cyd_width() / 2;
+    if (scout.page == SCOUT_ALERTS) scout_alerts_input(x, y);
+    else scout_settings_input(x, y);
+}
+#endif
