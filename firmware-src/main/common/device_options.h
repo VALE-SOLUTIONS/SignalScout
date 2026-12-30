@@ -10,7 +10,7 @@
 
 #define DEVICE_OPTIONS_OFFSET 0x12000
 #define DEVICE_OPTIONS_BYTES 32
-enum { DEVICE_CYD = 1, DEVICE_TOUCH169 = 2, DEVICE_LCD147 = 3 };
+enum { DEVICE_CYD = 1, DEVICE_TOUCH169 = 2, DEVICE_LCD147 = 3, DEVICE_T_DISPLAY_C5 = 4, DEVICE_T_DONGLE_C5 = 5 };
 enum { PART_DEFAULT, PART_NONE, PART_FITTED };
 typedef struct {
     uint8_t speaker, buzzer, motor;   /* PART_* */

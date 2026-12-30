@@ -445,6 +445,9 @@ static void scout_draw_rid_history(int64_t now);
 static void scout_rid_history_input(int x,int y,int64_t now);
 static void scout_draw_rid_detail(int64_t now);
 static void scout_open_page(unsigned page) {
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DONGLE
+    page = SCOUT_MENU;   /* The 160x80 panel uses the all-signal dashboard. */
+#endif
     if (scout.page == SCOUT_BENCH && !scout_bench_close()) {
         scout.dirty = true;
         return;
@@ -977,8 +980,12 @@ static void scout_cal_input(int x, int y) {
 /* The page cycle: BOOT on boards without touch, up / down swipes on touch boards. Settings,
  * calibration and the composite bench need many touch targets and stay out of it. */
 static const struct { uint8_t page, action; } scout_boot_cycle[] = {
-    {SCOUT_MENU, SCOUT_NAV_MENU}, {SCOUT_SCAN_PAGE, SCOUT_NAV_SCAN}, {SCOUT_CONTROL, SCOUT_NAV_CONTROL},
-    {SCOUT_REMOTE_ID, SCOUT_NAV_REMOTE_ID}, {SCOUT_SPECTRUM, SCOUT_NAV_SPECTRUM},
+    {SCOUT_MENU, SCOUT_NAV_MENU}, {SCOUT_SCAN_PAGE, SCOUT_NAV_SCAN},
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+    {SCOUT_SPECTRUM, SCOUT_NAV_SPECTRUM}, {SCOUT_REMOTE_ID, SCOUT_NAV_REMOTE_ID},
+#else
+    {SCOUT_CONTROL, SCOUT_NAV_CONTROL}, {SCOUT_REMOTE_ID, SCOUT_NAV_REMOTE_ID}, {SCOUT_SPECTRUM, SCOUT_NAV_SPECTRUM},
+#endif
     {SCOUT_SIGNAL_LOG, SCOUT_NAV_SIGNAL_LOG},
 };
 #define SCOUT_BOOT_CYCLE_COUNT (sizeof(scout_boot_cycle) / sizeof(scout_boot_cycle[0]))
@@ -994,18 +1001,55 @@ static void scout_cycle_page(bool forward) {
     scout.dirty = true;
 }
 
-#if CYD_PIN_TP_IRQ < 0
+#if CYD_PIN_TP_IRQ < 0 && !CONFIG_CYD_C5_BOARD_LILYGO_T_DONGLE
+#define SCOUT_BOOT_NAVIGATION 1
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+#include "scout_apostle.h"
+#endif
 /* Boards without a touch panel: BOOT alone navigates. A short press opens the next page of
  * the cycle; a hold released after 0.7 s presses the page's left button, a 2 s hold its
  * right button. */
 #define SCOUT_BOOT_HOLD_US 700000LL
 #define SCOUT_BOOT_LONG_US 2000000LL
 #define SCOUT_BOOT_DEBOUNCE_US 30000LL
-static void scout_boot_next(void) { scout_cycle_page(true); }
+static void scout_boot_next(void) {
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+    if (scout.page == SCOUT_MENU && apostle_monitor_action(true, false)) return;
+    if (scout.page == SCOUT_SETTINGS) {
+        apostle_settings_focus = (apostle_settings_focus + 1) % (sizeof(apostle_settings_pages) / sizeof(apostle_settings_pages[0]));
+        scout.dirty = true;
+        return;
+    }
+#endif
+    scout_cycle_page(true);
+}
 
 /* The page's bottom buttons: left (hold) or right (long hold). The menu has none: a hold opens
  * the analog result, a long hold turns the screen (no Settings page without touch). */
 static void scout_boot_action(bool right) {
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+    if (scout.page == SCOUT_MENU) {
+        (void)apostle_monitor_action(false, right);
+        return;
+    }
+    if (right) {
+        const bool setup_page = scout.page == SCOUT_DISPLAY || scout.page == SCOUT_ALERTS ||
+            scout.page == SCOUT_SIGNAL_SETTINGS || scout.page == SCOUT_SIGNAL_CAL || scout.page == SCOUT_CLOCK;
+        scout_open_page(setup_page ? SCOUT_SETTINGS : SCOUT_MENU);
+        scout.dirty = true;
+        return;
+    }
+    if (scout.page == SCOUT_SETTINGS) {
+        scout_open_page(apostle_settings_pages[apostle_settings_focus]);
+        scout.dirty = true;
+        return;
+    }
+    if (scout.page == SCOUT_REMOTE_ID) {
+        ++apostle_rid_focus;
+        scout.dirty = true;
+        return;
+    }
+#endif
     switch (scout.page) {
     case SCOUT_MENU:
         if (right) scout_next_orientation();
@@ -1336,22 +1380,24 @@ static void scout_input(void) {
     }
     scout.touching = down;
     bool boot = cyd_boot_pressed();
-#if CYD_PIN_TP_IRQ < 0
-    static int64_t boot_at;
-    static bool boot_held;
+#if SCOUT_BOOT_NAVIGATION
     const int64_t now = esp_timer_get_time();
-    if (boot && !scout.boot_down) { boot_at = now; boot_held = scout_wake(); }
-    /* The long hold fires while held; the shorter ones are only known on release. */
-    if (boot && !boot_held && now - boot_at >= SCOUT_BOOT_LONG_US) { boot_held = true; scout_boot_action(true); }
-    if (!boot && scout.boot_down && !boot_held) {
-        const int64_t held = now - boot_at;
-        if (held >= SCOUT_BOOT_HOLD_US) scout_boot_action(false);
-        else if (held >= SCOUT_BOOT_DEBOUNCE_US) scout_boot_next();
-    }
+    {
+        static int64_t boot_at;
+        static bool boot_held;
+        if (boot && !scout.boot_down) { boot_at = now; boot_held = scout_wake(); }
+        /* The long hold fires while held; the shorter ones are only known on release. */
+        if (boot && !boot_held && now - boot_at >= SCOUT_BOOT_LONG_US) { boot_held = true; scout_boot_action(true); }
+        if (!boot && scout.boot_down && !boot_held) {
+            const int64_t held = now - boot_at;
+            if (held >= SCOUT_BOOT_HOLD_US) scout_boot_action(false);
+            else if (held >= SCOUT_BOOT_DEBOUNCE_US) scout_boot_next();
+        }
 #if CONFIG_CYD_C5_ENCODER
-    scout_wheel_input(now);
+        scout_wheel_input(now);
 #endif
-    scout_main_button(cyd_alert_button(), now);   /* BOOT navigates here: the added button is the main one */
+        scout_main_button(cyd_alert_button(), now);
+    }
 #else
     scout_main_button(boot || cyd_alert_button(), esp_timer_get_time());
 #endif
@@ -2176,7 +2222,7 @@ static void scout_draw_settings(void) {
     cyd_label(16+(half_w-cyd_label_width(mode,CYD_FONT_SMALL))/2,SCOUT_WALLPAPER_Y+16,
               mode,white,button,CYD_FONT_SMALL);
     scout_center(right_x,SCOUT_WALLPAPER_Y+7,half_w,"Next image",white,button);
-    if (!CYD_TOUCH_I2C) {   /* capacitive panels are factory calibrated */
+    if (SCOUT_TOUCH && !CYD_TOUCH_I2C) {   /* capacitive panels are factory calibrated */
         scout_round(16,SCOUT_CALIBRATE_Y,utility_w,SCOUT_SETTING_H,9,button);
         scout_center(16,SCOUT_CALIBRATE_Y+9,utility_w,"Calibrate touch",white,button);
     }
@@ -2561,6 +2607,12 @@ static void scout_rid_history_input(int x,int y,int64_t now) {
 }
 
 static void scout_draw_remote_id(int64_t now) {
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+    apostle_rid(now);
+    scout.last_draw = now;
+    scout.dirty = false;
+    return;
+#endif
     if (SCOUT_TOUCH && scout_rid_detail_open) { scout_draw_rid_detail(now); return; }
     scout_rid_hit_count = 0;
     const int width = cyd_width(), height = cyd_height();
@@ -2718,6 +2770,12 @@ static void scout_icon(unsigned icon, int x, int y, uint16_t c) {
 }
 
 static void scout_draw_all(int64_t now) {
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+    apostle_monitor(now);
+    scout.last_draw = now;
+    scout.dirty = false;
+    return;
+#endif
     const bool landscape = cyd_landscape();
     const int width = cyd_width(), height = cyd_height();
     const uint16_t bg = CYD_RGB(10,14,20), button = CYD_RGB(27,38,54), card = CYD_RGB(17,24,35);
@@ -2801,6 +2859,32 @@ static void scout_draw_all(int64_t now) {
         elrs && dji ? (SCOUT_NARROW ? "Likely ELRS" : "ELRS and DJI-like activity") :
         elrs ? "Likely ELRS" : dji ? "DJI-like activity" : "",
         remote};
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DONGLE
+    char analog_short[16] = "--", digital_short[16] = "--", rid_short[20] = "--";
+    if (analog[0]) snprintf(analog_short, sizeof(analog_short), "%u MHz", ch.mhz);
+    if (digital[0]) snprintf(digital_short, sizeof(digital_short), "%u MHz", rf.mhz);
+    if (remote_count) snprintf(rid_short, sizeof(rid_short), "%u seen", remote_count);
+    else if (name_count) snprintf(rid_short, sizeof(rid_short), "%u names", name_count);
+    const char *const short_names[] = {"Analog", "Digital", "Control", "Remote ID"};
+    const char *const values[] = {analog_short, digital_short, elrs && dji ? "ELRS / DJI" :
+                                  elrs ? "Likely ELRS" : dji ? "DJI-like" : "--", rid_short};
+    const bool compact_frame = cyd_frame_begin();
+    cyd_fill(0, 0, width, height, bg);
+    cyd_text(4, 3, "SignalScout", white, bg, 1);
+    static const char *const scan_phase[] = {"Analog", "Digital", "Control", "Remote ID", "Resting"};
+    const char *status = now < scout_zero.until ? "Zeroing" : warning[0] ? "Signal" : scan_phase[scout.all.phase];
+    cyd_text(width - 4 - cyd_text_width(status, 1), 3, status, muted, bg, 1);
+    for (unsigned i = 0; i < 4; ++i) {
+        const int y = 17 + 15 * i;
+        cyd_fill(2, y - 2, width - 4, 13, card);
+        cyd_text(6, y, short_names[i], white, card, 1);
+        cyd_text(78, y, values[i], results[i][0] ? teal : muted, card, 1);
+    }
+    if (compact_frame) cyd_frame_end(0, 0);
+    scout.last_draw = now;
+    scout.dirty = false;
+    return;
+#endif
     const char *const second[] = {"", digital_mhz, SCOUT_NARROW && elrs && dji ? "DJI-like activity" : "", ""};
     const int row_h = SCOUT_NARROW ? 58 : SCOUT_SHORT ? 30 : SCOUT_ALL_ROW_H(landscape);
     const int row_pitch = SCOUT_NARROW ? 64 : SCOUT_SHORT ? 33 : SCOUT_ALL_ROW_PITCH(landscape);
@@ -2938,6 +3022,12 @@ static void scout_draw_control(bool waterfall_changed) {
 }
 
 static void scout_draw_spectrum_page(int64_t now) {
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+    apostle_spectrum();
+    scout.last_draw = now;
+    scout.dirty = false;
+    return;
+#endif
     const bool landscape = cyd_landscape(), band24 = scout.spectrum_24;
     const int width = cyd_width(), height = cyd_height(), plot_h = landscape ? 42 : 60;
     const int axes = SCOUT_SPEC_Y + plot_h + 4, waterfall_y = axes + 31;
@@ -3072,19 +3162,27 @@ static void cyd_ui_init(void) {
     const esp_err_t screen = SCOUT_TOUCH ? cyd_init_dark_with_bus_hook(cyd_wallpaper_init) :
                                           cyd_init_with_bus_hook(cyd_wallpaper_init);
     if (screen != ESP_OK) return;
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+    /* The supplied reference screens describe the portrait glass. */
+    cyd_set_orientation_transient(false, false);
+#endif
     esp_err_t led_error=cyd_indicator_init();
     if(led_error!=ESP_OK)printf("SCOUT LED init failed: %d\n",(int)led_error);
     scout_load_indicator();
     scout_load_alerts();
     scout_battery_load();
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DONGLE
+    cyd_set_orientation_transient(true, false);
+#endif
     if (SCOUT_TOUCH) {
         scout_draw_splash();
         cyd_backlight(true);
     } else {
         const char *title = "SignalScout", *subtitle = "RF receiver";
-        cyd_label((cyd_width()-cyd_label_width(title,CYD_FONT_TITLE))/2,cyd_height()/2-57,
+        const int top = cyd_height() < 100 ? 18 : cyd_height()/2-57;
+        cyd_label((cyd_width()-cyd_label_width(title,CYD_FONT_TITLE))/2,top,
                   title,CYD_RGB(238,243,250),CYD_BLACK,CYD_FONT_TITLE);
-        cyd_label((cyd_width()-cyd_label_width(subtitle,CYD_FONT_SMALL))/2,cyd_height()/2-24,
+        cyd_label((cyd_width()-cyd_label_width(subtitle,CYD_FONT_SMALL))/2,top+33,
                   subtitle,CYD_RGB(145,161,182),CYD_BLACK,CYD_FONT_SMALL);
     }
     scout_active_at = esp_timer_get_time();
@@ -3129,6 +3227,20 @@ static void cyd_ui_host_command(const char *line) {
 }
 /* Read-only diagnostics do not interrupt scanning or take the host lease. */
 static bool cyd_ui_command(const char *line) {
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY || CONFIG_CYD_C5_BOARD_LILYGO_T_DONGLE
+    if (!strcmp(line, "SCOUT BOARD?")) {
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+        const char *model = "lilygo-t-display-c5";
+#else
+        const char *model = "lilygo-t-dongle-c5";
+#endif
+        char status[96];
+        snprintf(status, sizeof(status), "SCOUT BOARD %s ready=%u lcd=%dx%d touch=%u\n",
+                 model, (unsigned)scout.up, cyd_width(), cyd_height(), (unsigned)SCOUT_TOUCH);
+        reply(status);
+        return true;
+    }
+#endif
     if (!strcmp(line,"SCOUT ACTIVITY?")) {
         const int64_t now = esp_timer_get_time();
         char status[512];
@@ -4189,6 +4301,15 @@ static void scout_indicator_update(int64_t now) {
             scout_rid_wanted(&scout_rid->aircraft[i],now)) hits |= 8u;
     for (unsigned k = CYD_SIGNAL_ANALOG; k <= CYD_SIGNAL_REMOTE_ID; ++k)
         if (hits & (1u << (k - 1))) { scout_hits_at[k] = now; scout_hit_count[k]++; }
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+    if (hits & 1u) {
+        apostle_analog_sample = scout.page == SCOUT_SCAN_PAGE ? scout_current_channel() :
+                                scout_channels[scout.all.analog_channel];
+        apostle_notice_mhz[CYD_SIGNAL_ANALOG] = apostle_analog_sample.mhz;
+    }
+    if (hits & 2u) apostle_notice_mhz[CYD_SIGNAL_DIGITAL] = rf.mhz;
+    if (hits & 4u) apostle_notice_mhz[CYD_SIGNAL_CONTROL] = dji_hit ? c->dji_mhz : 0;
+#endif
     if (hits) {
         unsigned kind = 0, key = 0, level = 0;
         for (unsigned k = CYD_SIGNAL_ANALOG; k <= CYD_SIGNAL_REMOTE_ID; ++k) {
@@ -4315,6 +4436,16 @@ static void scout_page_step(int64_t now) {
         if (scout.dirty) scout_draw_alerts();
         return;
     }
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+    if (scout.page == SCOUT_SETTINGS) {
+        scout_all_background(now);
+        if (scout.dirty) {
+            cyd_apostle_draw(APOSTLE_SETTINGS, apostle_settings_focus, NULL, 0);
+            scout.dirty = false;
+        }
+        return;
+    }
+#endif
     if ((scout.page == SCOUT_BATTERY && now - scout.last_draw >= 5000000) ||
         (scout.page == SCOUT_CLOCK && now - scout.last_draw >= 1000000)) scout.dirty = true;
     if (scout.page == SCOUT_SETTINGS || scout.page == SCOUT_DISPLAY || scout.page == SCOUT_SIGNAL_SETTINGS || scout.page == SCOUT_BATTERY || scout.page == SCOUT_CLOCK) {

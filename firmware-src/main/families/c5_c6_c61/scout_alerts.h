@@ -808,6 +808,9 @@ static void scout_threat_draw(void) {
     char text[64];
     static const uint16_t colours[] = {0, CYD_RGB(255,210,0), CYD_RGB(255,120,0), CYD_RGB(0,230,90), CYD_RGB(40,110,255)};
     const bool hidden = scout_dark || scout.page == SCOUT_MENU || scout.page == SCOUT_BENCH || scout_full_view ||
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+                        scout.page == SCOUT_REMOTE_ID || scout.page == SCOUT_SPECTRUM || scout.page == SCOUT_SETTINGS ||
+#endif
                         scout.video_full || scout.tuner_open;
     scout_warning_text(text, sizeof(text), esp_timer_get_time());
     if (hidden) text[0] = 0;

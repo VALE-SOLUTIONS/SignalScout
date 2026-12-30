@@ -1,0 +1,2 @@
+# Layer after sdkconfig.defaults.esp32c5 and sdkconfig.defaults.cyd-c5.
+CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY=y

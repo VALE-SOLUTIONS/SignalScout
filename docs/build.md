@@ -72,6 +72,46 @@ $defaults = 'sdkconfig.defaults;sdkconfig.defaults.esp32c5;sdkconfig.defaults.cy
 idf.py -C firmware-src -B build-ws169 -DIDF_TARGET=esp32c5 "-DSDKCONFIG=build-ws169/sdkconfig" "-DSDKCONFIG_DEFAULTS=$defaults" -DSCOUT_VIDEO_PROBE=OFF build
 ```
 
+### LilyGO T-Display C5 and T-Dongle C5 (local bench builds)
+
+Both profiles use native USB and the 16 MB flash / 8 MB PSRAM configuration.
+CST816S touch on the T-Display is optional hardware; SignalScout treats the
+board as buttons-only when the controller is absent (`touch=0` on
+`SCOUT BOARD?`). A tap on GPIO0 toggles the screen, a double tap toggles mute,
+and a hold starts Zero. BOOT navigates between pages.
+
+The T-Display uses the supplied VALE APOSTLE portrait artwork for monitoring,
+events, receiver faults, Remote ID, spectrum and the settings hub. The
+reference is 172 × 320 and the physical panel omits the outer column on each
+side. BOOT taps advance and a two-second hold goes back. A shorter hold
+performs the action printed at the bottom of the current screen. Live RF data
+fills the slots that hold example values and plots in the SVGs.
+The editable originals and generated RGB565 assets live in
+[`firmware-src/components/cyd_c5/apostle`](../firmware-src/components/cyd_c5/apostle).
+With Node.js and `sharp` installed, run
+`node firmware-src/components/cyd_c5/apostle/generate.cjs` to regenerate the
+embedded artwork after editing an SVG.
+
+The screen-equipped T-Dongle shows analog, digital, control-link and Remote ID
+activity on its 160 × 80 dashboard. Its BOOT button is the main button (screen,
+mute and Zero). The onboard APA102 uses the same alert colors as the other
+boards. Both profiles use internal radio capture over USB.
+The T-Display battery gauge and T-Dongle SD log export still need board-specific
+support.
+
+```powershell
+$board = 'lilygo-t-display-c5'  # or 'lilygo-t-dongle-c5'
+$build = Join-Path $PWD "build-$board"
+$defaults = "sdkconfig.defaults;sdkconfig.defaults.esp32c5;sdkconfig.defaults.cyd-c5;sdkconfig.defaults.$board"
+idf.py -C firmware-src -B $build -DIDF_TARGET=esp32c5 "-DSDKCONFIG=$build/sdkconfig" "-DSDKCONFIG_DEFAULTS=$defaults" build
+```
+
+On first boot, send `SCOUT BOARD?` over USB serial to check the model, LCD
+dimensions, UI readiness and touch availability. Check the panel orientation
+and buttons directly on the device. Use LilyGO’s board pinouts for hardware
+reference. [T-Display C5](https://github.com/Xinyuan-LilyGO/T-Display-C5)
+[T-Dongle C5](https://github.com/Xinyuan-LilyGO/T-Dongle-C5)
+
 The output contains `signal_scout.bin`, `bootloader/bootloader.bin` and `partition_table/partition-table.bin`. Build timestamps and image metadata can differ between machines. See the [release flash layout and checksums](../firmware) and the [offline installer build](../tools/offline-flasher).
 
 In an MSVC Developer Command Prompt with Cargo on PATH, run `tools\test_rust.cmd`. With a host C compiler available, also run `python tools/test_navigation_runtime.py` and `python tools/test_signal_log_storage.py`. Install the image-test dependency with `python -m pip install -r tools/requirements-fonts.txt` before running `python tools/test_wallpaper.py`. See [validation](validation.md) for the hardware checks.

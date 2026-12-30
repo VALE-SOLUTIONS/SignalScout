@@ -35,6 +35,12 @@ _Static_assert(!PIN_IS(CONFIG_ESP_SDR_UART_TX_PIN) && !PIN_IS(CONFIG_ESP_SDR_UAR
 #if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
 _Static_assert(TX_GPIO != 0 && TX_GPIO != 1 && TX_GPIO != 2 && TX_GPIO != 3 && TX_GPIO != 6 && TX_GPIO != 8 && TX_GPIO != 9 && TX_GPIO != 10, "SmartAudio pin overlaps codec, I2C or RTC");
 #endif
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+_Static_assert(TX_GPIO != 2 && TX_GPIO != 3 && TX_GPIO != 10, "SmartAudio pin overlaps the T-Display battery gauge");
+#endif
+#ifdef CYD_PIN_LED_CLK
+_Static_assert(!PIN_IS(CYD_PIN_LED_CLK), "SmartAudio pin overlaps the APA102 clock");
+#endif
 
 typedef struct { int64_t expires; uint16_t mhz; } pending_frequency_t;
 static scout_occupancy_t *occupancy;

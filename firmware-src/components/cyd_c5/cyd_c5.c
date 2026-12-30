@@ -42,7 +42,7 @@ uint16_t *cyd_band(void) { return band_buf; }
 
 static esp_err_t bus_open(void) {
     spi_bus_config_t bus = {
-#if CONFIG_CYD_C5_TOUCH
+#if CONFIG_CYD_C5_TOUCH || CONFIG_CYD_C5_BOARD_LILYGO_T_DONGLE
         .miso_io_num = CYD_PIN_MISO,
 #else
         .miso_io_num = -1,                  /* GPIO2 stays with its other owner */
@@ -56,10 +56,12 @@ static esp_err_t bus_open(void) {
         .clock_speed_hz = CYD_LCD_HZ, .mode = 0, .spics_io_num = CYD_PIN_LCD_CS, .queue_size = 1,
     };
     if ((e = spi_bus_add_device(SPI2_HOST, &lcd, &lcd_dev)) != ESP_OK) return e;
+#if CYD_PIN_TP_CS >= 0
     spi_device_interface_config_t tp = {
         .clock_speed_hz = CYD_TP_HZ, .mode = 0, .spics_io_num = -1, .queue_size = 1,
     };
     if ((e = spi_bus_add_device(SPI2_HOST, &tp, &tp_dev)) != ESP_OK) return e;
+#endif
     bus_up = true;
 #if !CONFIG_CYD_C5_TOUCH && CYD_PIN_TP_CS >= 0
     /* No MISO: coordinates are unreadable, but a write-only "power down,
@@ -181,17 +183,18 @@ static void ctl_pins(void) {
     gpio_set_direction(CYD_PIN_BL, GPIO_MODE_OUTPUT);
 }
 
-/* Full brightness is a plain high level; only the dimmed light uses PWM (same clock setup as the motor). */
+    /* Full brightness is a plain GPIO level. Only dimming uses PWM. */
 static void bl_apply(void) {
     if (bl_on && bl_dim) {
         const ledc_timer_config_t timer = {.speed_mode = LEDC_LOW_SPEED_MODE, .duty_resolution = LEDC_TIMER_10_BIT,
             .timer_num = LEDC_TIMER_2, .freq_hz = 20000, .clk_cfg = LEDC_AUTO_CLK};
         const ledc_channel_config_t channel = {.gpio_num = CYD_PIN_BL, .speed_mode = LEDC_LOW_SPEED_MODE,
-            .channel = LEDC_CHANNEL_2, .timer_sel = LEDC_TIMER_2, .duty = 154};   /* 15 % */
+            .channel = LEDC_CHANNEL_2, .timer_sel = LEDC_TIMER_2, .duty = 154,
+            .flags.output_invert = !CYD_BL_ACTIVE};   /* 15 % */
         if (ledc_timer_config(&timer) == ESP_OK && ledc_channel_config(&channel) == ESP_OK) return;
     }
     gpio_set_direction(CYD_PIN_BL, GPIO_MODE_OUTPUT);   /* also unroutes the PWM signal */
-    gpio_set_level(CYD_PIN_BL, bl_on);
+    gpio_set_level(CYD_PIN_BL, bl_on ? CYD_BL_ACTIVE : !CYD_BL_ACTIVE);
 }
 
 void cyd_reclaim_pins(void) {
@@ -219,12 +222,35 @@ static void lcd_cmd(uint8_t c, const uint8_t *data, int n) {
     }
 }
 
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DONGLE
+static void st7735_setup(void) {
+    /* Frame timing, power and gamma values from LilyGO's ST7735 example. */
+    static const struct { uint8_t command, length, value[16]; } init[] = {
+        {0xB1, 3, {0x01, 0x2C, 0x2D}},
+        {0xB2, 3, {0x01, 0x2C, 0x2D}},
+        {0xB3, 6, {0x01, 0x2C, 0x2D, 0x01, 0x2C, 0x2D}},
+        {0xB4, 1, {0x07}},
+        {0xC0, 3, {0xA2, 0x02, 0x84}},
+        {0xC1, 1, {0xC5}},
+        {0xC2, 2, {0x0A, 0x00}},
+        {0xC3, 2, {0x8A, 0x2A}},
+        {0xC4, 2, {0x8A, 0xEE}},
+        {0xC5, 1, {0x0E}},
+        {0xE0, 16, {2, 28, 7, 18, 55, 50, 41, 45, 41, 37, 43, 57, 0, 1, 3, 16}},
+        {0xE1, 16, {3, 29, 7, 6, 46, 44, 41, 45, 46, 46, 55, 63, 0, 0, 2, 16}},
+    };
+    for (size_t i = 0; i < sizeof(init) / sizeof(init[0]); ++i)
+        lcd_cmd(init[i].command, init[i].value, init[i].length);
+}
+#endif
+
 bool cyd_landscape(void) { return display_landscape; }
 bool cyd_flipped(void) { return display_flipped; }
 
 static void lcd_orientation(void) {
     /* MADCTL MY/MX/MV: portrait 00, landscape A0 (MV MY); a 180-degree turn toggles MX and MY. */
     uint8_t madctl = display_landscape ? (display_flipped ? 0x60 : 0xA0) : (display_flipped ? 0xC0 : 0x00);
+    madctl |= CYD_LCD_BGR;
     /* MV swaps axes, so screen X follows MY in landscape and MX in portrait. */
     if (display_mirrored) madctl ^= display_landscape ? 0x80 : 0x40;
     lcd_cmd(0x36, &madctl, 1);
@@ -749,7 +775,7 @@ esp_err_t cyd_init(void) { return cyd_init_with_bus_hook(NULL); }
 
 static esp_err_t cyd_init_panel(void (*setup)(void), bool light) {
     gpio_reset_pin(CYD_PIN_BL);
-    gpio_set_level(CYD_PIN_BL, 0);
+    gpio_set_level(CYD_PIN_BL, !CYD_BL_ACTIVE);
     gpio_set_direction(CYD_PIN_BL, GPIO_MODE_OUTPUT);
     if (!band_buf) band_buf = heap_caps_malloc(CYD_MAX_XFER, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
     if (!band_buf) return ESP_ERR_NO_MEM;
@@ -773,7 +799,13 @@ static esp_err_t cyd_init_panel(void (*setup)(void), bool light) {
     lcd_cmd(0x01, NULL, 0);                  /* SWRESET (RST is tied to EN on the CYD) */
     vTaskDelay(pdMS_TO_TICKS(150));
     lcd_cmd(0x11, NULL, 0);                  /* SLPOUT */
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DONGLE
+    vTaskDelay(pdMS_TO_TICKS(255));
+    st7735_setup();
+#else
     vTaskDelay(pdMS_TO_TICKS(120));
+#endif
+    display_landscape = CYD_W == 80;
     nvs_handle_t h;
     if (nvs_open("cyd", NVS_READONLY, &h) == ESP_OK) {
         uint8_t saved = 0;
@@ -782,7 +814,11 @@ static esp_err_t cyd_init_panel(void (*setup)(void), bool light) {
         display_flipped = nvs_get_u8(h, "flip", &saved) == ESP_OK && saved == 1;
         nvs_close(h);
     }
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DONGLE
+    static const uint8_t colmod = 0x05;
+#else
     static const uint8_t colmod = 0x55;
+#endif
     lcd_cmd(0x3A, &colmod, 1);               /* 16 bit/px */
     lcd_orientation();
     /* INVOFF for the RockBase panel (TFT_INVERSION_OFF); INVON for IPS panels. */

@@ -3,7 +3,11 @@
 #include "cyd_c5.h"
 #define SCOUT_SPEC_X 12
 #define SCOUT_SPEC_Y 38
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DONGLE
+#define SCOUT_SPEC_W 148   /* Keep the 1.47-inch board's sweep resolution for RF analysis. */
+#else
 #define SCOUT_SPEC_W (CYD_W - 24)
+#endif
 #define SCOUT_SPEC_H 27
 /* 172-px panels: narrow in portrait (172 x 320), short in landscape (320 x 172). */
 #define SCOUT_NARROW (CYD_W < 200 && !cyd_landscape())
