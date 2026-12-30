@@ -1425,18 +1425,31 @@ static void scout_input(void) {
             boot_mid = boot_long = scout_wake();
         }
 #if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
-        /* Fire Settings at 0.7 s while held so users don't need a release inside a
-         * narrow window. Long-hold back still arms at 2 s. Short tap is release-only. */
-        if (boot && !boot_mid && now - boot_at >= SCOUT_BOOT_HOLD_US) {
+        /* Outside Settings: open Settings at 0.7 s while held.
+         * Inside Settings: wait for release so a longer hold can still mean Back.
+         * Never fire Back on the same press that already committed a mid action
+         * (that was bouncing Enter right back to the hub). */
+        if (boot && !boot_mid && scout.page != SCOUT_SETTINGS &&
+            now - boot_at >= SCOUT_BOOT_HOLD_US) {
             boot_mid = true;
             scout_boot_action(false);
         }
         if (boot && !boot_long && now - boot_at >= SCOUT_BOOT_LONG_US) {
             boot_long = true;
-            scout_boot_action(true);
+            if (!boot_mid) scout_boot_action(true);
         }
-        if (!boot && scout.boot_down && !boot_mid && !boot_long) {
-            if (now - boot_at >= SCOUT_BOOT_DEBOUNCE_US) scout_boot_next();
+        if (!boot && scout.boot_down && !boot_long) {
+            const int64_t held = now - boot_at;
+            if (scout.page == SCOUT_SETTINGS) {
+                if (held >= SCOUT_BOOT_HOLD_US) {
+                    boot_mid = true;
+                    scout_boot_action(false);   /* Enter / select current row */
+                } else if (held >= SCOUT_BOOT_DEBOUNCE_US) {
+                    scout_boot_next();           /* cycle highlighted row */
+                }
+            } else if (!boot_mid && held >= SCOUT_BOOT_DEBOUNCE_US) {
+                scout_boot_next();
+            }
         }
 #else
         /* Other button-only boards: long hold while pressed; short/medium on release. */
