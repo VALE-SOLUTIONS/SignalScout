@@ -455,7 +455,7 @@ static void scout_open_page(unsigned page) {
     if (scout.page != page) { scout_rid_detail_open = false;scout_rid_history_open=false;scout_rid_from_log=false; }
     scout_touch_quiet_until = esp_timer_get_time() + SCOUT_PAGE_QUIET_US;
     scout_full_set(SCOUT_FULL_NONE);   /* leaving the scan page restores the user's orientation */
-    if (CYD_PIN_TP_IRQ >= 0 && scout.page != page) scout.dirty = true;
+    if (scout.page != page) scout.dirty = true;
     /* The menu's all-signal scan keeps running under the menu, Settings, Alerts and the Signal Log:
      * moving between those leaves it alone. Opening a detail page (video, control, Remote ID, ...)
      * scans only that; coming back from one restarts the cycle. */
@@ -1419,15 +1419,37 @@ static void scout_input(void) {
     const int64_t now = esp_timer_get_time();
     {
         static int64_t boot_at;
-        static bool boot_held;
-        if (boot && !scout.boot_down) { boot_at = now; boot_held = scout_wake(); }
-        /* The long hold fires while held; the shorter ones are only known on release. */
-        if (boot && !boot_held && now - boot_at >= SCOUT_BOOT_LONG_US) { boot_held = true; scout_boot_action(true); }
-        if (!boot && scout.boot_down && !boot_held) {
+        static bool boot_mid, boot_long;
+        if (boot && !scout.boot_down) {
+            boot_at = now;
+            boot_mid = boot_long = scout_wake();
+        }
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+        /* Fire Settings at 0.7 s while held so users don't need a release inside a
+         * narrow window. Long-hold back still arms at 2 s. Short tap is release-only. */
+        if (boot && !boot_mid && now - boot_at >= SCOUT_BOOT_HOLD_US) {
+            boot_mid = true;
+            scout_boot_action(false);
+        }
+        if (boot && !boot_long && now - boot_at >= SCOUT_BOOT_LONG_US) {
+            boot_long = true;
+            scout_boot_action(true);
+        }
+        if (!boot && scout.boot_down && !boot_mid && !boot_long) {
+            if (now - boot_at >= SCOUT_BOOT_DEBOUNCE_US) scout_boot_next();
+        }
+#else
+        /* Other button-only boards: long hold while pressed; short/medium on release. */
+        if (boot && !boot_long && now - boot_at >= SCOUT_BOOT_LONG_US) {
+            boot_long = true;
+            scout_boot_action(true);
+        }
+        if (!boot && scout.boot_down && !boot_long) {
             const int64_t held = now - boot_at;
             if (held >= SCOUT_BOOT_HOLD_US) scout_boot_action(false);
             else if (held >= SCOUT_BOOT_DEBOUNCE_US) scout_boot_next();
         }
+#endif
 #if CONFIG_CYD_C5_ENCODER
         scout_wheel_input(now);
 #endif
