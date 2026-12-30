@@ -863,6 +863,13 @@ static void scout_toggle_fullscreen(void) {
     scout_full_set(scout.video_full ? SCOUT_FULL_NONE : SCOUT_FULL_VIDEO);
 }
 
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+/* Highlighted row on Display/Alerts/Calibration setup pages. */
+static unsigned scout_setup_focus;
+static void scout_setup_cycle_focus(void);
+static void scout_setup_activate_focus(void);
+#endif
+
 static const char *const scout_cal_keys[] = {
     "", "sigcal_ana_v1", "sigcal_dig_v1", "sigcal_ctl_v1", "sigcal_rid_v1",
 };
@@ -870,6 +877,9 @@ static const char *const scout_cal_keys[] = {
 static void scout_cal_select(unsigned tool) {
     scout_cal_clear();
     scout.cal.tool = tool;
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+    scout_setup_focus = 0;
+#endif
     nvs_handle_t nvs;
     if (nvs_open("cyd", NVS_READONLY, &nvs) == ESP_OK) {
         size_t size = sizeof(scout.cal.saved);
@@ -1001,12 +1011,6 @@ static void scout_cycle_page(bool forward) {
     scout.dirty = true;
 }
 
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
-/* Highlighted row on Display/Alerts/… setup pages (see scout_alerts.h helpers). */
-static unsigned scout_setup_focus;
-static void scout_setup_cycle_focus(void);
-static void scout_setup_activate_focus(void);
-#endif
 #if CYD_PIN_TP_IRQ < 0 && !CONFIG_CYD_C5_BOARD_LILYGO_T_DONGLE
 #define SCOUT_BOOT_NAVIGATION 1
 #if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
@@ -1442,7 +1446,7 @@ static void scout_input(void) {
                 scout.page == SCOUT_BATTERY;
             const bool setup_list = scout.page == SCOUT_DISPLAY || scout.page == SCOUT_ALERTS ||
                 scout.page == SCOUT_SIGNAL_SETTINGS || scout.page == SCOUT_CLOCK ||
-                scout.page == SCOUT_BATTERY;
+                scout.page == SCOUT_BATTERY || scout.page == SCOUT_SIGNAL_CAL;
             if (boot && !boot_mid && now - boot_at >= SCOUT_BOOT_HOLD_US) {
                 boot_mid = true;
                 if (setup_list) scout_setup_activate_focus();
@@ -1489,8 +1493,15 @@ static void scout_input(void) {
                     (void)scout_wake();
                 } else if (!side && side_down && now - side_at >= SCOUT_BOOT_DEBOUNCE_US) {
                     scout_haptic();
-                    scout_open_page(scout.page == SCOUT_SETTINGS ? SCOUT_MENU : SCOUT_SETTINGS);
-                    scout.dirty = true;
+                    if (scout.page == SCOUT_SIGNAL_CAL && scout.cal.tool != SCOUT_CAL_MENU) {
+                        if (scout.cal.tool == SCOUT_CAL_RID) scout_rid_stop();
+                        scout_cal_clear();
+                        scout_setup_focus = 0;
+                        scout.dirty = true;
+                    } else {
+                        scout_open_page(scout.page == SCOUT_SETTINGS ? SCOUT_MENU : SCOUT_SETTINGS);
+                        scout.dirty = true;
+                    }
                 }
                 side_down = side;
             } else {
@@ -2381,10 +2392,20 @@ static void scout_draw_calibration(int64_t now) {
     scout_back_button(button,white);
 
     if (tool == SCOUT_CAL_MENU) {
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+        if (scout_setup_focus >= 4) scout_setup_focus = 0;
+#endif
         for (unsigned i = SCOUT_CAL_ANALOG; i <= SCOUT_CAL_RID; ++i) {
             const int y = SCOUT_CAL_ROW_Y + (int)(i - SCOUT_CAL_ANALOG) * SCOUT_CAL_ROW_PITCH;
-            scout_round(16,y,card_w,SCOUT_CAL_ROW_H,8,button);
-            scout_center(16,y+7,card_w,scout_cal_names[i],white,button);
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+            const bool focused = !SCOUT_TOUCH && (i - SCOUT_CAL_ANALOG) == scout_setup_focus;
+            const uint16_t row_bg = focused ? CYD_RGB(183,125,48) : button;
+            const uint16_t row_fg = focused ? CYD_RGB(8,11,9) : white;
+#else
+            const uint16_t row_bg = button, row_fg = white;
+#endif
+            scout_round(16,y,card_w,SCOUT_CAL_ROW_H,8,row_bg);
+            scout_center(16,y+7,card_w,scout_cal_names[i],row_fg,row_bg);
         }
     } else {
         const char *heading = "", *first = "", *second = "", *action = NULL;
@@ -2465,8 +2486,15 @@ static void scout_draw_calibration(int64_t now) {
         };
         scout_background(41,SCOUT_BUTTON_Y,bg,labels,sizeof(labels)/sizeof(labels[0]));
         if (action) {
-            scout_round(16,SCOUT_BUTTON_Y,card_w,SCOUT_BUTTON_H,8,button);
-            scout_center(16,SCOUT_BUTTON_Y+7,card_w,action,white,button);
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+            const bool focused = !SCOUT_TOUCH;
+            const uint16_t row_bg = focused ? CYD_RGB(183,125,48) : button;
+            const uint16_t row_fg = focused ? CYD_RGB(8,11,9) : white;
+#else
+            const uint16_t row_bg = button, row_fg = white;
+#endif
+            scout_round(16,SCOUT_BUTTON_Y,card_w,SCOUT_BUTTON_H,8,row_bg);
+            scout_center(16,SCOUT_BUTTON_Y+7,card_w,action,row_fg,row_bg);
         }
     }
     if (buffered) cyd_frame_end(0,0);
