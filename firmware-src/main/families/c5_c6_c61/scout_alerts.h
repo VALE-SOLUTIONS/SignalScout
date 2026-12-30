@@ -901,50 +901,29 @@ static unsigned scout_alert_rows(uint8_t rows[SCOUT_ALERT_MAX_ROWS]) {
     return count;
 }
 
+#ifndef SCOUT_ROW_T_DEFINED
+#define SCOUT_ROW_T_DEFINED
+typedef struct { const char *name, *value; bool on; } scout_row_t;
+#endif
+static void scout_draw_rows(const char *title, const scout_row_t *rows, unsigned count);
+
 static void scout_draw_alert_list(void) {
-    const int width = cyd_width(), card_w = width - 32;
-    const uint16_t bg = CYD_RGB(10,14,20), button = CYD_RGB(27,38,54);
-    const uint16_t white = CYD_RGB(238,243,250), muted = CYD_RGB(145,161,182), teal = CYD_RGB(64,218,190);
     static const char *const volumes[] = {"Low", "Medium", "High"};
     static const char *const sensitivities[] = {"Low", "Medium", "High"};
     static const char *const vibes[] = {"Off", "Alerts", "+ Geiger"};
-    const bool buffered = scout_wallpaper_visible() && cyd_frame_begin();
-    const char *state = scout_muted ? "MUTED" : scout_stealth ? "STEALTH" : "";
-    const scout_bg_label_t title[] = {
-        {SCOUT_TITLE_X,8,"Alerts",white,CYD_FONT_TITLE},
-        {width-16-cyd_label_width(state,CYD_FONT_SMALL),14,state,CYD_RGB(255,192,96),CYD_FONT_SMALL},
-    };
-    scout_background(0,cyd_height(),bg,title,2);
-    scout_back_button(button,white);
     static const char *const repeats[] = {"Single", "Continuous", "Limited"};
-    uint8_t rows[SCOUT_ALERT_MAX_ROWS];
-    const unsigned count = scout_alert_rows(rows);
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
-    if (count && scout_setup_focus >= count) scout_setup_focus = 0;
-#endif
-    const int pitch = scout_alert_pitch(count), row_h = SCOUT_ALERT_H(pitch);
+    static char minutes[12], more[16];
+    uint8_t ids[SCOUT_ALERT_MAX_ROWS];
+    scout_row_t out[SCOUT_ALERT_MAX_ROWS];
+    const unsigned count = scout_alert_rows(ids);
     for (unsigned i = 0; i < count; i++) {
-        const int y = SCOUT_ALERT_Y + (int)i * pitch, text_y = y + (row_h - 16) / 2;
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
-        const bool focused = !SCOUT_TOUCH && i == scout_setup_focus;
-        const uint16_t row_bg = focused ? CYD_RGB(183,125,48) : button;
-        const uint16_t label_fg = focused ? CYD_RGB(8,11,9) : muted;
-        const uint16_t value_fg = focused ? CYD_RGB(8,11,9) : teal;
-        const uint16_t center_fg = focused ? CYD_RGB(8,11,9) : white;
-#else
-        const uint16_t row_bg = button, label_fg = muted, value_fg = teal, center_fg = white;
-#endif
-        scout_round(16,y,card_w,row_h,row_h < 26 ? 7 : 9,row_bg);
-        const char *name = "", *value = "";
-        char minutes[12];
-        bool on = false;
-        switch (rows[i]) {
+        const char *name = ""; const char *value = NULL; bool on = false;
+        switch (ids[i]) {
         case SCOUT_ALERT_VOICE: name = "Voice"; on = scout_voice_on; value = on ? "On" : "Off"; break;
         case SCOUT_ALERT_REPEAT: name = "Voice repeat"; on = true; value = repeats[scout_repeat]; break;
         case SCOUT_ALERT_REPEAT_MIN:
             snprintf(minutes, sizeof(minutes), "%u min", scout_repeat_minutes[scout_repeat_min]);
-            name = "Repeat every"; on = true; value = minutes;
-            break;
+            name = "Repeat every"; on = true; value = minutes; break;
         case SCOUT_ALERT_CLICKS: name = "Geiger clicks"; on = scout_sound_on; value = on ? "On" : "Off"; break;
         case SCOUT_ALERT_PACK: name = "Click sound"; on = true; value = scout_pack_names[scout_pack]; break;
         case SCOUT_ALERT_STYLE: name = "Callout style"; on = true; value = scout_simple_voice ? "Simple" : "Detailed"; break;
@@ -956,28 +935,14 @@ static void scout_draw_alert_list(void) {
         case SCOUT_ALERT_SENSITIVITY: name = "Sensitivity"; on = true; value = sensitivities[scout_sensitivity]; break;
         case SCOUT_ALERT_STEALTH: name = "Stealth"; on = scout_stealth; value = on ? "On" : "Off"; break;
         case SCOUT_ALERT_LTE: name = "Mute LTE 46 digital"; on = scout_mute_lte_on(); value = on ? "On" : "Off"; break;
-        case SCOUT_ALERT_TEST: scout_center(16,text_y,card_w,"Test alerts",center_fg,row_bg); continue;
-        case SCOUT_ALERT_MORE: {
-            char more[16];
+        case SCOUT_ALERT_TEST: name = "Test alerts"; break;
+        case SCOUT_ALERT_MORE:
             snprintf(more, sizeof(more), "More  %u/%u", scout_alert_page + 1, scout_alert_pages);
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
-            scout_center(16,text_y,card_w,more,focused ? center_fg : CYD_RGB(64,218,190),row_bg);
-#else
-            scout_center(16,text_y,card_w,more,CYD_RGB(64,218,190),row_bg);
-#endif
-            continue;
+            name = more; break;
         }
-        }
-        cyd_label(28,text_y,name,label_fg,row_bg,CYD_FONT_UI);
-        cyd_label(16+card_w-12-cyd_label_width(value,CYD_FONT_UI),text_y,value,
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
-                  focused ? value_fg : (on ? teal : muted),row_bg,CYD_FONT_UI);
-#else
-                  on ? teal : muted,row_bg,CYD_FONT_UI);
-#endif
+        out[i] = (scout_row_t){name, value, on};
     }
-    if (buffered) cyd_frame_end(0,0);
-    scout.dirty = false;
+    scout_draw_rows(scout_muted ? "ALERTS  MUTED" : (scout_stealth ? "ALERTS  STEALTH" : "ALERTS"), out, count);
 }
 
 static void scout_set_indicator(bool sound, bool value) {
@@ -1070,45 +1035,116 @@ static const char *const scout_kind_names[] = {"", "Analog", "Digital", "Control
 static const uint16_t scout_kind_colours[] = {0, CYD_RGB(255,210,0), CYD_RGB(255,120,0), CYD_RGB(0,230,90), CYD_RGB(40,110,255)};
 
 /* A list page: title, Back, and full-width rows (name left, value right; a NULL value = a button). */
+#ifndef SCOUT_ROW_T_DEFINED
+#define SCOUT_ROW_T_DEFINED
 typedef struct { const char *name, *value; bool on; } scout_row_t;
+#endif
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+static int scout_setup_pitch(unsigned count) {
+    if (!count) return SCOUT_SETUP_ROW_PITCH_MAX;
+    int pitch = (SCOUT_SETUP_FOOT_Y - SCOUT_SETUP_ROW_Y - 4) / (int)count;
+    if (pitch > SCOUT_SETUP_ROW_PITCH_MAX) pitch = SCOUT_SETUP_ROW_PITCH_MAX;
+    if (pitch < 22) pitch = 22;
+    return pitch;
+}
+static int scout_setup_row_h(unsigned count) {
+    const int pitch = scout_setup_pitch(count);
+    return pitch - 6 < 22 ? pitch - 4 : pitch - 6;
+}
+static void scout_apostle_box(int x, int y, int w, int h, uint16_t colour) {
+    cyd_hline(x, y, w, colour);
+    cyd_hline(x, y + h - 1, w, colour);
+    cyd_vline(x, y, h, colour);
+    cyd_vline(x + w - 1, y, h, colour);
+}
+static void scout_apostle_setup_chrome(const char *banner, const char *title) {
+    const int width = cyd_width(), height = cyd_height();
+    const uint16_t bg = CYD_RGB(7,11,9), border = CYD_RGB(151,99,36), header = CYD_RGB(211,139,53);
+    const uint16_t ink = CYD_RGB(8,11,9), amber = CYD_RGB(255,184,46), foot = CYD_RGB(38,31,16);
+    const uint16_t foot_ink = CYD_RGB(194,138,62), foot_dim = CYD_RGB(160,120,64);
+    cyd_fill(0, 0, width, height, bg);
+    scout_apostle_box(6, 6, width - 12, height - 12, border);
+    cyd_fill(8, 8, width - 16, 16, header);
+    cyd_label(12, 10, "VALE", ink, header, CYD_FONT_SMALL);
+    {
+        const char *ss = "SIGNALSCOUT";
+        cyd_label(width - 12 - cyd_label_width(ss, CYD_FONT_SMALL), 10, ss, ink, header, CYD_FONT_SMALL);
+    }
+    scout_round(12, 34, width - 24, 22, 4, CYD_RGB(16,26,18));
+    scout_apostle_box(12, 34, width - 24, 22, amber);
+    {
+        const int tw = cyd_label_width(banner, CYD_FONT_SMALL);
+        cyd_label((width - tw) / 2, 39, banner, amber, CYD_RGB(16,26,18), CYD_FONT_SMALL);
+    }
+    cyd_label(14, 66, title, amber, bg, CYD_FONT_TITLE);
+    cyd_fill(12, SCOUT_SETUP_FOOT_Y, width - 24, 40, foot);
+    scout_apostle_box(12, SCOUT_SETUP_FOOT_Y, width - 24, 40, CYD_RGB(161,108,45));
+    {
+        const char *a = "HOLD: ENTER";
+        const char *b = "TAP: NEXT  ·  GPIO0: BACK";
+        cyd_label((width - cyd_label_width(a, CYD_FONT_SMALL)) / 2, SCOUT_SETUP_FOOT_Y + 10, a, foot_ink, foot, CYD_FONT_SMALL);
+        cyd_label((width - cyd_label_width(b, CYD_FONT_SMALL)) / 2, SCOUT_SETUP_FOOT_Y + 24, b, foot_dim, foot, CYD_FONT_SMALL);
+    }
+}
+#endif
 static void scout_draw_rows(const char *title, const scout_row_t *rows, unsigned count) {
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+    const int width = cyd_width();
+    const uint16_t sel = CYD_RGB(183,125,48), idle = CYD_RGB(24,32,22), stroke = CYD_RGB(161,108,45);
+    const uint16_t ink = CYD_RGB(8,11,9), dim = CYD_RGB(213,161,91), on = CYD_RGB(255,184,46);
+    if (count && scout_setup_focus >= count) scout_setup_focus = 0;
+    scout_apostle_setup_chrome("CONFIGURATION", title);
+    const int pitch = scout_setup_pitch(count), row_h = scout_setup_row_h(count);
+    for (unsigned i = 0; i < count; i++) {
+        const int y = SCOUT_SETUP_ROW_Y + (int)i * pitch, text_y = y + (row_h - 16) / 2;
+        const bool focused = i == scout_setup_focus;
+        const uint16_t row_bg = focused ? sel : idle;
+        const uint16_t label_fg = focused ? ink : dim;
+        const uint16_t value_fg = focused ? ink : (rows[i].on ? on : dim);
+        scout_round(12, y, width - 24, row_h, 6, row_bg);
+        scout_apostle_box(12, y, width - 24, row_h, stroke);
+        if (!rows[i].value) {
+            scout_center(12, text_y, width - 24, rows[i].name, label_fg, row_bg);
+            continue;
+        }
+        cyd_label(20, text_y, rows[i].name, label_fg, row_bg, CYD_FONT_UI);
+        cyd_label(width - 28 - cyd_label_width(rows[i].value, CYD_FONT_UI), text_y, rows[i].value,
+                  value_fg, row_bg, CYD_FONT_UI);
+    }
+    scout.dirty = false;
+#else
     const int width = cyd_width(), card_w = width - 32;
     const uint16_t bg = CYD_RGB(10,14,20), button = CYD_RGB(27,38,54);
     const uint16_t white = CYD_RGB(238,243,250), muted = CYD_RGB(145,161,182), teal = CYD_RGB(64,218,190);
-    const uint16_t focus_bg = CYD_RGB(183,125,48), focus_fg = CYD_RGB(8,11,9);
     const bool buffered = scout_wallpaper_visible() && cyd_frame_begin();
     const scout_bg_label_t heading[] = {{SCOUT_TITLE_X,8,title,white,CYD_FONT_TITLE}};
     scout_background(0,cyd_height(),bg,heading,1);
     scout_back_button(button,white);
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
-    if (count && scout_setup_focus >= count) scout_setup_focus = 0;
-#endif
     const int pitch = scout_alert_pitch(count), row_h = SCOUT_ALERT_H(pitch);
     for (unsigned i = 0; i < count; i++) {
         const int y = SCOUT_ALERT_Y + (int)i * pitch, text_y = y + (row_h - 16) / 2;
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
-        const bool focused = !SCOUT_TOUCH && i == scout_setup_focus;
-        const uint16_t row_bg = focused ? focus_bg : button;
-        const uint16_t label_fg = focused ? focus_fg : muted;
-        const uint16_t value_fg = focused ? focus_fg : (rows[i].on ? teal : muted);
-        const uint16_t center_fg = focused ? focus_fg : white;
-#else
-        const uint16_t row_bg = button, label_fg = muted, value_fg = rows[i].on ? teal : muted, center_fg = white;
-#endif
-        scout_round(16,y,card_w,row_h,row_h < 26 ? 7 : 9,row_bg);
-        if (!rows[i].value) { scout_center(16,text_y,card_w,rows[i].name,center_fg,row_bg); continue; }
+        scout_round(16,y,card_w,row_h,row_h < 26 ? 7 : 9,button);
+        if (!rows[i].value) { scout_center(16,text_y,card_w,rows[i].name,white,button); continue; }
         const cyd_font_t font = SCOUT_TOUCH && row_h < 18 ? CYD_FONT_SMALL : CYD_FONT_UI;
-        cyd_label(28,text_y,rows[i].name,label_fg,row_bg,font);
+        cyd_label(28,text_y,rows[i].name,muted,button,font);
         cyd_label(16+card_w-12-cyd_label_width(rows[i].value,font),text_y,rows[i].value,
-                  value_fg,row_bg,font);
+                  rows[i].on ? teal : muted,button,font);
     }
     if (buffered) cyd_frame_end(0,0);
     scout.dirty = false;
+#endif
 }
 static int scout_row_hit(int x, int y, unsigned count) {
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+    const int pitch = scout_setup_pitch(count), row_h = scout_setup_row_h(count);
+    if (x < 12 || x >= cyd_width() - 12 || y < SCOUT_SETUP_ROW_Y) return -1;
+    const int row = (y - SCOUT_SETUP_ROW_Y) / pitch;
+    return row < (int)count && (y - SCOUT_SETUP_ROW_Y) % pitch < row_h ? row : -1;
+#else
     if (x < 16 || x >= cyd_width() - 16 || y < SCOUT_ALERT_Y) return -1;
     const int pitch = scout_alert_pitch(count), row = (y - SCOUT_ALERT_Y) / pitch;
     return row < (int)count && (y - SCOUT_ALERT_Y) % pitch < SCOUT_ALERT_H(pitch) ? row : -1;
+#endif
 }
 
 /* ------------------------------------------------------- alert presets */
@@ -1447,15 +1483,14 @@ static void scout_setup_activate_focus(void) {
     if (scout_setup_focus >= n) scout_setup_focus = 0;
     if (scout.page == SCOUT_SIGNAL_CAL) {
         if (scout.cal.tool == SCOUT_CAL_MENU) {
-            const int y = SCOUT_CAL_ROW_Y + (int)scout_setup_focus * SCOUT_CAL_ROW_PITCH + SCOUT_CAL_ROW_H / 2;
-            scout_cal_input(cyd_width() / 2, y);
+            scout_cal_select(SCOUT_CAL_ANALOG + scout_setup_focus);
         } else {
-            scout_cal_input(cyd_width() / 2, SCOUT_BUTTON_Y + SCOUT_BUTTON_H / 2);
+            scout_cal_input(cyd_width() / 2, SCOUT_SETUP_FOOT_Y - 28);
         }
         return;
     }
-    const int pitch = scout_alert_pitch(n);
-    const int y = SCOUT_ALERT_Y + (int)scout_setup_focus * pitch + SCOUT_ALERT_H(pitch) / 2;
+    const int pitch = scout_setup_pitch(n), row_h = scout_setup_row_h(n);
+    const int y = SCOUT_SETUP_ROW_Y + (int)scout_setup_focus * pitch + row_h / 2;
     const int x = cyd_width() / 2;
     if (scout.page == SCOUT_ALERTS) scout_alerts_input(x, y);
     else scout_settings_input(x, y);

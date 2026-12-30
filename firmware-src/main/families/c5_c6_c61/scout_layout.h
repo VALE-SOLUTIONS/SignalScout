@@ -42,6 +42,12 @@
 #define SCOUT_CAL_ROW_Y 48
 #define SCOUT_CAL_ROW_H 32
 #define SCOUT_CAL_ROW_PITCH 37
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+/* Apostle-style setup lists on the T-Display (Display/Alerts/Calibration/…). */
+#define SCOUT_SETUP_ROW_Y 92
+#define SCOUT_SETUP_FOOT_Y 268
+#define SCOUT_SETUP_ROW_PITCH_MAX 34
+#endif
 #define SCOUT_LOG_ROW_Y 66
 #define SCOUT_LOG_ROW_H 36
 /* A short screen (172 px) drops the bottom buttons to fit two rows. */

@@ -974,7 +974,14 @@ static void scout_cal_input(int x, int y) {
             scout_cal_select(SCOUT_CAL_ANALOG + row / SCOUT_CAL_ROW_PITCH);
         return;
     }
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+    {
+        const int btn_y = SCOUT_SETUP_FOOT_Y - 44, btn_h = 32;
+        if (y < btn_y || y >= btn_y + btn_h) return;
+    }
+#else
     if (y < SCOUT_BUTTON_Y || y >= SCOUT_BUTTON_Y + SCOUT_BUTTON_H) return;
+#endif
     switch (cal->stage) {
     case SCOUT_CAL_SETUP:
     case SCOUT_CAL_READY:
@@ -2380,9 +2387,107 @@ static void scout_cal_result_lines(unsigned tool, const scout_cal_reference_t *r
     }
 }
 
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+#ifndef SCOUT_ROW_T_DEFINED
+#define SCOUT_ROW_T_DEFINED
+typedef struct { const char *name, *value; bool on; } scout_row_t;
+#endif
+static void scout_draw_rows(const char *title, const scout_row_t *rows, unsigned count);
+static void scout_apostle_setup_chrome(const char *banner, const char *title);
+static void scout_apostle_box(int x, int y, int w, int h, uint16_t colour);
+#endif
 static void scout_draw_calibration(int64_t now) {
     const scout_signal_cal_t *cal = &scout.cal;
     const unsigned tool = cal->tool, stage = cal->stage;
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+    const int width = cyd_width();
+    const uint16_t bg = CYD_RGB(7,11,9), sel = CYD_RGB(183,125,48), idle = CYD_RGB(24,32,22);
+    const uint16_t stroke = CYD_RGB(161,108,45), ink = CYD_RGB(8,11,9), dim = CYD_RGB(213,161,91), amber = CYD_RGB(255,184,46);
+    if (tool == SCOUT_CAL_MENU) {
+        scout_row_t rows[4];
+        for (unsigned i = 0; i < 4; i++)
+            rows[i] = (scout_row_t){scout_cal_names[SCOUT_CAL_ANALOG + i], NULL, false};
+        scout_draw_rows("CALIBRATION", rows, 4);
+        scout.last_draw = now;
+        return;
+    }
+    scout_apostle_setup_chrome("CALIBRATION", scout_cal_names[tool]);
+    {
+        const char *heading = "", *first = "", *second = "", *action = NULL;
+        char details[48] = "", measurement[48] = "", baseline[48] = "";
+        if (cal->baseline_ready) snprintf(baseline,sizeof(baseline),"Quiet floor %+d dB rel.",cal->result.floor / 100);
+        switch (stage) {
+        case SCOUT_CAL_SETUP:
+            if (tool == SCOUT_CAL_RID) {
+                heading = "Reference broadcast";
+                first = "Power on your Remote ID beacon.";
+                second = "Listen for Wi-Fi and Bluetooth.";
+                action = "Listen";
+            } else {
+                heading = "Quiet baseline";
+                first = tool == SCOUT_CAL_CONTROL ? "Switch off your test controller." : "Switch off your video transmitter.";
+                second = "Keep the receiver in place.";
+                action = "Measure baseline";
+            }
+            break;
+        case SCOUT_CAL_BASELINE:
+            heading = "Measuring quiet band";
+            snprintf(details,sizeof(details),"Sweep %u of 3",cal->baseline_passes+1);
+            first = details;
+            break;
+        case SCOUT_CAL_READY:
+            heading = "Reference signal";
+            first = tool == SCOUT_CAL_CONTROL ? "Power on your test controller." : "Power on your test video link.";
+            second = tool == SCOUT_CAL_DIGITAL ? "Wait for the link to connect." : "Keep the receiver in place.";
+            action = "Check signal";
+            break;
+        case SCOUT_CAL_CHECK:
+            heading = "Checking reference";
+            if (tool == SCOUT_CAL_ANALOG && scout.scan.mode == FPV_LOCK) {
+                const int lq = scout_lq();
+                if (lq >= 0) snprintf(details,sizeof(details),"%u MHz   LQ %d%%",scout_current_channel().mhz,lq);
+                else snprintf(details,sizeof(details),"%u MHz   Measuring sync",scout_current_channel().mhz);
+                first = details;
+            } else if (tool == SCOUT_CAL_RID) {
+                scout_cal_result_lines(tool,&cal->result,details,measurement);
+                first = details;
+                second = measurement;
+                if (cal->result.signal) action = "Use results";
+            } else {
+                first = "Listening for the reference signal.";
+            }
+            break;
+        case SCOUT_CAL_REVIEW:
+        case SCOUT_CAL_SAVED:
+            heading = stage == SCOUT_CAL_SAVED ? "Reference saved" :
+                      cal->save_failed ? "Save failed. Try again." : "Review reference";
+            scout_cal_result_lines(tool,&cal->result,details,measurement);
+            first = details;
+            second = measurement;
+            action = stage == SCOUT_CAL_SAVED ? "Run again" : "Save reference";
+            break;
+        case SCOUT_CAL_FAILED:
+            heading = tool == SCOUT_CAL_RID || cal->baseline_ready ?
+                      "Reference unconfirmed" : "Baseline unavailable";
+            first = tool == SCOUT_CAL_RID ? "Check that your beacon is active." :
+                    cal->baseline_ready ? "Check the link and try again." : "Try again with your source off.";
+            action = "Try again";
+            break;
+        }
+        cyd_label(14, 92, heading, amber, bg, CYD_FONT_UI);
+        cyd_label(14, 114, first, dim, bg, CYD_FONT_SMALL);
+        cyd_label(14, 132, second, dim, bg, CYD_FONT_SMALL);
+        cyd_label(14, 150, baseline, dim, bg, CYD_FONT_SMALL);
+        if (action) {
+            const int y = SCOUT_SETUP_FOOT_Y - 44;
+            scout_round(12, y, width - 24, 32, 6, sel);
+            scout_apostle_box(12, y, width - 24, 32, stroke);
+            scout_center(12, y + 8, width - 24, action, ink, sel);
+        }
+    }
+    scout.last_draw = now;
+    scout.dirty = false;
+#else
     const int width = cyd_width(), height = cyd_height(), card_w = width - 32;
     const uint16_t bg=CYD_RGB(10,14,20), button=CYD_RGB(27,38,54);
     const uint16_t white=CYD_RGB(238,243,250), muted=CYD_RGB(145,161,182), teal=CYD_RGB(64,218,190);
@@ -2392,20 +2497,10 @@ static void scout_draw_calibration(int64_t now) {
     scout_back_button(button,white);
 
     if (tool == SCOUT_CAL_MENU) {
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
-        if (scout_setup_focus >= 4) scout_setup_focus = 0;
-#endif
         for (unsigned i = SCOUT_CAL_ANALOG; i <= SCOUT_CAL_RID; ++i) {
             const int y = SCOUT_CAL_ROW_Y + (int)(i - SCOUT_CAL_ANALOG) * SCOUT_CAL_ROW_PITCH;
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
-            const bool focused = !SCOUT_TOUCH && (i - SCOUT_CAL_ANALOG) == scout_setup_focus;
-            const uint16_t row_bg = focused ? CYD_RGB(183,125,48) : button;
-            const uint16_t row_fg = focused ? CYD_RGB(8,11,9) : white;
-#else
-            const uint16_t row_bg = button, row_fg = white;
-#endif
-            scout_round(16,y,card_w,SCOUT_CAL_ROW_H,8,row_bg);
-            scout_center(16,y+7,card_w,scout_cal_names[i],row_fg,row_bg);
+            scout_round(16,y,card_w,SCOUT_CAL_ROW_H,8,button);
+            scout_center(16,y+7,card_w,scout_cal_names[i],white,button);
         }
     } else {
         const char *heading = "", *first = "", *second = "", *action = NULL;
@@ -2486,20 +2581,14 @@ static void scout_draw_calibration(int64_t now) {
         };
         scout_background(41,SCOUT_BUTTON_Y,bg,labels,sizeof(labels)/sizeof(labels[0]));
         if (action) {
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
-            const bool focused = !SCOUT_TOUCH;
-            const uint16_t row_bg = focused ? CYD_RGB(183,125,48) : button;
-            const uint16_t row_fg = focused ? CYD_RGB(8,11,9) : white;
-#else
-            const uint16_t row_bg = button, row_fg = white;
-#endif
-            scout_round(16,SCOUT_BUTTON_Y,card_w,SCOUT_BUTTON_H,8,row_bg);
-            scout_center(16,SCOUT_BUTTON_Y+7,card_w,action,row_fg,row_bg);
+            scout_round(16,SCOUT_BUTTON_Y,card_w,SCOUT_BUTTON_H,8,button);
+            scout_center(16,SCOUT_BUTTON_Y+7,card_w,action,white,button);
         }
     }
     if (buffered) cyd_frame_end(0,0);
     scout.last_draw = now;
     scout.dirty = false;
+#endif
 }
 
 static void scout_rid_distance(char *out, size_t size, const scout_rid_report_t *r) {
