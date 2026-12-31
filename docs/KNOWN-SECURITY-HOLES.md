@@ -47,24 +47,25 @@ whoever holds it can authorize themselves. This destroys data but does not leak 
 ### 5. No authenticated transport yet - OPEN (in progress)
 `scout_authenticated_export_available()` returns false: exports stay blocked and the unauthorized-connection
 policies (wipe timelines / names / alarm / wipe everything) cannot trigger, because USB attachment cannot identify a
-host. Closed by the host-key challenge-response design in the authorized-devices work.
+host. Planned replacement: access codes typed into a generic serial terminal (no custom code on the connected computer), verified on the scouter against salted slow hashes.
 
 ### 6. Unauthenticated clock changes - VERIFY
 A serial `TIME` command was accepted without authentication and automatic retention deletes old profiles by age.
 The branch adds local approval before automatic deletion; confirm on hardware and re-test once real authorization
 exists.
 
-### 7. Registration window - OPEN until implemented
-When a new-device window is open, whoever connects first can register unless on-screen confirmation is required.
-Plan: confirmation code on the scouter, default ON, window runs on a monotonic clock and ends on reboot.
+### 7. Code creation and shoulder surfing - OPEN until implemented
+A new access code is shown on the scouter screen once at creation. Anyone watching the screen at that moment can copy it.
+Creating a code is a loosening action: it needs an authorized session with the loosen privilege, or an empty registry.
 
 ### 8. SD card export - VERIFY
 Exported files on the SD card are plain files. Confirm what they contain after the non-destructive export change and
 whether export should require an authorized host or be hidden in Neutral Use.
 
-### 9. Host identity key loss - BY DESIGN
-If a host's browser profile is cleared its key is gone. It must be re-registered on each scouter by another
-authorized host or after a wipe. An optional encrypted key backup is undecided.
+### 9. Access code crosses USB in clear text - OPEN (accepted trade-off)
+With no custom code on the connected computer, the code is typed into a serial terminal, so a USB tap or a compromised
+host can capture it. Weak passphrases can also be brute forced offline from a flash dump; hashing only slows that.
+Mitigations: scouter-generated high-entropy codes, enforced minimum length, slow salted hash, rate limiting and lockout.
 
 ### 10. Offline simulator is not a security boundary - BY DESIGN
 Simulated pairing, wipes and policies run in browser storage for demonstration only.
