@@ -1,0 +1,2 @@
+# Built images — sync with: python serve.py --sync-from ../../build-ws169
+firmware/*.bin
