@@ -9,6 +9,12 @@ class Integration(unittest.TestCase):
             self.assertIn(token,s)
         storage=(F/'scout_log_storage.h').read_text()
         self.assertIn('offsetof(scout_log_t, preferences)',storage)
+    def test_timeline_buffer_stays_out_of_bss(self):
+        # The C5 RF dump guard forbids BSS growth; the timeline row buffer must be transient heap.
+        ui=(F/'scout_profile_ui.h').read_text()
+        self.assertNotIn('static char stamps',ui)
+        self.assertNotIn('static scout_row_t rows',ui)
+        self.assertIn('Timeline unavailable: low memory',ui)
     def test_home_navigation_and_profile_alarm_gate(self):
         nav=(F/'scout_navigation.h').read_text()
         self.assertTrue('SCOUT_NAV_SIGNALS' in nav)

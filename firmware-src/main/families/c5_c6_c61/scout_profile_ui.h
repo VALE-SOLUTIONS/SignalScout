@@ -207,7 +207,10 @@ static void scout_draw_profile(int64_t now) {
     }
     if(scout.profile_view==1) {
         uint8_t ivs[SCOUT_LOG_INTERVAL_CAP];unsigned n=scout_log_profile_intervals(index,ivs,SCOUT_LOG_INTERVAL_CAP);
-        static scout_row_t rows[SCOUT_LOG_INTERVAL_CAP*2];static char stamps[SCOUT_LOG_INTERVAL_CAP*2][40];
+        /* Transient heap buffer (~5 KiB): a static one would sit in BSS, which the C5 RF dump guard forbids growing. */
+        const unsigned cells=n?n*2:1;
+        scout_row_t *rows=malloc(cells*sizeof(*rows));char (*stamps)[40]=malloc(cells*sizeof(*stamps));
+        if(!rows||!stamps){free(rows);free(stamps);scout_row_t low={"Timeline unavailable: low memory",NULL,false};scout_profile_rows(&low,1);return;}
         for(unsigned i=0;i<n;i++) {
             scout_log_datetime(stamps[2*i],40,scout_log.intervals[ivs[i]].start);
             scout_log_datetime(stamps[2*i+1],40,scout_log.intervals[ivs[i]].end);
@@ -215,6 +218,7 @@ static void scout_draw_profile(int64_t now) {
         }
         if(!n){rows[0]=(scout_row_t){"No timeline entries",NULL,false};n=1;scout_profile_rows(rows,n);}
         else scout_profile_rows(rows,n*2);
+        free(rows);free(stamps);
         return;
     }
     scout_row_t rows[16];char text[8][40];unsigned n=scout_profile_detail_rows(rows,text);scout_profile_rows(rows,n);

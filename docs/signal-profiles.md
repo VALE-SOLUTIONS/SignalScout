@@ -33,7 +33,11 @@ Clear/Forget are separate confirmation actions.
   available through Advanced Alerts.
 - Storage limits stay within the firmware's bounded pools: up to 24 profiles and
   a shared pool of 48 timeline intervals. The per-profile limit is an upper bound,
-  not a reservation of that many intervals for every profile. The NVS usage readout
+  not a reservation of that many intervals for every profile. Persisted caps and
+  saved-data layout are unchanged. The profile timeline view builds its roughly 5 KiB
+  row/date buffer on the heap while drawn and frees it afterwards; if allocation
+  fails it shows "Timeline unavailable: low memory". It is not static, because the
+  ESP32-C5 RF-dump guard forbids BSS growth. The NVS usage readout
   describes onboard NVS entries, not the entire flash chip or an inserted SD card.
 - With no eligible profile config, free heap and NVS capacity select conservative
   defaults. Existing legacy settings are not erased. A config read I/O failure uses
