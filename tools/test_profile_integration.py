@@ -44,4 +44,23 @@ class Integration(unittest.TestCase):
             self.assertTrue(token in s,token)
         self.assertIn('policy = 0',s)
 
+    def test_revised_ui_contracts(self):
+        ui=(F/'scout_profile_ui.h').read_text(); cy=(F/'cyd_ui.h').read_text()
+        self.assertNotIn('"No current signals"',ui)
+        self.assertIn('scout_battery_icon',ui); self.assertIn('"USB"',ui)
+        self.assertNotIn('scout_back_button(',cy+(F/'scout_alerts.h').read_text())
+        self.assertNotIn('SCOUT_TITLE_X',cy+(F/'scout_alerts.h').read_text())
+        for token in ['Spotted ',' Lost ','scout_num_draw','scout_profile_parse_number','scout_wifi_icon_cw']:
+            self.assertIn(token,ui+(F/'scout_profile_config.h').read_text(),token)
+        self.assertNotIn('c->bands=(c->bands+1)%4',ui)
+    def test_large_ui_state_stays_out_of_bss(self):
+        # Hosted link guard: these were static arrays (1.3 KB, 1.3 KB, 576 B) and now live on the heap.
+        sig=(F/'scout_signal_log.h').read_text(); cy=(F/'cyd_ui.h').read_text()
+        self.assertIn('static scout_log_live_t *scout_log_live;',sig)
+        self.assertNotIn('scout_log_live[SCOUT_LOG_PROFILE_CAP];\nstatic bool',sig)
+        self.assertIn('scout_log_row_t *log_rows;',cy)
+        self.assertNotIn('scout_log_row_t log_rows[',cy)
+        self.assertIn('static scout_rid_entry_t *scout_rid_selected_buf;',cy)
+        self.assertNotIn('SCOUT_ALERT_RAM scout_rid_entry_t scout_rid_selected;',cy)
+
 if __name__=='__main__': unittest.main()

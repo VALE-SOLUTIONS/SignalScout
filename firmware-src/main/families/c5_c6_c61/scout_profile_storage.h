@@ -28,7 +28,12 @@ static void scout_profile_storage_load(void) {
         may_store=err==ESP_OK || err==ESP_ERR_NVS_NOT_FOUND || err==ESP_ERR_NVS_INVALID_LENGTH;
         nvs_close(nvs);
     } else may_store=err==ESP_ERR_NVS_NOT_FOUND;
-    if(valid) {scout_profile_config=saved;return;}
+    if(valid) {
+        const bool migrated=scout_profile_config_migrate(&saved);
+        scout_profile_config=saved;
+        if(migrated)scout_profile_config_save();
+        return;
+    }
     nvs_stats_t stats={0};
     const unsigned available=nvs_get_stats(NULL,&stats)==ESP_OK ? stats.free_entries*32 : 0;
     scout_profile_config=scout_profile_config_defaults(heap_caps_get_free_size(MALLOC_CAP_8BIT),available);
@@ -40,7 +45,7 @@ static void scout_profile_storage_load(void) {
 static bool scout_profile_factory_reset(void) {
     if(nvs_flash_erase()!=ESP_OK) return false;
     memset(&scout_log,0,sizeof(scout_log));
-    memset(scout_log_live,0,sizeof(scout_log_live));
+    scout_log_live_clear();
     esp_restart();
     return true;
 }
@@ -53,7 +58,7 @@ static void scout_profile_retention(int64_t now) {
     if(!utc) return; /* Unknown dates are never guessed or erased. */
     for(unsigned i=scout_log.profile_count;i>0;i--) {
         const scout_log_profile_t *p=&scout_log.profiles[i-1];
-        if(scout_log_live[i-1].active) continue;
+        if(scout_log_live && scout_log_live[i-1].active) continue;
         const scout_log_stamp_t stamp=scout_log_stamp_key(p->last_end)>scout_log_stamp_key(p->last_start)?p->last_end:p->last_start;
         const uint32_t last=clock_at(&scout_clock,stamp.run,stamp.seconds);
         if(last && utc>last && utc-last>(uint32_t)scout_profile_config.retention_days*86400u) scout_log_forget(i-1);

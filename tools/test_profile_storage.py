@@ -27,6 +27,14 @@ int main(void){
     stored.profile_limit=18;stored.retention_days=30;stored.policy=SCOUT_POLICY_WIPE_NAMES;
     read_error=0;scout_profile_storage_load();assert(writes==1 && scout_profile_config.profile_limit==18 && scout_profile_config.policy==2);
     read_error=-99;scout_profile_storage_load();assert(writes==1 && scout_profile_config_fault && stored.profile_limit==18);
+    /* Version-1 configs: the old 16 s default becomes 5 s once and is rewritten; an explicit 30 s stays; a v2 16 s stays. */
+    stored=scout_profile_config_defaults(100000,16000);stored.version=1;stored.detection_timeout_s=16;read_error=0;
+    unsigned w=writes;scout_profile_storage_load();
+    assert(scout_profile_config.version==2 && scout_profile_config.detection_timeout_s==5 && writes==w+1 && stored.version==2 && stored.detection_timeout_s==5);
+    stored.version=1;stored.detection_timeout_s=30;w=writes;scout_profile_storage_load();
+    assert(scout_profile_config.detection_timeout_s==30 && stored.version==2 && writes==w+1);
+    stored.version=2;stored.detection_timeout_s=16;w=writes;scout_profile_storage_load();
+    assert(scout_profile_config.detection_timeout_s==16 && writes==w);
     assert(!erases && !restarts); /* Reading/saving policy never executes a policy. */
     scout_profile_config=scout_profile_config_defaults(100000,16000);scout_profile_config.retention_days=7;
     const uint32_t base=CLOCK_EARLIEST+100u*86400u;

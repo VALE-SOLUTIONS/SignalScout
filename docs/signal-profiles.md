@@ -28,9 +28,29 @@ Clear/Forget are separate confirmation actions.
 
 - Display retains existing controls and adds full/dim brightness using the board's
   actual backlight API, plus Dark/Amber/Graphite rendering for the shared UI.
-- Detection includes existing alert/calibration options, frequency presets, enabled
-  receiver groups, bands, timeout and per-type colors. LTE frequency muting is still
-  available through Advanced Alerts.
+- Detection includes existing alert/calibration options, bands, frequency range, timeout,
+  enabled receiver groups and per-type colors. LTE frequency muting is still available
+  through Advanced Alerts. **Bands** opens a per-band enable list (5.8 GHz video/analog
+  scanning, 2.4 GHz control links/Remote ID). **Freq Range** and **Timeout Duration** open
+  an exact-entry numeric popup (digits, Del, Save, Cancel; tap Min/Max to pick the field).
+  The 5.8 GHz range is validated as 5362 <= min < max <= 5945 MHz (the sweep's channel
+  table); the timeout as 3-120 s. Invalid entries show a toast and keep the old value. The
+  range filters the 5 GHz sweep and log only; it does not apply to 2.4 GHz. It is separate
+  from the alert-ignore ranges (Advanced Alerts), which only suppress alerts and are drawn
+  as dashed brackets on the Home spectrum. The timeout default is now 5 s; a saved
+  version-1 config holding the old 16 s default migrates once to 5 s (config version 2),
+  any other saved value is kept.
+- Shared header: dark grey, date and time (`MM-DD HH:MM`, separated by a space), battery
+  icon (outline, level, percent, bolt while charging) or `USB` text when the board has no
+  fuel gauge (the NM-CYD-C5 has none), and the page title under the date. Pages draw no
+  title bar or Back arrow; a tap in the header's top-left corner still goes back.
+- Signal Profile shows read-only rows (type, first/last detect, strength) as plain text and
+  `Null` for unset values; Timeline is a plain list of `Spotted <time>` and ` Lost <time>`.
+  Label/value rows draw their divider between the label and the value.
+- Home shows the signal icon in white, centred and rotated 90 degrees clockwise, type bullets
+  left of it (overflowing to its right) and nothing when no signal is present.
+- Large UI state (profile live readings, the signal-list rows, the selected Remote ID
+  contact) is heap-allocated on first use, not static, to keep BSS below the RF-dump guard.
 - Storage limits stay within the firmware's bounded pools: up to 24 profiles and
   a shared pool of 48 timeline intervals. The per-profile limit is an upper bound,
   not a reservation of that many intervals for every profile. Persisted caps and

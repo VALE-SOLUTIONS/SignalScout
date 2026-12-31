@@ -70,7 +70,16 @@ typedef struct {
 #endif
 static SCOUT_LOG_RAM scout_log_t scout_log = { .run = 1, .mode = SCOUT_LOG_MODE_CHRONO };
 typedef struct { int32_t strength; int64_t seen; bool active; } scout_log_live_t;
-static scout_log_live_t scout_log_live[SCOUT_LOG_PROFILE_CAP];
+/* Live readings (576 B) are heap-allocated on first use: a static array would grow BSS, which the
+ * C5 RF dump guard forbids. Every reader tolerates NULL (allocation failure = no live readings). */
+static scout_log_live_t *scout_log_live;
+static scout_log_live_t *scout_log_live_get(void) {
+    if (!scout_log_live) scout_log_live = calloc(SCOUT_LOG_PROFILE_CAP, sizeof(*scout_log_live));
+    return scout_log_live;
+}
+static void scout_log_live_clear(void) {
+    if (scout_log_live) memset(scout_log_live, 0, SCOUT_LOG_PROFILE_CAP * sizeof(*scout_log_live));
+}
 static bool scout_log_dirty, scout_log_urgent;
 static bool scout_log_overflow;
 static bool scout_log_intervals_ready;
@@ -212,11 +221,11 @@ static bool scout_log_forget(unsigned victim) {
     }
     const unsigned tail = scout_log.profile_count - victim - 1;
     memmove(&scout_log.profiles[victim], &scout_log.profiles[victim+1], tail*sizeof(scout_log.profiles[0]));
-    memmove(&scout_log_live[victim], &scout_log_live[victim+1], tail*sizeof(scout_log_live[0]));
+    if (scout_log_live) memmove(&scout_log_live[victim], &scout_log_live[victim+1], tail*sizeof(scout_log_live[0]));
     memmove(&scout_log.preferences[victim], &scout_log.preferences[victim+1], tail*sizeof(scout_log.preferences[0]));
     scout_log.profile_count--;
     scout_log.preferences[scout_log.profile_count] = (scout_log_preferences_t){0};
-    scout_log_live[scout_log.profile_count] = (scout_log_live_t){0};
+    if (scout_log_live) scout_log_live[scout_log.profile_count] = (scout_log_live_t){0};
     scout_log_dirty = scout_log_urgent = true;
     return true;
 }
@@ -255,7 +264,8 @@ static void scout_log_record(unsigned kind, unsigned mhz, int32_t strength, int6
     } else if (kind == SCOUT_LOG_ANALOG) {
         mhz = scout_log.profiles[index].mhz;
     }
-    scout_log_live[index] = (scout_log_live_t){strength, now, true};
+    scout_log_live_t *live_slot = scout_log_live_get();
+    if (live_slot) live_slot[index] = (scout_log_live_t){strength, now, true};
     scout_log_profile_t *profile = &scout_log.profiles[index];
     if (profile->open_interval != SCOUT_LOG_NONE &&
         profile->last_start.run == stamp.run && profile->last_start.seconds == stamp.seconds &&
@@ -291,7 +301,7 @@ static void scout_log_record(unsigned kind, unsigned mhz, int32_t strength, int6
 static void scout_log_lost(unsigned kind, unsigned mhz, int64_t now) {
     const unsigned index = scout_log_find_profile(kind, mhz);
     if (index == scout_log.profile_count) return;
-    scout_log_live[index].active = false;
+    if (scout_log_live) scout_log_live[index].active = false;
     scout_log_profile_t *profile = &scout_log.profiles[index];
     const scout_log_stamp_t stamp = { scout_log.run, (uint32_t)(now / 1000000) };
     if (profile->last_start.run != scout_log.run) return;
@@ -314,7 +324,7 @@ static unsigned scout_log_strength_percent(unsigned kind, int32_t strength) {
 typedef struct { uint8_t kind, percent; bool active; int32_t strength; uint16_t mhz; } scout_type_reading_t;
 static void scout_log_type_readings(int64_t now, scout_type_reading_t out[10]) {
     for (unsigned k=0;k<10;k++) out[k]=(scout_type_reading_t){.kind=k};
-    for (unsigned i=0;i<scout_log.profile_count;i++) {
+    for (unsigned i=0;scout_log_live && i<scout_log.profile_count;i++) {
         const scout_log_profile_t *p=&scout_log.profiles[i];
         const scout_log_live_t *live=&scout_log_live[i];
         if (!live->active || now<live->seen || now-live->seen >= (int64_t)scout_profile_config.detection_timeout_s*1000000) continue;
@@ -330,7 +340,7 @@ static void scout_log_type_readings(int64_t now, scout_type_reading_t out[10]) {
     }
 }
 static void scout_log_expire(int64_t now) {
-    for (unsigned i=0;i<scout_log.profile_count;i++) {
+    for (unsigned i=0;scout_log_live && i<scout_log.profile_count;i++) {
         const scout_log_live_t live=scout_log_live[i];
         if (live.active && now-live.seen >= (int64_t)scout_profile_config.detection_timeout_s*1000000)
             scout_log_lost(scout_log.profiles[i].kind,scout_log.profiles[i].mhz,live.seen+(int64_t)scout_profile_config.detection_timeout_s*1000000);

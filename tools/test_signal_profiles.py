@@ -53,6 +53,16 @@ int main(void) {
     puts("PASS: selective wipes, alarm isolation, name validation, profile forget/remapping");
     scout_profile_config_t c=scout_profile_config_defaults(100000,16000);
     assert(scout_profile_config_valid(&c) && c.policy==0);
+    assert(c.version==2 && c.detection_timeout_s==5);   /* new default: 5 s */
+    assert(scout_profile_range_ok(5362,5945) && scout_profile_range_ok(5658,5917) && !scout_profile_range_ok(5800,5800));
+    assert(!scout_profile_range_ok(5900,5800) && !scout_profile_range_ok(2400,5945) && !scout_profile_range_ok(5362,5946));
+    assert(scout_profile_timeout_ok(3) && scout_profile_timeout_ok(120) && !scout_profile_timeout_ok(2) && !scout_profile_timeout_ok(121));
+    {unsigned v=0;assert(scout_profile_parse_number("5362",&v) && v==5362 && scout_profile_parse_number("0",&v) && !v);
+     assert(!scout_profile_parse_number("",&v) && !scout_profile_parse_number("12a",&v) && !scout_profile_parse_number("123456",&v));}
+    {scout_profile_config_t old=c;old.version=1;old.detection_timeout_s=16;   /* a saved version-1 config */
+     assert(scout_profile_config_valid(&old) && scout_profile_config_migrate(&old) && old.version==2 && old.detection_timeout_s==5);
+     old.version=1;old.detection_timeout_s=60;assert(scout_profile_config_migrate(&old) && old.detection_timeout_s==60);
+     assert(!scout_profile_config_migrate(&old));}
     assert(scout_profile_config_defaults(30000,4000).profile_limit<c.profile_limit);
     c.policy=SCOUT_POLICY_WIPE_NAMES|SCOUT_POLICY_ALARM;
     assert(scout_policy_actions(&c,false)==0);
@@ -60,7 +70,7 @@ int main(void) {
     c.policy|=SCOUT_POLICY_WIPE_EVERYTHING|SCOUT_POLICY_WIPE_TIMELINES;
     assert(scout_policy_actions(&c,true)==(SCOUT_POLICY_WIPE_EVERYTHING|SCOUT_POLICY_ALARM));
     assert(!scout_authenticated_export_available());
-    memset(scout_log_live,0,sizeof(scout_log_live));
+    scout_log_live_clear();
     scout_log_record(SCOUT_LOG_ANALOG,5805,5,6000000);
     scout_log_record(SCOUT_LOG_RID_WIFI,2412,-40,6000000);
     scout_type_reading_t types[10];

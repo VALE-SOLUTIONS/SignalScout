@@ -1322,9 +1322,7 @@ static void scout_draw_settings_page(void) {
     const int width = cyd_width(), height = cyd_height();
     const uint16_t bg = CYD_RGB(10,14,20), button = CYD_RGB(27,38,54), white = CYD_RGB(238,243,250);
     const bool buffered = scout_wallpaper_visible() && cyd_frame_begin();
-    const scout_bg_label_t heading[] = {{SCOUT_TITLE_X,8,"Settings",white,CYD_FONT_TITLE}};
-    scout_background(0,height,bg,heading,1);
-    scout_back_button(button,white);
+    scout_background(0,height,bg,NULL,0);
     static const char *const labels[] = {"Analog", "Digital", "Control", "Remote ID", "Display", "Calibration"};
     const int tile_w = (width - 40) / 2, tile_h = SCOUT_HUB_TILE_H(height);
     for (int i = 0; i < 6; i++) {
