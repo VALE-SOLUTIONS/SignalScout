@@ -31,7 +31,7 @@ From Waveshare **1.69inch LCD Module** specs:
 | Display R angle | **4-R5 mm** |
 | Radius in pixels | 5 / 0.11655 ≈ **43 px** (`WATCH_PANEL_R`) |
 
-Keep the outer page frame **8 px** from the visible screen edge on Home and all Apostle submenus (`WATCH_BEZEL_GAP`). Set its corner radius to `WATCH_PANEL_R - WATCH_BEZEL_GAP` (35 px) so the gap stays even around each corner. Keep content and touch targets at the existing **18 px** safe inset (`WATCH_SAFE`).
+Keep the outer page frame **4 px** from the visible screen edge on Home and all Apostle submenus (`WATCH_BEZEL_GAP`). Set its corner radius to `WATCH_PANEL_R - WATCH_BEZEL_GAP` (39 px) so the gap stays even around each corner. Keep content and touch targets at the existing **18 px** safe inset (`WATCH_SAFE`).
 
 ## Rendering rules
 
@@ -132,7 +132,7 @@ Spectrum and Signal Log are tool pages in the page cycle, not extra Home lanes.
 | Part | Name and rule |
 |---|---|
 | Outside the screen shape | **Panel corner mask**: black out pixels outside the glass radius. Do not add a curved border stroke. |
-| Inset outer outline | **Page frame**: follow the glass curve at an 8 px inset. Keep the chamfers on interior Apostle boxes. |
+| Inset outer outline | **Page frame**: follow the glass curve at a 4 px inset. Keep the chamfers on interior Apostle boxes. |
 | Top bar | **Header**: use the brand labels or a visible **Back** target on lane pages. |
 | Bar under the header | **Title banner**: use the page name. Keep transient signal values in the content area. |
 | Main area | **Content area**: use lanes, metric cards, setup rows, or a plot. A lane opens a page; a metric card does not. |
@@ -161,7 +161,7 @@ Clicks and edge/threat flash track **live RF only**:
 - [ ] Board and `CYD_W`×`CYD_H` identified
 - [ ] Fillet / safe inset handled on 1.69
 - [ ] No art stretch / glyph upscale
-- [ ] Outer frame follows the bezel at 8 px; content keeps its safe inset
+- [ ] Outer frame follows the bezel at 4 px; content keeps its safe inset
 - [ ] Text uses Inter; interior Apostle boxes keep their chamfers
 - [ ] Vertical rhythm even; lane text not sparse
 - [ ] Touch targets match draw geometry
