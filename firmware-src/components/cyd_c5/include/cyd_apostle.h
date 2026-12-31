@@ -2,6 +2,7 @@
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
+#include "sdkconfig.h"
 
 typedef enum {
     APOSTLE_MONITOR, APOSTLE_EVENT, APOSTLE_NOTICES, APOSTLE_FAULT,
@@ -22,7 +23,22 @@ typedef struct {
     apostle_align_t align;
 } apostle_label_t;
 
-/* The SVG coordinates are 172x320. The portrait panel omits one outer pixel per side. */
+/* Art is authored 170x320 (172 SVG with 1 px crop per side). On 240x280 watch panels
+ * the art is letterboxed horizontally and cropped 20 px top/bottom. */
+#ifndef APOSTLE_ART_W
+#define APOSTLE_ART_W 170
+#endif
+#ifndef APOSTLE_ART_H
+#define APOSTLE_ART_H 320
+#endif
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+#define APOSTLE_X0 ((CYD_W - APOSTLE_ART_W) / 2)
+#define APOSTLE_Y0 ((APOSTLE_ART_H - CYD_H) / 2)
+#else
+#define APOSTLE_X0 0
+#define APOSTLE_Y0 0
+#endif
+
 void cyd_apostle_draw(apostle_screen_t screen, unsigned focus, const apostle_label_t *labels, size_t count);
 void cyd_apostle_home(const char *status, uint16_t status_ink, const char *action,
                       const char *const values[4], const char *const ages[4], unsigned pending);

@@ -42,8 +42,8 @@
 #define SCOUT_CAL_ROW_Y 48
 #define SCOUT_CAL_ROW_H 32
 #define SCOUT_CAL_ROW_PITCH 37
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
-/* Apostle-style setup lists on the T-Display (Display/Alerts/Calibration/…). */
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY || CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+/* Apostle-style setup lists (Display/Alerts/Calibration/…) on T-Display and 1.69 watch. */
 #define SCOUT_SETUP_ROW_Y 100
 #define SCOUT_SETUP_FOOT_Y 258
 #define SCOUT_SETUP_ROW_PITCH_MAX 38

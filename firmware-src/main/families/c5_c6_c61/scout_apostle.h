@@ -215,7 +215,7 @@ static void apostle_spectrum(void) {
             if (y > 175) y = 175;
             const int first = previous >= 0 && previous < y ? previous : y;
             const int last = previous > y ? previous : y;
-            cyd_vline(8 + x, first, last - first + 1, APOSTLE_AMBER);
+            cyd_vline(APOSTLE_X0 + 8 + x, first - APOSTLE_Y0, last - first + 1, APOSTLE_AMBER);
             previous = y;
         }
     }
@@ -224,7 +224,7 @@ static void apostle_spectrum(void) {
         const uint8_t *row = scout.waterfall + slot * SCOUT_SPEC_W;
         for (unsigned x = 0; x < 30; ++x) {
             const unsigned v = row[x * SCOUT_SPEC_W / 30];
-            cyd_fill(8 + x * 5, 185 + y * 4, 5, 4, cyd_rgb(16 + v / 4, 34 + v / 2, 25 + v / 4));
+            cyd_fill(APOSTLE_X0 + 8 + x * 5, 185 + y * 4 - APOSTLE_Y0, 5, 4, cyd_rgb(16 + v / 4, 34 + v / 2, 25 + v / 4));
         }
     }
     if (frame) cyd_frame_end(0, 0);
