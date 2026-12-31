@@ -40,7 +40,7 @@ Keep chrome inside the rounded AA. Use a safe inset (~14–18 px). Square boxes 
 | Element | Method |
 |---|---|
 | Text | `cyd_label` / `cyd_label_overlay_row` with `CYD_FONT_SMALL` / `UI` / `TITLE` / `NUMBER` |
-| Boxes / frames | `scout_apostle_box` (TL/BR **chamfer**) or solid 1 px round **frame** = outer round fill − inner round fill |
+| Apostle boxes / frames | `cyd_watch_box` on the watch; `scout_apostle_box` for existing T-Display chrome. Keep the top-left and bottom-right chamfers. |
 | Filled rounds | `scout_round` |
 | Fills / lines | `cyd_fill`, `cyd_hline`, `cyd_vline` |
 | Apostle palette | Header `#D38B35`, bg `#070B09`, amber `#FFB82E`, dim `#C58F43`, lane `#112019`, stroke `#77552A`, foot `#261F10` |
@@ -82,6 +82,64 @@ Suggested watch home structure (240×280):
 
 Touch hit-tests must use the **same macros** as the draw path (`WATCH_HOME_LANE_*`), not leftover 170-wide art coordinates.
 
+## UI hierarchy and names
+
+This hierarchy describes the Waveshare Touch 1.69 Apostle UI. Other boards can use different controls or omit pages.
+
+| Level | Name | Meaning |
+|---|---|---|
+| 0 | **Home / Monitor** | The root screen. Its four live **lanes** summarize the four signal types. |
+| 1 | **Lane Page**, **Tool Page**, or **Settings Hub** | A lane page shows live data. A tool page serves a separate task. A hub opens setup pages. |
+| 2 | **Subview**, **Detail Page**, or **Setup Page** | A subview changes presentation. A detail page opens one record. A setup page changes behavior. |
+| 3 | **Action**, **Calibration Tool**, or **Confirmation** | A step inside a page. An action button is not a page. |
+| Overlay | **Notices**, **Event**, **Receiver Fault** | An interruption on Home, not a lane or settings page. |
+
+```text
+Home / Monitor
+├─ Analog Video                         Live lane page
+│  ├─ Sweep / Waterfall                 Plot subviews; each can open full-screen
+│  ├─ Analog Preview                   Can open full-screen when video is live
+│  └─ Tune Channel                      Band / Channel or Frequency
+├─ Digital Video                        Live lane page; same scan renderer as Analog Video
+│  ├─ Signal identification             Frequency and identification confidence, not decoded digital video
+│  └─ Sweep / Waterfall and Tune Channel Shared scan controls
+├─ Control Links                        Live lane page
+│  ├─ ELRS LoRa / Control Link          Metric card, not a separate page
+│  ├─ 2.4 GHz Waterfall                 Plot within the page
+│  └─ DJI OcuSync                       Metric card, not a separate page
+├─ Remote ID                            Live lane page; Next selects another aircraft
+│  └─ Remote ID Details                 RSSI, Fleet, Ignore, and Next actions
+├─ Settings Hub                         Hold on quiet Home
+│  ├─ Alerts                            Alert presets and advanced alerts
+│  ├─ Display                           Includes Battery and Clock entries where available
+│  ├─ Analog Video Settings
+│  ├─ Digital Video Settings
+│  ├─ Control Link Settings
+│  ├─ Remote ID Settings
+│  ├─ Calibration                       Analog, Digital, Control, and Remote ID tools
+│  └─ Clock
+├─ Spectrum                             Tool page
+└─ Signal Log                           Tool page
+   ├─ Chrono / Signal                   Two list modes; each opens a log entry detail
+   └─ RID History                       Saved records, separate from the live Remote ID lane
+```
+
+The four signal entries under **Settings** configure detection or alerts. They do not open the live lane pages with the same names.
+Spectrum and Signal Log are tool pages in the page cycle, not extra Home lanes.
+
+### Shared screen parts
+
+| Part | Name and rule |
+|---|---|
+| Outside the screen shape | **Panel corner mask**: black out pixels outside the glass radius. Do not add a curved border stroke. |
+| Inset outer outline | **Page frame**: keep the Apostle chamfers. |
+| Top bar | **Header**: use the brand labels or a visible **Back** target on lane pages. |
+| Bar under the header | **Title banner**: use the page name. Keep transient signal values in the content area. |
+| Main area | **Content area**: use lanes, metric cards, setup rows, or a plot. A lane opens a page; a metric card does not. |
+| Bottom bar | **Footer**: name only the actions or gestures available on that page. |
+
+Name changes as `Parent → Page → Part`, for example `Home → Remote ID → Footer`. For screen-level changes, record the entry route and Back destination. For layout changes, verify each touch target against the pixels drawn. Keep full-screen media views free of menu chrome.
+
 ## Alerts vs chrome (behavior SOP)
 
 Clicks and edge/threat flash track **live RF only**:
@@ -103,7 +161,7 @@ Clicks and edge/threat flash track **live RF only**:
 - [ ] Board and `CYD_W`×`CYD_H` identified
 - [ ] Fillet / safe inset handled on 1.69
 - [ ] No art stretch / glyph upscale
-- [ ] Text uses Inter; boxes use chamfer or solid round frames
+- [ ] Text uses Inter; Apostle boxes and the inset frame keep their chamfers
 - [ ] Vertical rhythm even; lane text not sparse
 - [ ] Touch targets match draw geometry
 - [ ] 240×280 (or board-native) mock reviewed when layout changed
