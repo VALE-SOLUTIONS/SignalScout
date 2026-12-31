@@ -31,6 +31,14 @@
 #include "soc/rtc.h"
 #include "scout_battery.h"
 #include "scout_clock.h"
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY || CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+#define SCOUT_APOSTLE_UI 1
+#else
+#define SCOUT_APOSTLE_UI 0
+#endif
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+#include "cyd_apostle.h"   /* WATCH_* geometry for the native watch chrome */
+#endif
 #include "smartaudio.h"
 #include "occupancy.h"
 #include "composite/bench.h"
@@ -451,7 +459,7 @@ static void scout_rid_history_input(int x,int y,int64_t now);
 static void scout_draw_rid_detail(int64_t now);
 static void scout_open_page(unsigned page) {
 #if CONFIG_CYD_C5_BOARD_LILYGO_T_DONGLE
-    page = SCOUT_MENU;   /* The 160x80 panel uses the all-signal dashboard. */
+    page = SCOUT_SPECTRUM;   /* 80x160 panel is spectrum-only. */
 #endif
     if (scout.page == SCOUT_BENCH && !scout_bench_close()) {
         scout.dirty = true;
@@ -779,9 +787,15 @@ static void scout_navigation_action(int action) {
     }
 }
 
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+#define SCOUT_TUNER_TAB_Y (cyd_landscape() ? 44 : WATCH_CONTENT_Y)
+#define SCOUT_TUNER_KEY_Y (cyd_landscape() ? 101 : 132)
+#define SCOUT_TUNER_KEY_H 28
+#else
 #define SCOUT_TUNER_TAB_Y 44
 #define SCOUT_TUNER_KEY_Y (cyd_landscape() ? 101 : 122)
 #define SCOUT_TUNER_KEY_H (cyd_landscape() ? 28 : 42)
+#endif
 #define SCOUT_TUNER_PITCH (SCOUT_TUNER_KEY_H + 6)
 
 static int scout_tuner_edge(int column, int columns) {
@@ -796,13 +810,18 @@ static int scout_tuner_column(int x, int columns) {
 }
 
 static void scout_tuner_input(int x, int y) {
-    if (x >= 8 && x < 66 && y >= 6 && y < 34) {
+    bool back = x >= 8 && x < 66 && y >= 6 && y < 34;
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    if (!cyd_landscape()) back = x >= WATCH_SAFE && x < WATCH_SAFE + WATCH_HEADER_BACK_W && y >= WATCH_HOME_HEAD_Y && y < WATCH_HOME_HEAD_Y + WATCH_HOME_HEAD_H;
+#endif
+    if (back) {
         scout.tuner_open = false;
     } else if (y >= SCOUT_TUNER_TAB_Y && y < SCOUT_TUNER_TAB_Y + SCOUT_BUTTON_H) {
         int tab = scout_tuner_column(x, 2);
         if (tab < 0) return;
         scout.tuner_direct = tab == 1;
-    } else if (x >= 12 && x < cyd_width() - 12 && y >= SCOUT_BUTTON_Y && y < SCOUT_BUTTON_Y + SCOUT_BUTTON_H) {
+    } else if (x >= 12 && x < cyd_width() - 12 && y >= SCOUT_SCAN_BUTTON_Y(cyd_landscape()) &&
+               y < SCOUT_SCAN_BUTTON_Y(cyd_landscape()) + SCOUT_SCAN_BUTTON_H(cyd_landscape())) {
         scout_tuner_apply();
         return;
     } else if (y >= SCOUT_TUNER_KEY_Y && y < SCOUT_TUNER_KEY_Y + 3 * SCOUT_TUNER_PITCH) {
@@ -886,9 +905,13 @@ static void scout_toggle_fullscreen(void) {
     scout_full_set(scout.video_full ? SCOUT_FULL_NONE : SCOUT_FULL_VIDEO);
 }
 
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+#if SCOUT_APOSTLE_UI
 /* Highlighted row on Display/Alerts/Calibration setup pages. */
 static unsigned scout_setup_focus;
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+/* Watch setup lists scroll by swipe when longer than the glass (set by scout_draw_rows). */
+static unsigned scout_setup_scroll, scout_setup_total, scout_setup_fit, scout_setup_page = ~0u;
+#endif
 static void scout_setup_cycle_focus(void);
 static void scout_setup_activate_focus(void);
 #endif
@@ -900,7 +923,7 @@ static const char *const scout_cal_keys[] = {
 static void scout_cal_select(unsigned tool) {
     scout_cal_clear();
     scout.cal.tool = tool;
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+#if SCOUT_APOSTLE_UI
     scout_setup_focus = 0;
 #endif
     nvs_handle_t nvs;
@@ -979,6 +1002,9 @@ static void scout_cal_begin(void) {
     scout.dirty = true;
 }
 
+#if SCOUT_APOSTLE_UI && CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+static int scout_row_hit(int x, int y, unsigned count);   /* scout_alerts.h */
+#endif
 static void scout_cal_input(int x, int y) {
     scout_signal_cal_t *cal = &scout.cal;
     if (x >= 8 && x < 66 && y >= 6 && y < 34) {
@@ -990,6 +1016,15 @@ static void scout_cal_input(int x, int y) {
         }
         return;
     }
+#if SCOUT_APOSTLE_UI && CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    if (cal->tool == SCOUT_CAL_MENU) {
+        const int row = scout_row_hit(x, y, 4);
+        if (row >= 0) scout_cal_select(SCOUT_CAL_ANALOG + (unsigned)row);
+        return;
+    }
+    if (x < WATCH_CONTENT_X || x >= WATCH_CONTENT_X + WATCH_CONTENT_W ||
+        y < WATCH_CONTENT_B - 30 || y >= WATCH_CONTENT_B) return;
+#else
     if (x < 16 || x >= cyd_width() - 16) return;
     if (cal->tool == SCOUT_CAL_MENU) {
         const int row = y - SCOUT_CAL_ROW_Y;
@@ -1004,6 +1039,7 @@ static void scout_cal_input(int x, int y) {
     }
 #else
     if (y < SCOUT_BUTTON_Y || y >= SCOUT_BUTTON_Y + SCOUT_BUTTON_H) return;
+#endif
 #endif
     switch (cal->stage) {
     case SCOUT_CAL_SETUP:
@@ -1041,12 +1077,13 @@ static void scout_cycle_page(bool forward) {
     scout.dirty = true;
 }
 
+#if SCOUT_APOSTLE_UI
+#include "scout_apostle.h"
+#endif
+
 static bool scout_wake(void);
 #if CYD_PIN_TP_IRQ < 0 && !CONFIG_CYD_C5_BOARD_LILYGO_T_DONGLE
 #define SCOUT_BOOT_NAVIGATION 1
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
-#include "scout_apostle.h"
-#endif
 /* Boards without a touch panel: BOOT alone navigates. On LilyGO T-Display: short tap
  * walks the detail-page cycle; ~0.7 s hold opens Settings (or the in-overlay action);
  * 2 s hold goes back. Other button-only boards keep left/right hold mapping. */
@@ -1277,7 +1314,7 @@ static unsigned scout_log_lock_mhz(int64_t now) {
 static int scout_log_button_x(void) { return 12 + (cyd_width() / 2 - 18) / 2 + 3; }
 static bool scout_log_button_hit(int x, int y) {
     return scout_manual_log_shown && x >= scout_log_button_x() && x < cyd_width() / 2 - 6 &&
-           y >= SCOUT_BUTTON_Y && y < SCOUT_BUTTON_Y + SCOUT_BUTTON_H;
+           y >= SCOUT_SCAN_BUTTON_Y(cyd_landscape()) && y < SCOUT_SCAN_BUTTON_Y(cyd_landscape()) + SCOUT_SCAN_BUTTON_H(cyd_landscape());
 }
 static void scout_manual_log_tap(int64_t now) {
     char text[24];
@@ -1306,9 +1343,70 @@ static void scout_manual_log_tick(int64_t now) {
     if ((lock != 0) != scout_manual_log_shown) { scout_manual_log_shown = lock != 0; scout.dirty = true; }
 }
 
+#if SCOUT_APOSTLE_UI && CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+/* Map 1.69 touch in screen space. Home lanes are native 240x280 geometry. */
+static bool apostle_watch_touch(int x, int y, int64_t held_us) {
+    const int64_t hold_us = 700000LL;
+    if (scout.page == SCOUT_MENU) {
+        if (held_us >= hold_us) {
+            scout_open_page(SCOUT_SETTINGS);
+            return true;
+        }
+        if (x >= WATCH_HOME_LANE_X && x < WATCH_HOME_LANE_X + WATCH_HOME_LANE_W &&
+            y >= WATCH_HOME_LANE_Y &&
+            y < WATCH_HOME_LANE_Y + WATCH_HOME_LANE_PITCH * WATCH_HOME_LANE_COUNT) {
+            const unsigned lane = (unsigned)((y - WATCH_HOME_LANE_Y) / WATCH_HOME_LANE_PITCH);
+            if (lane == 0) scout_navigation_action(SCOUT_NAV_HOME_ANALOG);
+            else if (lane == 1) scout_navigation_action(SCOUT_NAV_CONTROL);
+            else scout_navigation_action(SCOUT_NAV_REMOTE_ID);
+            return true;
+        }
+        return false;
+    }
+    if (scout.page == SCOUT_SETTINGS) {
+        /* Rows are native list rows (scout_settings_input); hold outside a row = Home. */
+        (void)x; (void)y;
+        if (held_us >= hold_us) {
+            scout_open_page(SCOUT_MENU);
+            scout.dirty = true;
+            return true;
+        }
+        return false;
+    }
+    if (scout.page == SCOUT_SPECTRUM && held_us < hold_us) {
+        scout.spectrum_24 = !scout.spectrum_24;
+        scout.spectrum_valid = false;
+        scout.dirty = true;
+        return true;
+    }
+    return false;
+}
+#endif
+
 static void scout_input(void) {
+
     int x, y;
     bool down = scout_touch_gate(cyd_touch(&x, &y), &x, &y);   /* taps on release; 1.5 s hold = mute; dark screen rules */
+#if SCOUT_APOSTLE_UI && CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    {
+        static int64_t apostle_touch_at;
+        static int apostle_touch_x, apostle_touch_y;
+        const int64_t now_touch = esp_timer_get_time();
+        if (down && !scout.touching) {
+            apostle_touch_at = now_touch;
+            apostle_touch_x = x;
+            apostle_touch_y = y;
+        } else if (!down && scout.touching && apostle_touch_at) {
+            const int64_t held = now_touch - apostle_touch_at;
+            if (apostle_watch_touch(apostle_touch_x, apostle_touch_y, held)) {
+                apostle_touch_at = 0;
+                scout.touching = false;
+                return;
+            }
+            apostle_touch_at = 0;
+        }
+    }
+#endif
     if (down && !scout_swipe && scout_warning.at && !scout_full_view && !scout.video_full && !scout.tuner_open && scout.page != SCOUT_BENCH &&
         ((scout.page == SCOUT_MENU && y >= (SCOUT_SHORT ? 6 : 30) && y < (SCOUT_SHORT ? 32 : 53)) ||
          (scout.page != SCOUT_MENU && x >= (CYD_PIN_TP_IRQ >= 0 ? 72 : 8) && y >= 6 && y < 34))) {
@@ -1361,6 +1459,19 @@ static void scout_input(void) {
                                     abs(scout_swipe_dy) / SCOUT_LOG_ROW_H > 0 ? abs(scout_swipe_dy) / SCOUT_LOG_ROW_H : 1,
                                     swipe == SCOUT_SWIPE_UP);
             scout.dirty = true;
+#if SCOUT_APOSTLE_UI && CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+        } else if ((swipe == SCOUT_SWIPE_UP || swipe == SCOUT_SWIPE_DOWN) && !scout.tuner_open &&
+                   scout_setup_page == scout.page && scout_setup_total > scout_setup_fit &&
+                   (scout.page == SCOUT_SETTINGS || scout.page == SCOUT_DISPLAY || scout.page == SCOUT_ALERTS ||
+                    scout.page == SCOUT_SIGNAL_SETTINGS || scout.page == SCOUT_CLOCK || scout.page == SCOUT_BATTERY ||
+                    scout.page == SCOUT_SIGNAL_CAL)) {
+            /* Watch setup list longer than the glass: drag scrolls rows (finger up = later rows). */
+            const unsigned step = abs(scout_swipe_dy) / WATCH_ROW_PITCH > 0 ? (unsigned)(abs(scout_swipe_dy) / WATCH_ROW_PITCH) : 1u;
+            const unsigned max_scroll = scout_setup_total - scout_setup_fit;
+            if (swipe == SCOUT_SWIPE_UP) scout_setup_scroll = scout_setup_scroll + step > max_scroll ? max_scroll : scout_setup_scroll + step;
+            else scout_setup_scroll = scout_setup_scroll > step ? scout_setup_scroll - step : 0;
+            scout.dirty = true;
+#endif
         } else if ((swipe == SCOUT_SWIPE_UP || swipe == SCOUT_SWIPE_DOWN) && !scout.tuner_open) {
             scout_full_set(SCOUT_FULL_NONE);
             scout_cycle_page(swipe == SCOUT_SWIPE_UP);   /* up: next page, down: previous */
@@ -1425,7 +1536,7 @@ static void scout_input(void) {
     } else if (down && !scout.touching) {
         const bool single = scout.page == SCOUT_SCAN_PAGE && scout_single_scan_action();
         const int action = single && x >= 12 && x < cyd_width() - 12 &&
-                           y >= SCOUT_BUTTON_Y && y < SCOUT_BUTTON_Y + SCOUT_BUTTON_H
+                           y >= SCOUT_SCAN_BUTTON_Y(cyd_landscape()) && y < SCOUT_SCAN_BUTTON_Y(cyd_landscape()) + SCOUT_SCAN_BUTTON_H(cyd_landscape())
             ? SCOUT_NAV_LEFT : scout_navigation(scout.page, x, y, cyd_landscape());
         const unsigned card = action == SCOUT_NAV_HOME_ANALOG ? CYD_SIGNAL_ANALOG : action == SCOUT_NAV_HOME_DIGITAL ? CYD_SIGNAL_DIGITAL :
                               action == SCOUT_NAV_CONTROL ? CYD_SIGNAL_CONTROL : action == SCOUT_NAV_REMOTE_ID ? CYD_SIGNAL_REMOTE_ID : 0;
@@ -1552,7 +1663,36 @@ static void scout_input(void) {
 #endif
     }
 #else
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DONGLE
+    /* Spectrum-only dongle: short BOOT = screen/mute/Zero; ~0.7 s hold = 2.4/5.8 band. */
+    {
+        static int64_t dongle_boot_at;
+        static bool dongle_band_armed;
+        const int64_t now_boot = esp_timer_get_time();
+        if (boot && !scout.boot_down) {
+            dongle_boot_at = now_boot;
+            dongle_band_armed = false;
+            (void)scout_wake();
+        }
+        if (boot && !dongle_band_armed && now_boot - dongle_boot_at >= 700000LL) {
+            dongle_band_armed = true;
+            scout.spectrum_24 = !scout.spectrum_24;
+            scout.spectrum_valid = false;
+            scout.spectrum_held = false;
+            scout.spectrum_ever = (scout_peak_t){0};
+            scout.spectrum_pick = -1;
+            scout.waterfall_head = scout.waterfall_count = 0;
+            scout.dirty = true;
+        }
+        if (!dongle_band_armed)
+            scout_main_button(boot || cyd_alert_button(), now_boot);
+        else
+            scout_main_button(cyd_alert_button(), now_boot);
+        if (!boot) dongle_band_armed = false;
+    }
+#else
     scout_main_button(boot || cyd_alert_button(), esp_timer_get_time());
+#endif
 #endif
     scout_back_button_input(esp_timer_get_time());
     scout.boot_down = boot;
@@ -1572,6 +1712,21 @@ static void scout_round(int x, int y, int w, int h, int radius, uint16_t colour)
         cyd_hline(x + inset, y + h - row - 1, w - 2 * inset, colour);
     }
 }
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+/* Paint over pixels outside the panel's 4-R5 mm AA (~43 px). */
+static void scout_watch_mask_corners(void) {
+    const int R = WATCH_PANEL_R;
+    const uint16_t ink = CYD_RGB(0, 0, 0);
+    for (int row = 0; row < R; ++row) {
+        const int inset = scout_corner_inset(R, row);
+        if (inset <= 0) continue;
+        cyd_hline(0, row, inset, ink);
+        cyd_hline(CYD_W - inset, row, inset, ink);
+        cyd_hline(0, CYD_H - 1 - row, inset, ink);
+        cyd_hline(CYD_W - inset, CYD_H - 1 - row, inset, ink);
+    }
+}
+#endif
 static void scout_center(int x, int y, int width, const char *text, uint16_t fg, uint16_t bg) {
     cyd_label(x + (width - cyd_label_width(text, CYD_FONT_UI)) / 2, y, text, fg, bg, CYD_FONT_UI);
 }
@@ -1580,6 +1735,12 @@ static void scout_center(int x, int y, int width, const char *text, uint16_t fg,
  * Narrow panels (172 px) stack text over more lines instead of sharing one. */
 #define SCOUT_TOUCH (CYD_PIN_TP_IRQ >= 0)
 #define SCOUT_TITLE_X (SCOUT_TOUCH ? 78 : 12)   /* SCOUT_NARROW / SCOUT_SHORT: scout_layout.h */
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+static void scout_watch_action(int x, int y, int w, int h, const char *label, uint16_t fill, uint16_t ink) {
+    cyd_watch_box(x, y, w, h, fill, WATCH_STROKE);
+    scout_center(x, y + (h - 15) / 2, w, label, ink, fill);
+}
+#endif
 static void scout_back_button(uint16_t button, uint16_t fg) {
     if (!SCOUT_TOUCH) return;
     scout_round(8,6,58,28,7,button);
@@ -1725,6 +1886,17 @@ static void scout_draw_scan_plot(void) {
         return;
     }
     if (scout.video_full || SCOUT_SHORT) return;   /* short screens give its rows to the video */
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    if (!cyd_landscape()) {
+        const int x = WATCH_CONTENT_X, y = SCOUT_SCAN_PLOT_Y(false);
+        const int w = WATCH_CONTENT_W, h = SCOUT_SCAN_PLOT_H(false);
+        cyd_watch_box(x, y, w, h, WATCH_LANE_BG, WATCH_STROKE);
+        if (scout.scan_waterfall) scout_waterfall_draw_at(x + 2, y + 2, w - 4, h - 4, NULL);
+        else scout_spectrum_draw_at(x + 2, y + 2, w - 4, h - 4, NULL);
+        scout.scan_plot_dirty = false;
+        return;
+    }
+#endif
     if (scout.scan_waterfall) scout_waterfall_draw(SCOUT_SPEC_Y, SCOUT_SPEC_H, "Waterfall");
     else scout_spectrum_draw(SCOUT_SPEC_H, "Sweep");
     scout.scan_plot_dirty = false;
@@ -1949,6 +2121,15 @@ static void scout_draw_scan_channel(bool sweeping) {
         return;
     }
     const int y = SCOUT_VIDEO_Y - 20;
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    {
+        char info[64];
+        snprintf(info, sizeof(info), "%s / %s / %s", channel.name, frequency, detail);
+        cyd_watch_box(WATCH_CONTENT_X, y, WATCH_CONTENT_W, 19, WATCH_LANE_BG, WATCH_STROKE);
+        scout_center(WATCH_CONTENT_X, y + 2, WATCH_CONTENT_W, info, WATCH_DIM, WATCH_LANE_BG);
+        return;
+    }
+#endif
     const scout_bg_label_t labels[] = {
         {12,y+1,channel.name,white,CYD_FONT_UI},
         {(width-cyd_label_width(frequency,CYD_FONT_UI))/2,y+1,frequency,white,CYD_FONT_UI},
@@ -2100,6 +2281,51 @@ static void scout_draw(int64_t now) {
         } else snprintf(rf_detail, sizeof(rf_detail), "~%u MHz  /  %s", scout.digital.shown.mhz, confidence);
         hint = rf_detail;
     }
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    if (!cyd_landscape()) {
+        const int x = WATCH_CONTENT_X, w = WATCH_CONTENT_W, y = WATCH_HOME_FOOT_Y, h = WATCH_HOME_FOOT_H;
+        const uint16_t ink = CYD_RGB(255,210,0);
+        const uint16_t foot = CYD_RGB(38,31,16);
+        if (refresh) {
+            cyd_watch_chrome("VIDEO", WATCH_AMBER, NULL);
+            cyd_watch_back();
+            if (scout.video_live && !buffered) scout_video_invalidate();
+            if (scout_single_scan_action()) scout_watch_action(x, y, w, h, "Manual", foot, WATCH_AMBER);
+            else {
+                const int left_w = width / 2 - 6 - x;
+                if (scout_manual_log_shown) {
+                    const int log_x = scout_log_button_x();
+                    scout_watch_action(x, y, log_x - x - 2, h, "Auto", foot, WATCH_AMBER);
+                    scout_watch_action(log_x, y, width / 2 - 6 - log_x, h, "LOG", foot,
+                                       scout_manual_log.mhz ? WATCH_VALUE : WATCH_AMBER);
+                } else scout_watch_action(x, y, left_w, h, "Auto scan", foot, WATCH_AMBER);
+                scout_watch_action(right_button, y, width - WATCH_SAFE - right_button, h,
+                                   scout.manual ? "< Channel >" : "Continue", foot, WATCH_AMBER);
+            }
+        }
+        const int meta_y = video_y - 20;
+        char readout[56];
+        const scout_channel_t channel = scout_current_channel();
+        if (locked && sync && !recovering && !error && !scout.rechecking) {
+            char rssi[12], lq[8];
+            scout_signal_labels(now, rssi, lq);
+            snprintf(readout, sizeof(readout), "%u MHz / %s / LQ %s", channel.mhz, rssi, lq);
+        } else snprintf(readout, sizeof(readout), "%u MHz / %s", channel.mhz, status);
+        cyd_watch_box(x, meta_y, w, 19, WATCH_LANE_BG, WATCH_STROKE);
+        scout_center(x, meta_y + 2, w, readout, WATCH_DIM, WATCH_LANE_BG);
+        if (!scout.video_live && refresh) {
+            cyd_watch_box(x, video_y, w, video_h, WATCH_LANE_BG, WATCH_STROKE);
+            int ty = cyd_watch_wrap(x + 8, video_y + 23, w - 16, label, ink, WATCH_LANE_BG, CYD_FONT_UI, 19, 2);
+            ty = cyd_watch_wrap(x + 8, ty + 3, w - 16, hint, WATCH_DIM, WATCH_LANE_BG, CYD_FONT_SMALL, 15, 2);
+            if (*hint2) cyd_watch_wrap(x + 8, ty, w - 16, hint2, WATCH_DIM, WATCH_LANE_BG, CYD_FONT_SMALL, 15, 1);
+        }
+        scout_draw_scan_plot();
+        if (buffered) cyd_frame_end(scout.video_live ? video_y : 0, scout.video_live ? video_y + video_h : 0);
+        scout.last_draw = now;
+        scout.dirty = false;
+        return;
+    }
+#endif
     const uint16_t video_bg = CYD_RGB(13,19,28);
     if (refresh) {
         const bool compact_title = locked;
@@ -2180,9 +2406,18 @@ static void scout_draw_tuner(void) {
         {"1","2","3","Clear"}, {"4","5","6","Del"}, {"7","8","9","0"},
     };
     const int width = cyd_width(), height = cyd_height();
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    const bool watch = !cyd_landscape();
+#endif
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    const uint16_t bg = watch ? WATCH_BG : CYD_RGB(10,14,20), button = watch ? WATCH_LANE_BG : CYD_RGB(27,38,54);
+    const uint16_t selected = watch ? CYD_RGB(64,47,22) : CYD_RGB(17,58,53), muted = watch ? WATCH_DIM : CYD_RGB(145,161,182);
+    const uint16_t white = watch ? WATCH_VALUE : CYD_RGB(238,243,250), teal = watch ? WATCH_AMBER : CYD_RGB(64,218,190);
+#else
     const uint16_t bg = CYD_RGB(10,14,20), button = CYD_RGB(27,38,54);
     const uint16_t selected = CYD_RGB(17,58,53), muted = CYD_RGB(145,161,182);
     const uint16_t white = CYD_RGB(238,243,250), teal = CYD_RGB(64,218,190);
+#endif
     const bool direct = scout.tuner_direct, valid = scout_tuner_valid();
     const int pitch = SCOUT_TUNER_PITCH, key_h = SCOUT_TUNER_KEY_H;
     const int key_y = SCOUT_TUNER_KEY_Y, bands = SCOUT_COUNT / SCOUT_CHANNELS_PER_BAND;
@@ -2199,12 +2434,26 @@ static void scout_draw_tuner(void) {
          valid ? white : muted,CYD_FONT_UI},
     };
     const bool buffered = cyd_frame_begin();
-    scout_background(0,height,bg,labels,sizeof(labels)/sizeof(labels[0]));
-    scout_back_button(button,white);
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    if (watch) {
+        cyd_watch_chrome("TUNE CHANNEL", WATCH_AMBER, NULL);
+        cyd_watch_back();
+        scout_center(WATCH_CONTENT_X, WATCH_CONTENT_Y + 35, WATCH_CONTENT_W, value, valid ? white : muted, bg);
+    } else
+#endif
+    {
+        scout_background(0,height,bg,labels,sizeof(labels)/sizeof(labels[0]));
+        scout_back_button(button,white);
+    }
     for (int tab = 0; tab < 2; tab++) {
         const int x = scout_tuner_edge(tab,2), w = scout_tuner_edge(tab+1,2) - x - 6;
         const bool active = tab == direct;
         const uint16_t color = active ? selected : button;
+
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+        if (watch) cyd_watch_box(x,SCOUT_TUNER_TAB_Y,w,SCOUT_BUTTON_H,color,WATCH_STROKE);
+        else
+#endif
         scout_round(x,SCOUT_TUNER_TAB_Y,w,SCOUT_BUTTON_H,8,color);
         scout_center(x,SCOUT_TUNER_TAB_Y+7,w,tab ? "Frequency" : "Band / Ch",active ? teal : white,color);
     }
@@ -2224,12 +2473,23 @@ static void scout_draw_tuner(void) {
                 active = number == scout.tuner_channel % SCOUT_CHANNELS_PER_BAND;
             }
             const uint16_t color = active ? selected : button;
+
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+            if (watch) cyd_watch_box(x,y,w,key_h,color,WATCH_STROKE);
+            else
+#endif
             scout_round(x,y,w,key_h,7,color);
             scout_center(x,y+(key_h-18)/2,w,direct ? digit_labels[row][col] : key,active ? teal : white,color);
         }
     }
-    scout_round(12,SCOUT_BUTTON_Y,width-24,SCOUT_BUTTON_H,8,valid ? selected : button);
-    scout_center(12,SCOUT_BUTTON_Y+7,width-24,"Tune",valid ? teal : muted,valid ? selected : button);
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    if (watch) scout_watch_action(WATCH_CONTENT_X,WATCH_HOME_FOOT_Y,WATCH_CONTENT_W,WATCH_HOME_FOOT_H,"Tune",valid ? selected : button,valid ? teal : muted);
+    else
+#endif
+    {
+        scout_round(12,SCOUT_BUTTON_Y,width-24,SCOUT_BUTTON_H,8,valid ? selected : button);
+        scout_center(12,SCOUT_BUTTON_Y+7,width-24,"Tune",valid ? teal : muted,valid ? selected : button);
+    }
     if (buffered) cyd_frame_end(0,0);
     scout.dirty = false;
 }
@@ -2536,7 +2796,7 @@ static void scout_cal_result_lines(unsigned tool, const scout_cal_reference_t *r
     }
 }
 
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+#if SCOUT_APOSTLE_UI
 #ifndef SCOUT_ROW_T_DEFINED
 #define SCOUT_ROW_T_DEFINED
 typedef struct { const char *name, *value; bool on; } scout_row_t;
@@ -2548,7 +2808,7 @@ static void scout_apostle_box(int x, int y, int w, int h, uint16_t colour);
 static void scout_draw_calibration(int64_t now) {
     const scout_signal_cal_t *cal = &scout.cal;
     const unsigned tool = cal->tool, stage = cal->stage;
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+#if SCOUT_APOSTLE_UI
     const int width = cyd_width();
     const uint16_t bg = CYD_RGB(7,11,9), sel = CYD_RGB(183,125,48), idle = CYD_RGB(24,32,22);
     const uint16_t stroke = CYD_RGB(161,108,45), ink = CYD_RGB(8,11,9), dim = CYD_RGB(213,161,91), amber = CYD_RGB(255,184,46);
@@ -2623,11 +2883,29 @@ static void scout_draw_calibration(int64_t now) {
             action = "Try again";
             break;
         }
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+        {
+            int ty = WATCH_CONTENT_Y + 2;
+            ty = cyd_watch_wrap(WATCH_CONTENT_X + 2, ty, WATCH_CONTENT_W - 4, heading, amber, bg, CYD_FONT_UI, 20, 2) + 4;
+            ty = cyd_watch_wrap(WATCH_CONTENT_X + 2, ty, WATCH_CONTENT_W - 4, first, dim, bg, CYD_FONT_SMALL, 16, 2);
+            ty = cyd_watch_wrap(WATCH_CONTENT_X + 2, ty, WATCH_CONTENT_W - 4, second, dim, bg, CYD_FONT_SMALL, 16, 2);
+            (void)cyd_watch_wrap(WATCH_CONTENT_X + 2, ty, WATCH_CONTENT_W - 4, baseline, dim, bg, CYD_FONT_SMALL, 16, 1);
+            if (action) {
+                const int ay = WATCH_CONTENT_B - 30;
+                cyd_watch_box(WATCH_CONTENT_X, ay, WATCH_CONTENT_W, 30, sel, stroke);
+                cyd_label(WATCH_CONTENT_X + (WATCH_CONTENT_W - cyd_label_width(action, CYD_FONT_UI)) / 2,
+                          ay + 6, action, ink, sel, CYD_FONT_UI);
+            }
+            (void)width; (void)idle;
+        }
+        if (0) {
+#else
         cyd_label(14, 96, heading, amber, bg, CYD_FONT_TITLE);
         cyd_label(14, 124, first, dim, bg, CYD_FONT_UI);
         cyd_label(14, 146, second, dim, bg, CYD_FONT_UI);
         cyd_label(14, 168, baseline, dim, bg, CYD_FONT_UI);
         if (action) {
+#endif
             const int y = SCOUT_SETUP_FOOT_Y - 48;
             scout_round(12, y, width - 24, 36, 4, sel);
             scout_apostle_box(12, y, width - 24, 36, stroke);
@@ -2824,10 +3102,21 @@ static const scout_rid_entry_t *scout_rid_selected_live(int64_t now) {
 
 static bool scout_remote_id_input(int x, int y, int64_t now) {
     if (SCOUT_TOUCH && scout_rid_detail_open) {
-        if (x >= 8 && x < 66 && y >= 6 && y < 34) {
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+        const int left = WATCH_CONTENT_X, right = left + WATCH_CONTENT_W, bottom = WATCH_HOME_FOOT_Y;
+        const bool back = x >= WATCH_SAFE && x < WATCH_SAFE + WATCH_HEADER_BACK_W && y >= WATCH_HOME_HEAD_Y && y < WATCH_HOME_HEAD_Y+WATCH_HOME_HEAD_H;
+#else
+        const int left = 12, right = cyd_width()-12, bottom = cyd_height()-36;
+        const bool back = x >= 8 && x < 66 && y >= 6 && y < 34;
+#endif
+        if (back) {
             scout_rid_detail_open = false;
-        } else if (x >= 12 && x < cyd_width()-12 && y >= cyd_height()-36) {
-            const unsigned button = (unsigned)((x-12)*4/(cyd_width()-24));
+        } else if (x >= left && x < right && y >= bottom
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+                   && y < bottom + WATCH_HOME_FOOT_H
+#endif
+        ) {
+            const unsigned button = (unsigned)(((x-left+1)*4-1)/(right-left));
             const scout_rid_entry_t *live = scout_rid_selected_live(now);
             const scout_rid_packet_t *p = live ? &live->packet : &scout_rid_selected.packet;
             if (button == 0) {
@@ -2859,6 +3148,26 @@ static bool scout_remote_id_input(int x, int y, int64_t now) {
         scout.dirty = true;
         return true;
     }
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    if (scout.page == SCOUT_REMOTE_ID) {
+        if (x < WATCH_CONTENT_X || x >= WATCH_CONTENT_X + WATCH_CONTENT_W ||
+            y < WATCH_HOME_FOOT_Y || y >= WATCH_HOME_FOOT_Y + WATCH_HOME_FOOT_H) return false;
+        const scout_rid_entry_t *records[SCOUT_RID_CAPACITY];
+        const unsigned count = apostle_rid_records(now, records);
+        if (count) {
+            if (x < CYD_W / 2) apostle_rid_focus = (apostle_rid_focus + 1) % count;
+            else {
+                scout_rid_selected = *records[apostle_rid_focus % count];
+                scout_rid_from_log = false;
+                scout_rid_detail_open = true;
+                scout_rid_tracking = false;
+                scout_rid_detail_offset = 0;
+            }
+            scout.dirty = true;
+        }
+        return true;
+    }
+#endif
     if ((y >= 41 && y < 64 && x >= cyd_width()-72) || (scout_fleet_view && y >= 64)) {
         scout_fleet_input(x,y,now);
         return true;
@@ -2884,37 +3193,50 @@ static bool scout_remote_id_input(int x, int y, int64_t now) {
 
 static void scout_draw_rid_detail(int64_t now) {
     const int width = cyd_width(), height = cyd_height();
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    const int inset = WATCH_CONTENT_X, top = WATCH_CONTENT_Y, stop = WATCH_CONTENT_B, bottom = WATCH_HOME_FOOT_Y;
+    const uint16_t accent = CYD_RGB(83,149,255), bg = WATCH_BG, button = WATCH_LANE_BG;
+    const uint16_t white = WATCH_VALUE, muted = WATCH_DIM;
+    (void)height;
+#else
+    const int inset = 16, top = 44, stop = height - 44, bottom = height - 34;
     const uint16_t accent = scout_page_accent(), bg = SCOUT_THEME_BG(accent), button = SCOUT_THEME_BUTTON(accent);
     const uint16_t white = CYD_RGB(238,243,250), muted = CYD_RGB(145,161,182);
+#endif
     const scout_rid_entry_t *live = scout_rid_selected_live(now);
     if (live) scout_rid_selected = *live;
     const scout_rid_packet_t *p = &scout_rid_selected.packet;
     const char *id = p->title ? p->title : p->report.id[0] ? p->report.id : "Remote ID contact";
     const bool buffered = cyd_frame_begin();
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    cyd_watch_chrome("REMOTE ID DETAILS", WATCH_AMBER, NULL);
+    cyd_watch_back();
+#else
     const scout_bg_label_t heading[] = {{SCOUT_TITLE_X,8,"Remote ID details",accent,CYD_FONT_UI}};
     scout_background(0,height,bg,heading,1);
     scout_back_button(button,white);
-    const cyd_font_t font = scout_fit_font(id,width-32);
-    cyd_label(16,44,id,white,bg,font);
+#endif
+    const int inner = width - 2 * inset;
+    cyd_label(inset,top,id,white,bg,scout_fit_font(id,inner));
     char signal[48];
     if (live && now-live->seen < 6000000) {
         if (scout_rid_tracking && p->rssi > scout_rid_peak) scout_rid_peak = p->rssi;
         if (scout_rid_tracking) snprintf(signal,sizeof(signal),"%d dBm   Best %d dBm",p->rssi,scout_rid_peak);
         else snprintf(signal,sizeof(signal),"%d dBm   %s",p->rssi,p->transport == 3 ? "Bluetooth" : "Wi-Fi");
     } else strcpy(signal,scout_rid_from_log?"Saved RID record":"Waiting for signal");
-    cyd_label(16,64,signal,muted,bg,CYD_FONT_SMALL);
-    const int bar_w = width-32;
+    cyd_label(inset,top+20,signal,muted,bg,CYD_FONT_SMALL);
+    const int bar_w = inner;
     if (scout_rid_tracking) {
         int fill = live && now-live->seen < 6000000 ? (p->rssi+100)*bar_w/65 : 0;
         if (fill < 0) fill = 0;
         if (fill > bar_w) fill = bar_w;
-        cyd_fill(16,82,bar_w-72,5,button);
+        cyd_fill(inset,top+38,bar_w-72,5,button);
         if(fill>bar_w-72)fill=bar_w-72;
-        if (fill) cyd_fill(16,82,fill,5,accent);
+        if (fill) cyd_fill(inset,top+38,fill,5,accent);
     }
 
-    unsigned rows=(unsigned)((height-145)/16);if(rows<1)rows=1;if(rows>20)rows=20;
-    scout_rid_page_t page={.first=scout_rid_detail_offset*rows,.capacity=rows,.pixels=width-32,.measure=scout_rid_measure};
+    unsigned rows=(unsigned)((stop-top-57)/16);if(rows<1)rows=1;if(rows>20)rows=20;
+    scout_rid_page_t page={.first=scout_rid_detail_offset*rows,.capacity=rows,.pixels=inner,.measure=scout_rid_measure};
     if(p->title)scout_rid_page_field(&page,"Name match (not RID)",p->report.id);
     else scout_rid_visit(p,scout_rid_page_field,&page);
     if(scout_rid_from_log){
@@ -2932,16 +3254,23 @@ static void scout_draw_rid_detail(int64_t now) {
     const unsigned pages=page.count && rows?(page.count+rows-1)/rows:1;
     if(scout_rid_detail_offset>=pages){scout_rid_detail_offset=0;if(buffered)cyd_frame_end(0,0);scout.dirty=true;return;}
     char paging[24];snprintf(paging,sizeof(paging),"%u / %u",scout_rid_detail_offset+1,pages);
-    cyd_label(width-66,82,paging,muted,bg,CYD_FONT_SMALL);
+    cyd_label(width-inset-cyd_label_width(paging,CYD_FONT_SMALL),top+38,paging,muted,bg,CYD_FONT_SMALL);
     for(unsigned row=0;row<rows && page.first+row<page.count;row++)
-        cyd_label(16,101+(int)row*16,page.lines[row],white,bg,CYD_FONT_SMALL);
+        cyd_label(inset,top+57+(int)row*16,page.lines[row],white,bg,CYD_FONT_SMALL);
     const char *const actions[] = {scout_rid_tracking ? "Stop RSSI" : "RSSI hunt",
                                    scout_fleet_friend(p) ? "Unfriend" : "Add fleet", "Ignore", "Next"};
     for (unsigned i = 0; i < 4; i++) {
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+        const int x = inset+(int)i*inner/4, end = inset+(int)(i+1)*inner/4;
+        const char *const compact[] = {scout_rid_tracking ? "Stop" : "RSSI", "Fleet", "Ignore", "Next"};
+        scout_watch_action(x,bottom,end-x-3,WATCH_HOME_FOOT_H,compact[i],button,i == 3 && pages == 1 ? muted : white);
+        (void)actions;
+#else
         const int x = 12+(int)i*(width-24)/4, end = 12+(int)(i+1)*(width-24)/4;
-        scout_round(x,height-34,end-x-3,29,6,button);
+        scout_round(x,bottom,end-x-3,29,6,button);
         cyd_label(x+(end-x-3-cyd_label_width(actions[i],CYD_FONT_SMALL))/2,height-26,actions[i],
                   i == 3 && pages == 1 ? muted : white,button,CYD_FONT_SMALL);
+#endif
     }
     if (buffered) cyd_frame_end(0,0);
     scout.last_draw = now;
@@ -2980,7 +3309,10 @@ static void scout_rid_history_input(int x,int y,int64_t now) {
 }
 
 static void scout_draw_remote_id(int64_t now) {
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    if (scout_rid_detail_open) { scout_draw_rid_detail(now); return; }
+#endif
+#if SCOUT_APOSTLE_UI
     apostle_rid(now);
     scout.last_draw = now;
     scout.dirty = false;
@@ -3143,7 +3475,7 @@ static void scout_icon(unsigned icon, int x, int y, uint16_t c) {
 }
 
 static void scout_draw_all(int64_t now) {
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+#if SCOUT_APOSTLE_UI
     apostle_monitor(now);
     scout.last_draw = now;
     scout.dirty = false;
@@ -3326,6 +3658,17 @@ static void scout_draw_control_card(int x, int y, int card_w, int height, const 
         snprintf(rssi,sizeof(rssi),"RSSI %ddB",signal->dbfs);
         snprintf(lq,sizeof(lq),"LQ %u%%",signal->quality);
     }
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    if (!cyd_landscape()) {
+        cyd_watch_box(x, y, card_w, height, WATCH_LANE_BG, WATCH_STROKE);
+        cyd_label(left, y + 2, name, WATCH_VALUE, WATCH_LANE_BG, CYD_FONT_SMALL);
+        cyd_label(left, y + 16, status, identified ? teal : WATCH_DIM, WATCH_LANE_BG, CYD_FONT_SMALL);
+        cyd_label(left, y + 30, prob, WATCH_DIM, WATCH_LANE_BG, CYD_FONT_SMALL);
+        scout_center(x, y + 30, card_w, rssi, WATCH_DIM, WATCH_LANE_BG);
+        cyd_label(right - cyd_label_width(lq,CYD_FONT_SMALL), y + 30, lq, WATCH_DIM, WATCH_LANE_BG, CYD_FONT_SMALL);
+        return;
+    }
+#endif
     const int metric_y = y + height - 22;
     /* Narrow cards (172-px panels): name, status, Prob + LQ, then RSSI, one above the other. */
     const scout_bg_label_t narrow[] = {
@@ -3365,17 +3708,6 @@ static void scout_draw_control(bool waterfall_changed) {
     const int scale_y = top + card_h + 6, waterfall_y = scale_y + 17;
     const int waterfall_h = SCOUT_SHORT ? height - waterfall_y - 4 : second_y - waterfall_y - 8;
     const bool full = scout.dirty, buffered = full && cyd_frame_begin();
-    if (full) {
-        const char *plot_title = CYD_W < 200 ? "2.4 GHz" : "2.4 GHz waterfall";   /* between 2400 and 2490 */
-        const scout_bg_label_t labels[] = {
-            {SCOUT_TITLE_X,8,"Control Links",scout_page_accent(),CYD_FONT_TITLE},
-            {12,scale_y,"2400",muted,CYD_FONT_SMALL},
-            {(width-cyd_label_width(plot_title,CYD_FONT_SMALL))/2,scale_y,plot_title,white,CYD_FONT_SMALL},
-            {width-12-cyd_label_width("2490",CYD_FONT_SMALL),scale_y,"2490",muted,CYD_FONT_SMALL},
-        };
-        scout_background(0,height,bg,labels,sizeof(labels)/sizeof(labels[0]));
-        scout_back_button(button,white);
-    }
     char elrs_text[24]="Scanning", dji_text[24]="Scanning";
     if (c->elrs_hops == 1) snprintf(elrs_text,sizeof(elrs_text),"Checking SF%u",c->elrs_sf);
     if (c->elrs_hops >= 2) snprintf(elrs_text,sizeof(elrs_text),"Likely ELRS SF%u",c->elrs_sf);
@@ -3387,6 +3719,38 @@ static void scout_draw_control(bool waterfall_changed) {
     if (link) snprintf(elrs_text,sizeof(elrs_text),"Likely %s",link_text);
     if (c->dji_matches == 1) snprintf(dji_text,sizeof(dji_text),"Checking");
     if (c->dji_matches >= 2) snprintf(dji_text,sizeof(dji_text),"Likely %u MHz",c->dji_mhz);
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    if (!landscape) {
+        const int x = WATCH_CONTENT_X, w = WATCH_CONTENT_W, y = WATCH_CONTENT_Y;
+        const int h = 46, second = WATCH_CONTENT_B - h;
+        if (full) {
+            cyd_watch_chrome("CONTROL LINKS", WATCH_AMBER, "2.4 GHz / 2400-2490 MHz");
+            cyd_watch_back();
+        }
+        scout_draw_control_card(x,y,w,h,link ? "Control link" : "ELRS LoRa",elrs_text,
+                                c->elrs_hops != 0 || link,c->elrs_hops >= 2 || link,&c->elrs);
+        if (full || waterfall_changed) {
+            const int wy = y + h + WATCH_HOME_GAP, wh = second - wy - WATCH_HOME_GAP;
+            cyd_watch_box(x,wy,w,wh,WATCH_LANE_BG,WATCH_STROKE);
+            scout_waterfall_draw_at(x+2,wy+2,w-4,wh-4,NULL);
+        }
+        scout_draw_control_card(x,second,w,h,"DJI OcuSync",dji_text,c->dji_matches != 0,c->dji_matches >= 2,&c->dji);
+        if (buffered) cyd_frame_end(0,0);
+        scout.dirty = false;
+        return;
+    }
+#endif
+    if (full) {
+        const char *plot_title = CYD_W < 200 ? "2.4 GHz" : "2.4 GHz waterfall";   /* between 2400 and 2490 */
+        const scout_bg_label_t labels[] = {
+            {SCOUT_TITLE_X,8,"Control Links",scout_page_accent(),CYD_FONT_TITLE},
+            {12,scale_y,"2400",muted,CYD_FONT_SMALL},
+            {(width-cyd_label_width(plot_title,CYD_FONT_SMALL))/2,scale_y,plot_title,white,CYD_FONT_SMALL},
+            {width-12-cyd_label_width("2490",CYD_FONT_SMALL),scale_y,"2490",muted,CYD_FONT_SMALL},
+        };
+        scout_background(0,height,bg,labels,sizeof(labels)/sizeof(labels[0]));
+        scout_back_button(button,white);
+    }
     scout_draw_control_card(12,top,card_w,card_h,link ? "Control link" : "ELRS LoRa",elrs_text,c->elrs_hops != 0 || link,c->elrs_hops >= 2 || link,&c->elrs);
     if (full || waterfall_changed) scout_waterfall_draw(waterfall_y,waterfall_h,NULL);
     scout_draw_control_card(second_x,second_y,card_w,card_h,"DJI OcuSync",dji_text,c->dji_matches != 0,c->dji_matches >= 2,&c->dji);
@@ -3395,12 +3759,45 @@ static void scout_draw_control(bool waterfall_changed) {
 }
 
 static void scout_draw_spectrum_page(int64_t now) {
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+#if SCOUT_APOSTLE_UI
     apostle_spectrum();
     scout.last_draw = now;
     scout.dirty = false;
     return;
 #endif
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DONGLE
+    /* 160x80 landscape: waterfall spectrum; BOOT hold toggles 2.4/5.8 (5.8 default). */
+    const bool band24 = scout.spectrum_24;
+    const int width = cyd_width(), height = cyd_height();
+    const int plot_x = 4, plot_y = 14, plot_w = width - 8, plot_h = height - plot_y - 16;
+    const uint16_t bg = CYD_RGB(10,14,20), white = CYD_RGB(238,243,250);
+    const uint16_t muted = CYD_RGB(145,161,182), teal = CYD_RGB(64,218,190);
+    char title[28];
+    snprintf(title, sizeof(title), "%s %s",
+             scout.spectrum_held ? "HOLD" : "LIVE",
+             band24 ? "2.4" : "5.8");
+    const bool refresh = scout.dirty || !scout.last_draw;
+    const bool buffered = refresh && cyd_frame_begin();
+    if (refresh) {
+        cyd_fill(0, 0, width, height, bg);
+        cyd_label(4, 2, "Waterfall", white, bg, CYD_FONT_SMALL);
+        cyd_label(width - 4 - cyd_label_width(title, CYD_FONT_SMALL), 2, title, teal, bg, CYD_FONT_SMALL);
+        cyd_label(4, height - 12, band24 ? "2.40" : "5.36", muted, bg, CYD_FONT_SMALL);
+        const char *hi = band24 ? "2.49" : "5.95";
+        cyd_label(width - 4 - cyd_label_width(hi, CYD_FONT_SMALL), height - 12, hi, muted, bg, CYD_FONT_SMALL);
+        const char *mid = band24 ? "2.4 GHz" : "5.8 GHz";
+        cyd_label((width - cyd_label_width(mid, CYD_FONT_SMALL)) / 2, height - 12, mid, white, bg, CYD_FONT_SMALL);
+    }
+    if (scout.waterfall)
+        scout_waterfall_draw_at(plot_x, plot_y, plot_w, plot_h, NULL);
+    else {
+        cyd_fill(plot_x, plot_y, plot_w, plot_h, CYD_RGB(8,12,16));
+        cyd_label(plot_x + 4, plot_y + plot_h / 2 - 4, "No waterfall mem", muted, CYD_RGB(8,12,16), CYD_FONT_SMALL);
+    }
+    if (buffered) cyd_frame_end(0, 0);
+    scout.last_draw = now;
+    scout.dirty = false;
+#else
     const bool landscape = cyd_landscape(), band24 = scout.spectrum_24;
     const int width = cyd_width(), height = cyd_height(), plot_h = landscape ? 42 : 60;
     const int axes = SCOUT_SPEC_Y + plot_h + 4, waterfall_y = axes + 31;
@@ -3468,6 +3865,7 @@ static void scout_draw_spectrum_page(int64_t now) {
     if (buffered) cyd_frame_end(0,0);
     scout.last_draw = now;
     scout.dirty = false;
+#endif
 }
 
 static void scout_draw_bench(int64_t now) {
@@ -3578,6 +3976,10 @@ static void cyd_ui_init(void) {
     scout_load_log_mode();
     scout_load_start_page();
     scout_reopen_page(scout_start_pages[scout.start_page].page);
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DONGLE
+    scout.spectrum_24 = false;   /* 5.8 GHz default; ~0.7 s BOOT hold toggles 2.4 */
+    scout.dirty = true;
+#endif
     scout.up = true;
 }
 static void cyd_ui_host_command(const char *line) {
@@ -4629,25 +5031,32 @@ static void scout_all_background(int64_t now) {
  * elsewhere every type counts. Types that are active together take turns (cyd_turn.h). */
 static void scout_indicator_update(int64_t now) {
     static SCOUT_ALERT_RAM int64_t consumed[4], rid_consumed[SCOUT_RID_CAPACITY];
+    /* Clicks / edge halo must track live RF only — not 16 s menu/control card linger. */
+    enum { SCOUT_INDICATOR_LIVE_US = 400000LL };
     unsigned hits = 0;
     unsigned hz[CYD_SIGNAL_REMOTE_ID + 1] = {0};
-    if (scout.page == SCOUT_SCAN_PAGE) hz[CYD_SIGNAL_ANALOG] = scout_led_analog_hz;
-    else if (scout.all.analog_at && now - scout.all.analog_at < SCOUT_ALL_ANALOG_AGE_US)
-        hz[CYD_SIGNAL_ANALOG] = 5;   /* the menu sweep keeps the channel, not its strength */
+    if (scout.page == SCOUT_SCAN_PAGE) {
+        if (scout_analog_live(scout.scan.last_sync, now))
+            hz[CYD_SIGNAL_ANALOG] = scout_led_analog_hz;
+    } else if (scout.all.analog_at && now - scout.all.analog_at < SCOUT_INDICATOR_LIVE_US) {
+        hz[CYD_SIGNAL_ANALOG] = 5;   /* menu: only while the last detect is still fresh */
+    }
     const scout_rf_hit_t rf = scout.page == SCOUT_SCAN_PAGE ? scout.digital.shown : scout.all.digital.shown;
-    if (rf.kind && rf.mhz) hz[CYD_SIGNAL_DIGITAL] = scout_indicator_rate(true, rf.contrast, 0);
+    if (rf.kind && rf.mhz && scout_digital_hit_at && now - scout_digital_hit_at < SCOUT_INDICATOR_LIVE_US)
+        hz[CYD_SIGNAL_DIGITAL] = scout_indicator_rate(true, rf.contrast, 0);
     /* Control links: link quality / 10 clicks per second, like analog; Remote ID: received dBm
      * (an uncalibrated display scale). */
     const scout_control_t *c = &scout.control;
-    if (c->elrs_hops >= 2 && now - c->elrs_at < SCOUT_CONTROL_AGE_US)
+    if (c->elrs_hops >= 2 && now - c->elrs_at < SCOUT_INDICATOR_LIVE_US)
         hz[CYD_SIGNAL_CONTROL] = c->elrs.quality >= 20 ? c->elrs.quality / 10 : 1;
-    if (c->dji_matches >= 2 && now - c->dji_at < SCOUT_CONTROL_AGE_US) {
+    if (c->dji_matches >= 2 && now - c->dji_at < SCOUT_INDICATOR_LIVE_US) {
         const unsigned dji = c->dji.quality >= 20 ? c->dji.quality / 10 : 1;
         if (dji > hz[CYD_SIGNAL_CONTROL]) hz[CYD_SIGNAL_CONTROL] = dji;
     }
     for (unsigned i = 0; scout_rid && i < SCOUT_RID_CAPACITY; ++i) {
         if (!scout_rid_live(&scout_rid->aircraft[i],now) ||
             !scout_rid_wanted(&scout_rid->aircraft[i],now)) continue;
+        if (now - scout_rid->aircraft[i].seen >= SCOUT_INDICATOR_LIVE_US) continue;
         const unsigned rid = scout_indicator_scale(scout_rid->aircraft[i].packet.rssi, -95, -40);
         if (rid > hz[CYD_SIGNAL_REMOTE_ID]) hz[CYD_SIGNAL_REMOTE_ID] = rid;
     }
@@ -4658,8 +5067,8 @@ static void scout_indicator_update(int64_t now) {
     /* Track/identity grace periods still serve the cards and classifier. Only new receive
      * timestamps can pulse the edge/LED/warble; no random pulses from those retained tracks. */
     const int64_t analog_at = scout.page == SCOUT_SCAN_PAGE ? scout.scan.last_sync : scout.all.analog_at;
-    if (scout_hit_new(&consumed[0], analog_at, now) && hz[CYD_SIGNAL_ANALOG]) hits |= 1u;
-    if (scout_hit_new(&consumed[1], scout_digital_hit_at, now) && hz[CYD_SIGNAL_DIGITAL] &&
+    if (hz[CYD_SIGNAL_ANALOG] && scout_hit_new(&consumed[0], analog_at, now)) hits |= 1u;
+    if (hz[CYD_SIGNAL_DIGITAL] && scout_hit_new(&consumed[1], scout_digital_hit_at, now) &&
         (scout_rf_near(scout_digital_hit_mhz, rf.mhz) ||
          scout_rf_same_family(scout_digital_hit_kind,rf.kind,scout_digital_hit_mhz,rf.mhz)) &&
         (rf.kind == SCOUT_RF_UNKNOWN || scout_digital_hit_kind == rf.kind)) hits |= 2u;
@@ -4670,11 +5079,23 @@ static void scout_indicator_update(int64_t now) {
         ((elrs_hit && c->elrs_hops >= 2 && !scout_friendly(CYD_SIGNAL_CONTROL,1,scout_control_level(c->elrs.dbfs),now)) ||
          (dji_hit && c->dji_matches >= 2 && !scout_friendly(CYD_SIGNAL_CONTROL,2,scout_control_level(c->dji.dbfs),now)))) hits |= 4u;
     for (unsigned i = 0; scout_rid && i < SCOUT_RID_CAPACITY; ++i)
-        if (scout_hit_new(&rid_consumed[i],scout_rid->aircraft[i].seen,now) && hz[CYD_SIGNAL_REMOTE_ID] &&
-            scout_rid_wanted(&scout_rid->aircraft[i],now)) hits |= 8u;
-    for (unsigned k = CYD_SIGNAL_ANALOG; k <= CYD_SIGNAL_REMOTE_ID; ++k)
-        if (hits & (1u << (k - 1))) { scout_hits_at[k] = now; scout_hit_count[k]++; }
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+        if (hz[CYD_SIGNAL_REMOTE_ID] && scout_hit_new(&rid_consumed[i],scout_rid->aircraft[i].seen,now) &&
+            scout_rid_wanted(&scout_rid->aircraft[i],now) &&
+            now - scout_rid->aircraft[i].seen < SCOUT_INDICATOR_LIVE_US) hits |= 8u;
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    unsigned fresh = 0;
+#endif
+    for (unsigned k = CYD_SIGNAL_ANALOG; k <= CYD_SIGNAL_REMOTE_ID; ++k) {
+        const unsigned bit = 1u << (k - 1);
+        if (!(hits & bit)) continue;
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+        /* One advance per detection burst, including after Back to Home. */
+        if (!scout_hits_at[k] || now - scout_hits_at[k] >= APOSTLE_NOTICE_US) fresh |= bit;
+#endif
+        scout_hits_at[k] = now;
+        scout_hit_count[k]++;
+    }
+#if SCOUT_APOSTLE_UI
     if (hits & 1u) {
         apostle_analog_sample = scout.page == SCOUT_SCAN_PAGE ? scout_current_channel() :
                                 scout_channels[scout.all.analog_channel];
@@ -4699,6 +5120,19 @@ static void scout_indicator_update(int64_t now) {
             scout_drfsr_format_label(&result,scout_warning.label,sizeof(scout_warning.label));
         scout_warning.kind = kind;
         scout_warning.at = now;
+        scout_redraw_page();
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+        if (scout_auto_detail && scout.page == SCOUT_MENU && !scout_dark && !scout.touching && fresh) {
+            if (!(fresh & (1u << (kind - 1)))) {
+                for (kind = CYD_SIGNAL_ANALOG; !(fresh & (1u << (kind - 1))); ++kind) {}
+            }
+            if (kind <= CYD_SIGNAL_DIGITAL) scout_open_video_result(kind == CYD_SIGNAL_DIGITAL);
+            else scout_open_page(kind == CYD_SIGNAL_CONTROL ? SCOUT_CONTROL : SCOUT_REMOTE_ID);
+        }
+#endif
+    } else if (scout_warning.at && now - scout_warning.at >= SCOUT_INDICATOR_LIVE_US) {
+        /* Drop the edge/threat banner as soon as live pulses stop — do not linger for card ages. */
+        memset(&scout_warning, 0, sizeof(scout_warning));
         scout_redraw_page();
     }
     cyd_indicator_hits(hits);
@@ -4735,6 +5169,9 @@ static void cyd_ui_step(void) {
     scout_smartaudio_active(output);
     if (output) { scout_manual_log_tick(esp_timer_get_time()); scout_smartaudio_poll(esp_timer_get_time()); }
     scout_alerts_step(esp_timer_get_time());   /* after the page drew: the edge flash goes on top */
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    scout_watch_mask_corners();   /* panel 4-R5 mm fillet — every page, including video */
+#endif
     if (waiting) vTaskDelay(pdMS_TO_TICKS(10));
 }
 static void scout_page_step(int64_t now) {
@@ -4809,11 +5246,15 @@ static void scout_page_step(int64_t now) {
         if (scout.dirty) scout_draw_alerts();
         return;
     }
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+#if SCOUT_APOSTLE_UI
     if (scout.page == SCOUT_SETTINGS) {
         scout_all_background(now);
         if (scout.dirty) {
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+            scout_watch_hub_draw();
+#else
             cyd_apostle_draw(APOSTLE_SETTINGS, apostle_settings_focus, NULL, 0);
+#endif
             scout.dirty = false;
         }
         return;
@@ -4865,13 +5306,13 @@ static void scout_page_step(int64_t now) {
     if (scout.scan.mode == FPV_HIT || scout.scan.mode == FPV_LOCK) {
         const int64_t previous_row = sv_v.last_row_us;
         if (!scout_video_capture()) scout.capture_errors++;
-        /* New decoded rows with a current horizontal pulse train also confirm sync. */
-        if (sv_v.last_row_us > previous_row && sv_v.last_sync_us == sv_v.last_row_us &&
-            sv_v.last_row_us > scout.scan.last_sync)
-            scout.scan.last_sync = sv_v.last_row_us;
+        /* Decoded rows keep the picture (FRAME_HOLD) but must not refresh RF sync timestamps —
+         * otherwise clicks/edge flash linger for seconds after the transmitter is gone. */
+        (void)previous_row;
         now = esp_timer_get_time();
         const int64_t last_sync = scout.scan.last_sync ? scout.scan.last_sync : scout.hold_started;
-        if (now - last_sync >= sv_FRAME_HOLD_US)
+        const int64_t last_activity = sv_v.last_row_us > last_sync ? sv_v.last_row_us : last_sync;
+        if (now - last_activity >= sv_FRAME_HOLD_US)
             scout_log_lost(SCOUT_LOG_ANALOG,scout_current_channel().mhz,now);
         if (scout.auto_rescan && now - last_sync >= SCOUT_SYNC_TIMEOUT_US) {
             scout_start_auto(false);

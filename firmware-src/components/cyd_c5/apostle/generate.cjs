@@ -32,8 +32,8 @@ function prepare(name, focus) {
     }
     if (name === 'settings' && focus !== undefined) {
             let row = 0;
-            // Rows at y=92,126,160,194,228 (new inset layout).
-            svg = svg.replace(/<path d="M12 (?:92|126|160|194|228) H148[^/]*\/>\s*<text [^>]*>[^<]*<\/text>\s*<text [^>]*>[^<]*<\/text>/g, part => {
+            // Rows at y=90,121,152,183,214 (Apostle gallery inset layout).
+            svg = svg.replace(/<path d="M8 (?:90|121|152|183|214) H154[^/]*\/>\s*<text [^>]*>[^<]*<\/text>\s*<text [^>]*>[^<]*<\/text>/g, part => {
                 const selected = row++ === focus;
                 return part.replace(/fill="(?:#B77D30|#182016)"/, selected ? 'fill="#B77D30"' : 'fill="#182016"')
                     .replace(/fill="(?:#080B09|#D5A15B)"/g, selected ? 'fill="#080B09"' : 'fill="#D5A15B"');

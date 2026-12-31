@@ -808,7 +808,7 @@ static void scout_threat_draw(void) {
     char text[64];
     static const uint16_t colours[] = {0, CYD_RGB(255,210,0), CYD_RGB(255,120,0), CYD_RGB(0,230,90), CYD_RGB(40,110,255)};
     const bool hidden = scout_dark || scout.page == SCOUT_MENU || scout.page == SCOUT_BENCH || scout_full_view ||
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+#if SCOUT_APOSTLE_UI
                         scout.page == SCOUT_REMOTE_ID || scout.page == SCOUT_SPECTRUM || scout.page == SCOUT_SETTINGS ||
 #endif
                         scout.video_full || scout.tuner_open;
@@ -888,7 +888,11 @@ static unsigned scout_alert_rows(uint8_t rows[SCOUT_ALERT_MAX_ROWS]) {
     rows[n++] = SCOUT_ALERT_STEALTH;
     rows[n++] = SCOUT_ALERT_LTE;
     rows[n++] = SCOUT_ALERT_TEST;
+#if SCOUT_APOSTLE_UI && CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    const unsigned fit = SCOUT_ALERT_MAX_ROWS;   /* the watch list scrolls (swipe), no More row */
+#else
     const unsigned fit = (unsigned)((cyd_height() - SCOUT_ALERT_Y - 2) / SCOUT_ALERT_MIN_PITCH);
+#endif
     if (n <= fit) { scout_alert_pages = 1; scout_alert_page = 0; return n; }
     /* Paged: each page shows fit - 1 rows and the More row. */
     memcpy(all, rows, n);
@@ -1033,13 +1037,42 @@ static void scout_alert_list_input(int x, int y) {
 static uint8_t scout_settings_kind = CYD_SIGNAL_ANALOG;   /* the signal type SCOUT_SIGNAL_SETTINGS shows */
 static const char *const scout_kind_names[] = {"", "Analog", "Digital", "Control links", "Remote ID"};
 static const uint16_t scout_kind_colours[] = {0, CYD_RGB(255,210,0), CYD_RGB(255,120,0), CYD_RGB(0,230,90), CYD_RGB(40,110,255)};
+#if SCOUT_APOSTLE_UI && CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+/* Watch Settings hub: a native list (replaces the letterboxed 170x320 Apostle art). */
+enum { SCOUT_WATCH_HUB_ROWS = 8 };
+static const char *const scout_watch_hub_names[SCOUT_WATCH_HUB_ROWS] = {
+    "Alerts", "Display", "Video", "Control links", "Remote ID", "Calibration", "Clock", "Auto detail"};
+static void scout_watch_hub_open(unsigned row) {
+    switch (row) {
+    case 0: scout_open_page(SCOUT_ALERTS); break;
+    case 1: scout_open_page(SCOUT_DISPLAY); break;
+    case 2: case 3: case 4:
+        scout_settings_kind = (uint8_t)(CYD_SIGNAL_ANALOG + (row - 2));
+        scout_open_page(SCOUT_SIGNAL_SETTINGS);
+        break;
+    case 5: scout_open_page(SCOUT_SIGNAL_CAL); break;
+    case 6: scout_open_page(SCOUT_CLOCK); break;
+    default: scout_auto_detail = !scout_auto_detail; break;
+    }
+}
+#ifndef SCOUT_ROW_T_DEFINED
+#define SCOUT_ROW_T_DEFINED
+typedef struct { const char *name, *value; bool on; } scout_row_t;
+#endif
+static void scout_draw_rows(const char *title, const scout_row_t *rows, unsigned count);
+static void scout_watch_hub_draw(void) {
+    scout_row_t rows[SCOUT_WATCH_HUB_ROWS];
+    for (unsigned i = 0; i < SCOUT_WATCH_HUB_ROWS; ++i) rows[i] = (scout_row_t){scout_watch_hub_names[i], i == SCOUT_WATCH_HUB_ROWS - 1 ? (scout_auto_detail ? "ON" : "OFF") : NULL, false};
+    scout_draw_rows("Settings", rows, SCOUT_WATCH_HUB_ROWS);
+}
+#endif
 
 /* A list page: title, Back, and full-width rows (name left, value right; a NULL value = a button). */
 #ifndef SCOUT_ROW_T_DEFINED
 #define SCOUT_ROW_T_DEFINED
 typedef struct { const char *name, *value; bool on; } scout_row_t;
 #endif
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+#if SCOUT_APOSTLE_UI
 static int scout_setup_pitch(unsigned count) {
     if (!count) return SCOUT_SETUP_ROW_PITCH_MAX;
     int pitch = (SCOUT_SETUP_FOOT_Y - SCOUT_SETUP_ROW_Y - 4) / (int)count;
@@ -1068,6 +1101,12 @@ static void scout_apostle_box(int x, int y, int w, int h, uint16_t colour) {
     for (int i = 0; i <= cut; ++i) cyd_hline(x + w - 1 - i, y + h - 1 - (cut - i), 1, colour);
 }
 static void scout_apostle_setup_chrome(const char *banner, const char *title) {
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    /* Watch: same native chrome as home; the page title rides in the status banner. */
+    (void)banner;
+    cyd_watch_chrome(title, WATCH_AMBER, "TAP: SELECT    SWIPE: BACK");
+    return;
+#endif
     const int width = cyd_width(), height = cyd_height();
     const uint16_t bg = CYD_RGB(7,11,9), border = CYD_RGB(151,99,36), header = CYD_RGB(211,139,53);
     const uint16_t ink = CYD_RGB(8,11,9), amber = CYD_RGB(255,184,46), foot = CYD_RGB(38,31,16);
@@ -1100,7 +1139,51 @@ static void scout_apostle_setup_chrome(const char *banner, const char *title) {
 }
 #endif
 static void scout_draw_rows(const char *title, const scout_row_t *rows, unsigned count) {
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+#if SCOUT_APOSTLE_UI && CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    {
+        const int fit = (WATCH_CONTENT_B - WATCH_CONTENT_Y + (WATCH_ROW_PITCH - WATCH_ROW_H)) / WATCH_ROW_PITCH;
+        if (scout_setup_page != scout.page) { scout_setup_page = scout.page; scout_setup_scroll = 0; }
+        scout_setup_total = count;
+        scout_setup_fit = (unsigned)fit;
+        if (count && scout_setup_focus >= count) scout_setup_focus = 0;
+        const unsigned max_scroll = count > (unsigned)fit ? count - (unsigned)fit : 0;
+        if (scout_setup_scroll > max_scroll) scout_setup_scroll = max_scroll;
+        const bool frame = cyd_frame_begin();
+        scout_apostle_setup_chrome("CONFIGURATION", title);
+        for (int slot = 0; slot < fit && scout_setup_scroll + (unsigned)slot < count; ++slot) {
+            const unsigned i = scout_setup_scroll + (unsigned)slot;
+            const int y = WATCH_CONTENT_Y + slot * WATCH_ROW_PITCH;
+            const bool focused = i == scout_setup_focus;
+            const uint16_t row_bg = focused ? WATCH_SEL_BG : WATCH_LANE_BG;
+            const uint16_t label_fg = focused ? WATCH_INK_DARK : WATCH_DIM;
+            const uint16_t value_fg = focused ? WATCH_INK_DARK : (rows[i].on ? WATCH_AMBER : WATCH_DIM);
+            const int text_y = y + (WATCH_ROW_H - 18) / 2;
+            cyd_watch_box(WATCH_CONTENT_X, y, WATCH_CONTENT_W - 6, WATCH_ROW_H, row_bg, WATCH_STROKE);
+            if (!rows[i].value) {
+                const int tw = cyd_label_width(rows[i].name, CYD_FONT_UI);
+                cyd_label(WATCH_CONTENT_X + (WATCH_CONTENT_W - 6 - tw) / 2, text_y, rows[i].name,
+                          label_fg, row_bg, CYD_FONT_UI);
+                continue;
+            }
+            cyd_label(WATCH_CONTENT_X + 8, text_y, rows[i].name, label_fg, row_bg, CYD_FONT_UI);
+            cyd_label(WATCH_CONTENT_X + WATCH_CONTENT_W - 6 - 8 - cyd_label_width(rows[i].value, CYD_FONT_UI),
+                      text_y, rows[i].value, value_fg, row_bg, CYD_FONT_UI);
+        }
+        /* Scroll rail when the list is longer than the glass. */
+        if (count > (unsigned)fit) {
+            const int rail_x = WATCH_CONTENT_X + WATCH_CONTENT_W - 3, rail_y = WATCH_CONTENT_Y;
+            const int rail_h = fit * WATCH_ROW_PITCH - (WATCH_ROW_PITCH - WATCH_ROW_H);
+            const int thumb_h = rail_h * fit / (int)count < 12 ? 12 : rail_h * fit / (int)count;
+            const int thumb_y = rail_y + (int)((rail_h - thumb_h) * scout_setup_scroll / (max_scroll ? max_scroll : 1));
+            cyd_fill(rail_x, rail_y, 3, rail_h, CYD_RGB(38,31,16));
+            cyd_fill(rail_x, thumb_y, 3, thumb_h, WATCH_AMBER);
+        }
+        if (frame) cyd_frame_end(0, 0);
+        scout.dirty = false;
+        return;
+    }
+#endif
+#if SCOUT_APOSTLE_UI
     const int width = cyd_width();
     const uint16_t sel = CYD_RGB(183,125,48), idle = CYD_RGB(24,32,22), stroke = CYD_RGB(161,108,45);
     const uint16_t ink = CYD_RGB(8,11,9), dim = CYD_RGB(213,161,91), on = CYD_RGB(255,184,46);
@@ -1148,7 +1231,19 @@ static void scout_draw_rows(const char *title, const scout_row_t *rows, unsigned
 #endif
 }
 static int scout_row_hit(int x, int y, unsigned count) {
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+#if SCOUT_APOSTLE_UI && CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    {
+        const int fit = (WATCH_CONTENT_B - WATCH_CONTENT_Y + (WATCH_ROW_PITCH - WATCH_ROW_H)) / WATCH_ROW_PITCH;
+        if (x < WATCH_CONTENT_X || x >= WATCH_CONTENT_X + WATCH_CONTENT_W - 6 || y < WATCH_CONTENT_Y) return -1;
+        const int slot = (y - WATCH_CONTENT_Y) / WATCH_ROW_PITCH;
+        if (slot >= fit || (y - WATCH_CONTENT_Y) % WATCH_ROW_PITCH >= WATCH_ROW_H) return -1;
+        const unsigned row = scout_setup_scroll + (unsigned)slot;
+        if (row >= count) return -1;
+        scout_setup_focus = row;
+        return (int)row;
+    }
+#endif
+#if SCOUT_APOSTLE_UI
     const int pitch = scout_setup_pitch(count), row_h = scout_setup_row_h(count);
     if (x < 12 || x >= cyd_width() - 12 || y < SCOUT_SETUP_ROW_Y) return -1;
     const int row = (y - SCOUT_SETUP_ROW_Y) / pitch;
@@ -1217,7 +1312,7 @@ static void scout_alerts_input(int x, int y) {
     if (row < SCOUT_PRESETS) scout_use_preset((unsigned)row, esp_timer_get_time());
     else if (row == SCOUT_PRESET_ROW_TEST) scout_alert_test();
     else { scout_alert_advanced = true; scout_alert_page = 0;
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+#if SCOUT_APOSTLE_UI
            scout_setup_focus = 0;
 #endif
          }
@@ -1447,6 +1542,15 @@ static void scout_settings_input(int x, int y) {
         scout.dirty = true;
         return;
     }
+#if SCOUT_APOSTLE_UI && CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    if (scout.page == SCOUT_SETTINGS) {
+        const int row = scout_row_hit(x, y, SCOUT_WATCH_HUB_ROWS);
+        if (row < 0) return;
+        scout_watch_hub_open((unsigned)row);
+        scout.dirty = true;
+        return;
+    }
+#endif
     const int width = cyd_width(), tile_w = (width - 40) / 2, tile_h = SCOUT_HUB_TILE_H(cyd_height());
     if (x < 16 || x >= width - 16 || y < 42) return;
     const int col = (x - 16) / (tile_w + 8), row = (y - 42) / (tile_h + 6);
@@ -1459,8 +1563,8 @@ static void scout_settings_input(int x, int y) {
     scout.dirty = true;
 }
 
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
-/* Button-only setup pages: BOOT tap cycles the highlight, hold activates it. */
+#if SCOUT_APOSTLE_UI
+/* Setup pages: BOOT (T-Display) or touch focus helpers cycle/activate the highlight. */
 static unsigned scout_setup_row_count(void) {
     switch (scout.page) {
     case SCOUT_DISPLAY: {
