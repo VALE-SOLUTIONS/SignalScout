@@ -106,7 +106,7 @@
     .menu-cards .pick { min-width: 0; }
     .screen[data-page=menu] .menu-cards { flex: 1; grid-template-rows: repeat(4, minmax(0, 1fr)); }
     .screen[data-page=menu] .menu-cards .pick { display: flex; flex-direction: column; justify-content: center; }
-    .screen[data-page=settings] .content { display: grid; grid-template-rows: 3fr 1fr; }
+    .screen[data-page=settings] .content { display:flex; }
     .screen[data-page=settings] .content > .pair { grid-template-rows: repeat(3, 1fr); }
     .menu-cards .result[data-detected=true] { color: #71edb9; font-weight: 750; }
     .menu-cards .metrics { color: #a9bfd0; }
@@ -198,6 +198,45 @@
     #button-feedback { color: var(--amber); font: 12px var(--mono); }
     .hardware button[data-pressed=true] { background: var(--green); }
     @media (max-width: 820px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+    .screen {background:#090d13;}
+    .screen[data-scheme=amber] {background:#1c1309;}
+    .screen[data-scheme=amber] button {background:#3e2b13;}
+    .screen[data-scheme=graphite] {background:#151515;}
+    .screen[data-scheme=graphite] button {background:#303030;}
+    .screen-header { background:#2b2f34;flex-shrink:0;padding-bottom:.35em;margin-bottom:.35em;border-bottom:1px solid #3a4047; }
+    .device-status { display:flex;justify-content:space-between;align-items:center;padding:2% 4.2% 0;font-size:.76em;flex-shrink:0; }
+    .device-clock { white-space:nowrap; }
+    .screen .device-battery { display:inline-flex;align-items:center;gap:.3em;white-space:nowrap;background:none;border:0;padding:0;color:inherit;font:inherit;min-height:0; }
+    .device-battery svg { width:2.5em;height:1.2em;flex-shrink:0; }
+    .device-battery .usb { font-weight:650;letter-spacing:.04em; }
+    .screen .bar { min-height:0;padding:.15em 4.2% 0; }
+    .screen .bar h2 { font-weight:650; }
+    .screen .bar h2 button.title-btn { background:none;border:0;padding:0;margin:0;color:inherit;font:inherit;text-align:left;cursor:pointer; }
+    .row.info { cursor:default;color:inherit; }
+    .bar .fw-version { color:#91a1b6;font-size:.8em; }
+    .wifi { width:2em;height:1.8em;flex-shrink:0; }
+    .signal-type { border-left:4px solid var(--signal) !important;min-height:3.2em !important;flex-shrink:0; }
+    .current-summary { position:relative;display:flex;align-items:center;flex:1;min-height:3.6em;overflow:hidden; }
+    .current-summary>.wifi { position:absolute;left:50%;top:50%;width:3.6em;height:3.2em;margin:-1.6em 0 0 -1.8em;transform:rotate(90deg);color:#fff; }
+    .current-summary .bullets { display:flex;gap:.3em;align-items:center;justify-content:flex-start;white-space:nowrap;padding-left:.2em; }
+    .current-summary .bullets i { font-style:normal;font-size:1.25em;line-height:1; }
+    /* Signals button: inverted-trapezoid notch, wide (about 4.5x the old one) and 50% deeper. */
+    .home-signals { --n1:12%;--n2:15%;--n3:85%;--n4:88%;--nd:15%;width:100%;min-height:3em !important;padding-top:.7em;clip-path:polygon(0 0,var(--n1) 0,var(--n2) var(--nd),var(--n3) var(--nd),var(--n4) 0,100% 0,100% 100%,0 100%); }
+    @container (max-width:240px) { .home-signals { --n1:5%;--n2:8%;--n3:92%;--n4:95%; } }
+    .home-bottom button { min-height:2.8em !important; }
+    .screen [data-button-focus] { box-shadow:inset 0 0 0 2px #66e1c8; }
+    .profile-title { font-weight:650;font-size:1.15em; }
+    .screen .row { flex-shrink:0; }
+    .screen div.row { background:none;border:0; }
+    .screen div.row.info { padding-inline:.58em; }
+    .row strong { flex-shrink:0; }
+    .row span { text-align:right;overflow-wrap:anywhere; }
+    .row .rule { flex:1 1 .8em;min-width:.8em;align-self:flex-end;border-bottom:1px solid #607086;margin:0 .1em .38em .1em; }
+    .row.plain { background:none !important;border:0 !important;padding-block:.25em; }
+    .timeline-list { display:grid;gap:.2em;font-size:.9em; }
+    .timeline-list .lost { padding-left:1ch; }
+    @container (max-width:240px) { .row { flex-wrap:wrap; } .row span { width:100%;text-align:left; } .row .rule { display:none; } }
+    .content { scrollbar-width:thin;scrollbar-color:#607086 transparent; }
   </style>
 </head>
 <body>
@@ -236,7 +275,8 @@
       <p id="audio-status" class="hint" role="status"></p>
       <p id="callout" class="hint" aria-live="polite"></p>
       <div class="sources" id="sources"></div>
-      <div id="battery-controls" hidden><label>Demo battery <output id="battery-value">76%</output><input id="battery" type="range" min="0" max="100" value="76"></label><label><input id="charging" type="checkbox"> Charging</label></div>
+      <div id="battery-controls" hidden><label>Demo battery <output id="battery-value">76%</output><input id="battery" type="range" min="0" max="100" value="76"></label><label><input id="charging" type="checkbox"> Charging</label><label><input id="gauge" type="checkbox" checked> Battery gauge fitted <small>(off: header shows USB)</small></label></div>
+      <button id="sim-back" type="button" title="Same as swiping left on the display">Back (swipe left)</button>
       <button id="restart" type="button">Restart simulated board</button>
       <p class="device-note">Signal levels and timing are illustrative.</p>
     </aside>
@@ -267,7 +307,16 @@
     control: { kind: "control", label: "Control Links", mhz: 2446, level: -53, unit: "dBFS", dbm: -56, quality: 88 },
     rid: { kind: "rid", label: "Remote ID", level: -61, unit: "dBm", dbm: -61, quality: 92 }
   };
-  const titles = { menu: "SignalScout", scan: "Video", spectrum: "Spectrum", settings: "Settings", display: "Display", alerts: "Alerts", battery: "Battery", signal: "Signal settings", control: "Control Links", rid: "RemoteID Check", log: "Signal Log", calibration: "Signal Calibration", analog: "Analog Video", digital: "Digital Video" };
+  const signalTypes = [
+    ['analog','Analog Video','analog'],['digital','Digital Video','digital'],['o4','DJI O4','digital'],
+    ['avatar','Walksnail Avatar','digital'],['elrs','ExpressLRS','control'],['dji-control','DJI Control','control'],
+    ['wifi','Wi-Fi Remote ID','rid'],['ble','BLE Remote ID','rid'],['dji-link','DJI Link','digital'],['name-match','Name Match','rid']
+  ];
+  for(const [id,label,kind] of signalTypes)if(!['analog','digital','elrs','ble'].includes(id)){
+    const base=kind==='digital'?examples.digital:kind==='control'?examples.control:examples.rid;
+    examples[id]={...base,kind,label,type:id,mhz:base.mhz||(id==='wifi'?2437:2402)};
+  }
+  const titles = { menu: "SignalScout", signals: "Signals", clock: "Clock", scan: "Video", spectrum: "Spectrum", settings: "Settings", display: "Display", alerts: "Alerts", battery: "Battery", signal: "Signal settings", control: "Control Links", rid: "RemoteID Check", log: "Signal Log", calibration: "Signal Calibration", analog: "Analog Video", digital: "Digital Video" };
   const startPages = { menu: "Main Menu", scan: "Video Scan", control: "Control Links", rid: "Remote ID", spectrum: "Spectrum", log: "Signal Log", settings: "Settings" };
   const tools = { analog: "Analog Video", digital: "Digital Video", control: "Control Links", rid: "Remote ID" };
   const phases = ["analog", "digital", "control", "rid"];
@@ -295,6 +344,7 @@
     opacity: [100,85,70,55,40].includes(saved.opacity) ? saved.opacity : 100,
     saver: ["Off","Screen","Max"].includes(saved.saver) ? saved.saver : "Screen",
     muted: saved.muted === true,
+    gauge: saved.gauge !== false,
     alerts: {}
   };
   const alertOptions = { voice:["On","Off"], repeat:["Single","Continuous","Limited"], minutes:[1,2,5,10,15], style:["Detailed","Simple"], clicks:["Off","On"], pack:["Classic","Cricket","Scritch","Warble","Ticking"], flash:["On","Off"], led:["On","Off"], volume:["Medium","High","Low"], vibration:["Alerts","+ Geiger","Off"], vibeLevel:["High","Low","Medium"], sensitivity:["Medium","High","Low"] };
@@ -307,13 +357,118 @@
     if (settings.board === "watch") return { ...base, voice: part.speaker, click: part.speaker };
     return { ...base, click: part.addon === "buzzer", vibe: part.addon === "motor", sd: part.addon !== "buzzer" };
   };
+  function profileDefaults(board=settings.board) {
+    return {version:1,profileLimit:profiles[board].psram?24:12,timelineLimit:2,policy:0,retention:0,min:5362,max:5945,timeout:5,enabled:15,bands:3,dim:false,scheme:0,colours:{},ignored:[]};
+  }
+  function validProfile(c) {
+    return c && c.version===1 && Number.isInteger(c.profileLimit)&&c.profileLimit>=1&&c.profileLimit<=24
+      &&Number.isInteger(c.timelineLimit)&&c.timelineLimit>=1&&c.timelineLimit<=48
+      &&Number.isInteger(c.policy)&&c.policy>=0&&c.policy<=15&&Number.isInteger(c.retention)&&c.retention>=0&&c.retention<=3650
+      &&Number.isInteger(c.min)&&Number.isInteger(c.max)&&c.min>=5362&&c.max<=5945&&c.min<=c.max&&Number.isInteger(c.timeout)&&c.timeout>=3&&c.timeout<=120
+      &&Number.isInteger(c.enabled)&&c.enabled>=0&&c.enabled<=15&&Number.isInteger(c.bands)&&c.bands>=0&&c.bands<=3
+      &&typeof c.dim==='boolean'&&[0,1,2].includes(c.scheme);
+  }
+  settings.profile=validProfile(saved.profile)?{...profileDefaults(),...saved.profile}:profileDefaults();
+  const palette=['Default','#ffd200','#ff7800','#00e65a','#286eff','#e85fff'];
+  function typeColor(id,kind) {return palette[settings.profile.colours[id]]||colors[kind];}
+  function storagePage() {
+    const c=settings.profile,used=log.reduce((n,e)=>n+e.timeline.length,0);
+    return row('Max Signal Profiles',log.length+' / '+c.profileLimit,'cfg-profileLimit')
+      +row('Max Profile Log Size',c.timelineLimit+' entries / profile','cfg-timelineLimit')
+      +row('Device Storage Usage / Total',new Blob([JSON.stringify({settings,log,references})]).size+' / 32768 simulated bytes','none')
+      +row('Shared timeline pool',used+' / 48 events','none')+'<p class="reading">Simulated NVS capacity, not browser quota or removable SD storage.</p>';
+  }
+  function securityPage() {
+    const c=settings.profile;
+    return row('Delete old profiles after',c.retention?c.retention+' days':'Off','cfg-retention')
+      +'<p class="reading">No authenticated host/export transport in firmware. USB cannot identify its host; authorized device management unavailable. Remote export blocked. Policies inactive on hardware.</p>'
+      +[[1,'Wipe Timelines'],[2,'Wipe Names'],[4,'Unauthorized Connection Alarm'],[8,'Wipe Everything']].map(([bit,label])=>row(label,c.policy&bit?'On (demo only)':'Off','policy-'+bit)).join('')
+      +'<p class="reading">Saving policies never executes them. Use the explicitly simulated unauthorized event on the bench. Wipe Everything overrides selective wipes.</p>';
+  }
+  function detectionPage() {
+    const c=settings.profile;
+    return row('Bands',['Off','5.8 GHz','2.4 GHz','5.8 + 2.4 GHz'][c.bands],'open-bands')
+      +row('Freq Range',c.min+'–'+c.max+' MHz','open-range')+row('Timeout Duration',c.timeout+' s','open-timeout')
+      +row('Sensitivity',settings.alerts.sensitivity,'alert-sensitivity')
+      +button('Signal Types','open-types','class="row"')+button('Signal Type Colors','open-colours','class="row"')
+      +button('Alerts & Sound','open-alerts','class="row"')+button('Calibration','open-calibration','class="row"')
+      +button('Ignore frequency ranges','open-ignored','class="row"')+button('Analog options','signal-analog','class="row"');
+  }
+  function bandsPage() {
+    const c=settings.profile;
+    return row('5.8 GHz',c.bands&1?'On':'Off','band-1')+row('2.4 GHz',c.bands&2?'On':'Off','band-2')
+      +'<p class="reading">Per-band enable. Video and digital signals use 5.8 GHz; control links and Remote ID use 2.4 GHz.</p>';
+  }
+  const numberField=(id,label,value,min,max)=>`<label>${label}<input id="${id}" type="number" inputmode="numeric" step="1" min="${min}" max="${max}" value="${value}"></label>`;
+  const formError=()=>`<p class="reading form-error" id="form-error" role="alert" style="color:#ff9c40">${escapeHTML(state.formError||'')}</p>`;
+  function rangePage() {
+    const c=settings.profile;
+    return `<form id="range" novalidate>${numberField('range-min','Min MHz',c.min,5362,5945)}${numberField('range-max','Max MHz',c.max,5362,5945)}${formError()}`
+      +`<div class="pair">${button('Cancel','form-cancel','type="button"')}${button('Save','form-save','type="submit" class="primary"')}</div></form>`
+      +'<p class="reading">Exact 5.8 GHz window, 5362–5945 MHz, min ≤ max.</p>';
+  }
+  function timeoutPage() {
+    const c=settings.profile;
+    return `<form id="timeout" novalidate>${numberField('timeout-seconds','Timeout (seconds)',c.timeout,3,120)}${formError()}`
+      +`<div class="pair">${button('Cancel','form-cancel','type="button"')}${button('Save','form-save','type="submit" class="primary"')}</div></form>`
+      +'<p class="reading">How long a signal can be missing before it is marked lost. 3–120 s, default 5.</p>';
+  }
+  function submitForm(form) {
+    const c=settings.profile,num=id=>{const v=$(id).value.trim();return /^-?\d+$/.test(v)?Number(v):NaN;};
+    if(form.id==='range'){
+      const min=num('range-min'),max=num('range-max');
+      if(!Number.isFinite(min)||!Number.isFinite(max))state.formError='Enter whole numbers for both MHz values.';
+      else if(min<5362||max>5945)state.formError='Range must stay within 5362–5945 MHz.';
+      else if(min>max)state.formError='Min must not exceed Max.';
+      else {c.min=min;c.max=max;state.formError='';persist();open('detection');return;}
+    } else if(form.id==='timeout'){
+      const t=num('timeout-seconds');
+      if(!Number.isFinite(t)||t<3||t>120)state.formError='Timeout must be a whole number from 3 to 120 seconds.';
+      else {c.timeout=t;state.formError='';persist();open('detection');return;}
+    } else return;
+    render();
+  }
+  function profileSetting(action) {
+    const c=settings.profile;
+    if(action.startsWith('policy-')) {
+      const bit=Number(action.slice(7));
+      if(c.policy&bit)c.policy&=~bit;
+      else if(bit===4||confirm('Enable destructive simulated policy? Saving does not execute it.'))c.policy|=bit;
+    } else if(action.startsWith('enable-')) c.enabled^=1<<phases.indexOf(action.slice(7));
+    else if(action.startsWith('colour-')) {const id=action.slice(7);c.colours[id]=((c.colours[id]||0)+1)%6;}
+    else if(action.startsWith('band-'))c.bands^=Number(action.slice(5));
+    else if(action==='cfg-retention')c.retention=({0:7,7:30,30:90})[c.retention]||0;
+    else if(action==='cfg-profileLimit'){const order=[6,12,24],start=order.indexOf(c.profileLimit);let n=c.profileLimit;for(let i=1;i<=order.length;i++){const cand=order[(start+i)%order.length];if(cand>=log.length){n=cand;break;}}if(n===c.profileLimit)toast('Forget profiles before lowering');else c.profileLimit=n;}
+    else if(action==='cfg-timelineLimit')c.timelineLimit=({2:4,4:8,8:16,16:48})[c.timelineLimit]||2;
+    else if(action==='cfg-dim')c.dim=!c.dim;
+    else if(action==='cfg-gauge')settings.gauge=!settings.gauge;
+    else if(action==='cfg-scheme')c.scheme=(c.scheme+1)%3;
+    else if(action==='cfg-ignore')c.ignored=c.ignored.length?[]:[{min:5725,max:5750}];
+    else if(action==='factory-reset'){
+      if(!confirm('Reset ALL simulated onboard settings, profiles and calibration? Firmware and downloaded archives are not erased.'))return;
+      const fresh={gauge:true,logMode:'signal',orientation:'Portrait',startup:'menu',rescan:true,wallpaper:'Off',mirrored:false,flipped:false,opacity:100,saver:'Screen',muted:false,gauge:true};
+      Object.assign(settings,fresh);for(const [k,v] of Object.entries(alertOptions))settings.alerts[k]=v[0];
+      settings.profile=profileDefaults();log.length=0;for(const k of Object.keys(references))delete references[k];state.seen={};open('menu');
+    }
+    persist();render();
+  }
+  function simulatedUnauthorized() {
+    if(!confirm('Trigger an explicitly SIMULATED unauthorized connection? Enabled wipe policies will execute on demo data only. No real USB authentication is involved.'))return;
+    const policy=settings.profile.policy;
+    if(policy&8){log.length=0;for(const k of Object.keys(references))delete references[k];settings.profile=profileDefaults();state.seen={};}
+    else for(const entry of log){if(policy&1)entry.timeline=[];if(policy&2)entry.name='';}
+    persist();render();
+    toast(policy&4?'SIMULATED unauthorized connection alarm':'SIMULATED connection policy applied');
+    if(policy&4){state.ledUntil=performance.now()+3000;$("callout").textContent='SIMULATED unauthorized connection alarm';}
+  }
   const references = Object.fromEntries(phases
     .filter(kind => Object.hasOwn(examples, saved.references?.[kind]) && examples[saved.references[kind]].kind === kind)
     .map(kind => [kind, saved.references[kind]]));
   const log = Array.isArray(saved.log) ? saved.log.filter(entry => entry && Object.hasOwn(examples, entry.id)
     && [entry.first, entry.last, entry.lost].every(Number.isFinite)).slice(0, 24).map(entry => ({
       ...entry,
-      timeline: Array.isArray(entry.timeline) && entry.timeline.length
+      name:typeof entry.name==="string"?entry.name.slice(0,24):"", alarm:entry.alarm!==false,
+      timeline: Array.isArray(entry.timeline)
         ? entry.timeline.filter(iv => iv && Number.isFinite(iv.start)).map(iv => ({ start: iv.start, end: Number.isFinite(iv.end) ? iv.end : 0 }))
         : [{ start: entry.first, end: entry.lost || 0 }]
     })) : [];
@@ -330,14 +485,22 @@
     signalKind: "analog", alertPage: 0, toastUntil: 0, friendly: new Set(), zeroUntil: 0, said: {},
     dark: false, off: false, battery: 76, charging: false, lastBattery: 0, lastClick: 0, audio: false, wallpaper: 0
   };
-  const activeId = kind => state.on[kind] ? (kind === "analog" ? state.analogId : kind) : null;
+  const sourceId = kind => kind==='analog'?state.analogId:(state.classification?.[kind]||kind);
+  const enabledSource = id => {
+    const sample=examples[id],c=settings.profile,i=phases.indexOf(sample.kind),is58=sample.kind==='analog'||sample.kind==='digital';
+    return Boolean(c.enabled&(1<<i))&&Boolean(c.bands&(is58?1:2))&&(!is58||(sample.mhz>=c.min&&sample.mhz<=c.max));
+  };
+  const activeId = kind => state.on[kind] && enabledSource(sourceId(kind)) ? sourceId(kind) : null;
   const isActive = id => Boolean(id && activeId(examples[id].kind) === id);
   const quality = id => examples[id].kind === "analog" ? state.analogQuality : examples[id].quality;
   const strength = id => examples[id].level + " " + examples[id].unit;
   const caption = id => examples[id].channel ? examples[id].channel + " · " + examples[id].mhz + " MHz"
     : id === "rid" ? "Bluetooth · SIM-DEMO-01" : examples[id].mhz + " MHz";
-  const button = (label, action, extra = "") => `<button type="button" data-action="${action}" ${extra}>${label}</button>`;
-  const row = (label, value, action) => button(`<strong>${label}</strong><span>${value}</span>`, action, 'class="row"');
+  const button = (label, action, extra = "") => `<button ${/\btype=/.test(extra)?"":'type="button"'} data-action="${action}" ${extra}>${label}</button>`;
+  /* Rows with no action are plain text, not buttons: nothing on screen looks pressable and does nothing. */
+  const row = (label, value, action) => action==='none'
+    ? `<div class="row info"><strong>${label}</strong><i class="rule"></i><span>${value}</span></div>`
+    : button(`<strong>${label}</strong><i class="rule"></i><span>${value}</span>`, action, 'class="row"');
   const graph = (mode, large = false, action = "") => {
     const classes = "graph" + (large ? " large" : "");
     const canvas = `<canvas aria-hidden="true" width="256" height="84" data-graph="${mode}"></canvas>`;
@@ -452,18 +615,32 @@
   }
   function alertAllowed(kind,level) {
     const id=activeId(kind);
-    return level>=(settings.alerts.sensitivity==="Low"?3:settings.alerts.sensitivity==="High"?1:2)
-      && !state.zeroUntil && !isFriendly(id);
+    return !settings.profile.ignored.some(r=>examples[id]?.mhz>=r.min&&examples[id]?.mhz<=r.max) && level>=(settings.alerts.sensitivity==="Low"?3:settings.alerts.sensitivity==="High"?1:2)
+      && !state.zeroUntil && !isFriendly(id) && log.find(e=>e.id===id)?.alarm!==false;
+  }
+  function profileKey(id) {
+    const sample=examples[id],freq=sample.mhz||2402;
+    return `${freq>=5000?'5.8':'2.4'}:${freq}:${typeFor(id)}`;
+  }
+  function expireProfiles(now=Date.now()) {
+    let changed=false;
+    for(const entry of log)if(!entry.lost && now-entry.last>=settings.profile.timeout*1000 && !isActive(entry.id)){
+      entry.lost=entry.last;
+      const iv=entry.timeline.find(iv=>!iv.end);if(iv)iv.end=entry.last;
+      changed=true;
+    }
+    if(changed)persist();
   }
   function observe(id) {
     state.seen[examples[id].kind] = id;
     const now = Date.now();
-    let entry = log.find(item => item.id === id);
+    let entry = log.find(item => (item.profileKey||profileKey(item.id)) === profileKey(id));
     if (!entry) {
-      entry = { id, first: now, last: now, lost: 0, timeline: [{ start: now, end: 0 }] };
+      entry = { id, profileKey: profileKey(id), name:"", alarm:true, peak:examples[id].level, first: now, last: now, lost: 0, timeline: [{ start: now, end: 0 }] };
       log.unshift(entry);
     } else {
       entry.last = now;
+      entry.peak = Math.max(entry.peak??examples[id].level,examples[id].level);
       const open = entry.timeline.find(iv => !iv.end);
       if (!open) {
         entry.timeline.unshift({ start: now, end: 0 });
@@ -472,9 +649,13 @@
       const at = log.indexOf(entry);
       if (at > 0) { log.splice(at, 1); log.unshift(entry); }
     }
-    while (log.length > 24) log.pop();
+    while (log.length > settings.profile.profileLimit) log.pop();
     for (const item of log) {
-      while (item.timeline.length > 48) item.timeline.pop();
+      while (item.timeline.length > settings.profile.timelineLimit) item.timeline.pop();
+    }
+    while(log.reduce((n,e)=>n+e.timeline.length,0)>48){
+      const oldest=log.filter(e=>e.timeline.length).sort((a,b)=>a.timeline.at(-1).start-b.timeline.at(-1).start)[0];
+      oldest.timeline.pop();
     }
     persist();
   }
@@ -485,7 +666,7 @@
     });
   }
   function open(page, kind = "") {
-    Object.assign(state, { page, fullscreen: false, fullGraph: "", editor: "", notice: "", logItem: null, hold: false });
+    Object.assign(state, { page, formError:"", focusAction:"", fullscreen: false, fullGraph: "", editor: "", notice: "", logItem: null, hold: false });
     if (page === "scan") {
       startScan();
       if (kind === "digital" && state.on.digital) {
@@ -525,14 +706,26 @@
     }
   }
   const phaseText = () => state.zeroUntil ? "Zeroing: learning signals" : `Checking ${tools[phases[state.phase]].toLowerCase()}…` + (state.friendly.size ? ` / ${state.friendly.size} friendly` : "");
+  function typeFor(id) { return examples[id].type || {analog:'analog',digital:'digital',control:'elrs',rid:'ble'}[examples[id].kind]; }
+  function currentTypes() {
+    return signalTypes.map(([id,label,kind],order) => {
+      const sample=activeId(kind), active=Boolean(sample && typeFor(sample)===id);
+      const percent=active ? Math.max(1,Math.min(100,Math.round((examples[sample].dbm+100)*2))) : 0;
+      return {id,label,kind,active,percent,order,color:active?typeColor(id,kind):'#646c74'};
+    }).sort((a,b)=>b.percent-a.percent || a.order-b.order);
+  }
+  function wifi(percent,color) {
+    return `<svg class="wifi" viewBox="0 0 32 28" role="img" aria-label="Current strength ${percent}%" style="color:${color}">${[0,1,2].map((n)=>`<path d="${['M3 9 Q16 -2 29 9','M7 15 Q16 6 25 15','M11 21 Q16 15 21 21'][n]}" fill="none" stroke="${percent>(2-n)*33?'currentColor':'#454e58'}" stroke-width="3"/>`).join('')}<circle cx="16" cy="26" r="2" fill="${percent?'currentColor':'#454e58'}"/></svg>`;
+  }
+  /* Home: white strength icon, rotated 90° clockwise (CSS) and centred; coloured bullets run left to right. */
+  const homeStrength = percent => wifi(percent,'#ffffff').replace('class="wifi"','class="wifi home-strength"');
+  function signalsPage() {
+    return currentTypes().map(t=>button(`<strong>${t.label}</strong>${wifi(t.percent,t.color)}`, 'type-'+t.id,`class="row signal-type" data-type="${t.id}" data-active="${t.active}" style="--signal:${t.color};color:${t.color}"`)).join('');
+  }
   function menu() {
-    const cards = phases.map(kind => {
-      return button(`${tools[kind]}<span class="result"></span><span class="metrics"></span>`,
-        "view-" + kind, `class="pick" style="--signal:${colors[kind]}" data-menu-card="${kind}"`);
-    });
-    return `<p class="reading" id="menu-phase">${phaseText()}</p><div class="stack menu-cards">${cards.join("")}</div>
-      <div class="pair">${button("Spectrum", "open-spectrum")}${button("Settings", "open-settings")}
-      ${button("Signal Log", "open-log")}${button("Alerts", "open-alerts")}</div>`;
+    const types=currentTypes(),top=types[0];
+    return graph('sweep',false,'open-spectrum')+bandAxis(false)+`<div class="current-summary">${homeStrength(top.percent)}<div class="bullets" aria-label="Current signals">${types.filter(t=>t.active).map(t=>`<i style="color:${t.color}" title="${t.label}" aria-label="${t.label}">●</i>`).join('')}</div></div>`
+      +button('Signals','open-signals','class="home-signals"')+`<div class="pair home-bottom">${button('Logs','open-log')}${button('Settings','open-settings')}</div>`;
   }
   function video() {
     const id = state.lock;
@@ -558,17 +751,16 @@
       + `<div class="actions">${button(state.mode === "auto" ? "Manual" : "Autoscan", "mode", 'class="primary"')}${action}</div>`;
   }
   function config() {
-    const tiles=phases.map(kind=>button({analog:"Analog",digital:"Digital",control:"Control",rid:"Remote ID"}[kind],"signal-"+kind,`class="tile" style="--signal:${colors[kind]}"`));
-    return `<div class="pair">${tiles.join("")}${button("Display","open-display",'class="tile"')}${button("Calibration","open-calibration",'class="tile"')}</div>`+button("Alerts & Sound","open-alerts",'class="row"');
+    return ['Display','Detection','Storage','Security'].map(name=>button(name,'open-'+name.toLowerCase(),'class="row"')).join('')+button('WIPE / Reset Defaults','factory-reset','class="row"');
   }
   function displaySettings() {
-    return row("Orientation",settings.orientation,"orientation")+row("Flip 180",settings.flipped?"On":"Off","flip")
+    return row("Brightness",settings.profile.dim?"Dim":"Full","cfg-dim")+row("Colour Scheme",["Dark","Amber","Graphite"][settings.profile.scheme],"cfg-scheme")+row("Orientation",settings.orientation,"orientation")+row("Flip 180",settings.flipped?"On":"Off","flip")
       +row("Mirror display",settings.mirrored?"On":"Off","mirror")
       +row("Wallpaper",settings.wallpaper,"wallpaper")+(profile().sd?button("Next wallpaper image","next-image",'class="row"'):"")
       +(profile().psram?row("Button opacity",settings.opacity+"%","opacity"):"")
       +row("Start page",startPages[settings.startup],"startup")
       +(settings.board==="cyd"?button("Calibrate touch","touch-cal",'class="row"'):"")
-      +row("Battery saver",settings.saver,"saver")
+      +row("Battery saver",settings.saver,"saver")+row("Battery icon",settings.gauge?"Gauge":"USB only","cfg-gauge")
       +(settings.board==="watch"?button("Battery","open-battery",'class="row"'):"");
   }
   /* Demo readings: the firmware measures the real current and voltage. */
@@ -617,8 +809,13 @@
       (state.notice ? `<p class="reading" role="status">${state.notice}</p>` : "") +
       `<div class="actions">${button(label, "cal-next", 'class="primary"')}</div>`;
   }
+  const escapeHTML = value => String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const time = moment => moment ? new Date(moment).toLocaleTimeString() : "—";
-  const dateTime = moment => moment ? new Date(moment).toLocaleString(undefined, { hour12: false }) : "—";
+  const pad2 = n => String(n).padStart(2,"0");
+  /* "MM/DD HH:MM" — date and time separated by a space, no comma. */
+  const stamp = (moment,seconds=false) => { const d=new Date(moment); return `${pad2(d.getMonth()+1)}/${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}${seconds?":"+pad2(d.getSeconds()):""}`; };
+  const dateTime = moment => !moment ? "—" : new Date(moment).toDateString()===new Date().toDateString() ? `${pad2(new Date(moment).getHours())}:${pad2(new Date(moment).getMinutes())}:${pad2(new Date(moment).getSeconds())}` : stamp(moment,true);
+  const nullable = moment => moment ? dateTime(moment) : "Null";
   const logAccent = id => colors[examples[id].kind] || "#40dabe";
   const logTitle = id => {
     const sample = examples[id];
@@ -642,22 +839,17 @@
       const entry = log.find(item => item.id === state.logItem);
       if (!entry) { state.logItem = null; }
       else {
-        const id = entry.id;
-        const sample = examples[id];
-        const accent = logAccent(id);
-        const intervals = entry.timeline?.length ? entry.timeline : [{ start: entry.first, end: entry.lost }];
-        const timeline = intervals.map(iv =>
-          `<div class="timeline-row"><span>Start</span><span>${dateTime(iv.start)}</span></div>` +
-          `<div class="timeline-row"><span>End</span><span>${dateTime(iv.end)}</span></div>`
-        ).join("");
-        return `<p class="log-detail-title">${logTitle(id)}</p><dl>
-          <dt>Signal type</dt><dd class="log-detail-type" style="color:${accent}">${sample.label}</dd>
-          <dt>Strength</dt><dd>${strength(id)}</dd>
-          <dt>Logged</dt><dd>${dateTime(entry.first)}</dd>
-          <dt>Last Detect Start</dt><dd>${dateTime(entry.last)}</dd>
-          <dt>Last Detect End</dt><dd>${dateTime(entry.lost)}</dd></dl>
-          <hr class="timeline-rule"><div class="timeline-head">Timeline</div>
-          <div class="timeline">${timeline || '<p class="reading">No intervals yet.</p>'}</div>`;
+        const id=entry.id, sample=examples[id];
+        if(state.profileView==='name')return `<label>Name (24 characters)<input id="profile-name" maxlength="24" value="${escapeHTML(entry.name||'')}"></label><div class="pair">${button('Save','profile-save')}${button('Cancel','profile-cancel')}</div>`;
+        const heading=`${entry.name?`<p class="profile-title">${escapeHTML(entry.name)}</p>`:''}<p class="reading">${logTitle(id)} · ${sample.mhz||2402} MHz</p>`;
+        if(state.profileView==='timeline')return entry.timeline.length?'<div class="timeline-list" id="timeline-list">'+entry.timeline.map(iv=>`<div class="spotted">Spotted ${nullable(iv.start)}</div>`+(iv.end?`<div class="lost">Lost ${nullable(iv.end)}</div>`:'')).join('')+'</div>':'<p>No timeline entries</p>';
+        const start=entry.timeline[0]?.start||0;
+        const info=(label,value)=>row(label,value??'Null','none');
+        return heading+info('Signal Type',sample.label)+info('First Detected',nullable(entry.first))
+          +info('Last Detect Start',nullable(start))+info('Last Detect Lost',nullable(entry.lost))
+          +info('Highest Strength',entry.peak==null&&sample.level==null?null:(entry.peak??sample.level)+' '+sample.unit)+'<hr class="timeline-rule">'
+          +row('Alarm',entry.alarm===false?'Muted':'Enabled','profile-alarm')+row('Name',escapeHTML(entry.name||'(blank)'),'profile-name')
+          +button('Timeline','profile-timeline','class="row"')+button('Forget','profile-forget','class="row"');
       }
     }
     const chrono = settings.logMode !== "signal";
@@ -666,7 +858,7 @@
       const id = item.entry.id;
       const accent = logAccent(id);
       return button(
-        `<span class="log-grid"><span class="log-title">${logTitle(id)}</span><span class="log-start">Start: ${dateTime(item.start)}</span>` +
+        `<span class="log-grid"><span class="log-title">${escapeHTML(item.entry.name||logTitle(id))}</span><span class="log-start">Start: ${dateTime(item.start)}</span>` +
         `<span class="log-type">${examples[id].label}</span><span class="log-end">End: ${dateTime(item.end)}</span></span>`,
         "log-" + id, `class="pick log-card" style="--signal:${accent}"`);
     }).join("");
@@ -679,6 +871,7 @@
   }
   function render() {
     const page = state.page;
+    const scrollTop=screen.querySelector(".content")?.scrollTop||0;
     const current = document.activeElement;
     const focused = screen.contains(current) ? { action: current.dataset.action, id: current.id } : null;
     $("frame").dataset.orientation = state.fullscreen ? "Landscape" : settings.orientation;
@@ -694,12 +887,16 @@
     $("orientation-note").textContent = (state.fullscreen ? "Landscape" : settings.orientation)+(settings.flipped?" · flipped":"");
     if ($("device-fw")) $("device-fw").textContent = "Firmware " + FW_LABEL;
     const hdr = document.getElementById("fw-header-version"); if (hdr) hdr.textContent = FW_VERSION;
-    $("power-press").hidden = $("battery-controls").hidden = settings.board!=="watch";
+    $("power-press").hidden = settings.board!=="watch";
+    $("battery-controls").hidden = false;
+    $("gauge").checked = settings.gauge;
     $("main-press").hidden = profile().touch === true;
     screen.dataset.mirrored = settings.mirrored;
     screen.dataset.flipped = settings.flipped;
     screen.style.setProperty("--opacity",settings.opacity/100);
     screen.dataset.page = page;
+    screen.dataset.scheme=['dark','amber','graphite'][settings.profile.scheme];
+    screen.style.filter=settings.profile.dim?'brightness(.45)':'';
     screen.dataset.wallpaper = profile().sd && (settings.wallpaper === "All" || (settings.wallpaper === "Main" && page === "menu"));
     if (state.off || state.dark) {
       screen.innerHTML='<div class="screen-off">'+(state.off?"Powered off — press PWR to start":"Screen off — press the main button to wake")+'</div>';
@@ -708,17 +905,28 @@
     } else if (page === "scan" && state.fullscreen && state.lock) {
       screen.innerHTML = `<div class="full">${video()}</div>`;
     } else {
-      const title = page === "calibration" && state.calibration ? tools[state.calibration.kind] : page==="signal"?tools[state.signalKind]:titles[page];
-      const fwBadge = `<span class="badge fw-version" title="Firmware version">${FW_LABEL}</span>`;
+      const title = ({detection:"Detection",storage:"Storage",security:"Security",types:"Signal Types",colours:"Signal Type Colors",ignored:"Ignore Ranges",bands:"Bands",range:"Freq Range",timeout:"Timeout Duration",log:"Logs"})[page==="log"&&state.logItem?"":page] || (page === "log" && state.logItem ? (state.profileView==="timeline"?"Timeline":state.profileView==="name"?"Edit name":"Signal Profile") : page === "calibration" && state.calibration ? tools[state.calibration.kind] : page==="signal"?tools[state.signalKind]:titles[page]);
       const badge = page === "scan" && !state.editor ? `<span class="badge">${state.status}</span>`
-        : page === "menu" ? (settings.board === "watch"
-            ? `${button(state.battery + "%" + (state.charging ? " ⚡" : ""), "open-battery", 'class="badge" aria-label="Battery"')}${fwBadge}`
-            : fwBadge)
-        : page === "alerts" && settings.muted ? '<span class="badge">MUTED</span>'
-        : page !== "scan" ? fwBadge : "";
-      const header = `<div class="bar">${page === "menu" ? "" : button("Back", "back")}<h2>${title}</h2>${badge}</div>`;
+        : page === "alerts" && settings.muted ? '<span class="badge">MUTED</span>' : "";
+      const gauge = settings.gauge;
+      const level = Math.max(0, Math.min(100, state.battery));
+      const fill = level > 15 ? "#66e1c8" : "#ff7a45";
+      const batteryIcon = gauge
+        ? `<svg viewBox="0 0 30 14" aria-hidden="true"><rect x=".7" y=".7" width="25" height="12.6" rx="2" fill="none" stroke="#eaf1fc" stroke-width="1.4"/><rect x="26.4" y="4" width="2.6" height="6" rx=".8" fill="#eaf1fc"/><rect class="battery-fill" x="2.2" y="2.2" width="${(22*level/100).toFixed(1)}" height="9.6" rx="1" fill="${fill}"/>${state.charging?'<path class="bolt" d="M14.5 1.5 8.5 8h4l-1 4.5 6-6.5h-4z" fill="#ffd200" stroke="#2b2f34" stroke-width=".6"/>':''}</svg><span class="battery-pct">${level}%</span>`
+        : '<span class="usb">USB</span>';
+      const batteryLabel = gauge ? `Battery ${level}%${state.charging?", charging":""}` : "USB power";
+      const batteryEl = settings.board==="watch" && page==="menu"
+        ? button(batteryIcon, "open-battery", `class="device-battery" aria-label="${batteryLabel}" data-gauge="${gauge}"`)
+        : `<span class="device-battery" role="img" aria-label="${batteryLabel}" data-gauge="${gauge}">${batteryIcon}</span>`;
+      const heading = page === "menu" ? `<span class="fw-version">${FW_LABEL}</span>` : `<h2>${button(title, "back", `class="title-btn" aria-label="Back from ${title}"`)}</h2>`;
+      const header = `<div class="screen-header"><div class="device-status"><span class="device-clock">${stamp(Date.now())}</span>${batteryEl}</div><div class="bar">${heading}${badge}</div></div>`;
       const pages = {
-        menu, scan: scanner, settings: config, display: displaySettings, battery: batteryPage, alerts: alertsPage, calibration, log: signalLog,
+        menu, signals: signalsPage, detection:detectionPage, storage:storagePage, security:securityPage,
+        bands:bandsPage, range:rangePage, timeout:timeoutPage,
+        types:()=>phases.map((kind,i)=>row(tools[kind],settings.profile.enabled&(1<<i)?'On':'Off','enable-'+kind)).join(''),
+        colours:()=>signalTypes.map(([id,label,kind])=>row(label,palette[settings.profile.colours[id]||0],'colour-'+id)).join(''),
+        ignored:()=>row('Ignore 5725–5750 MHz',settings.profile.ignored.length?'On':'Off','cfg-ignore')+'<p class="reading">Demo advanced alert muting. Grey brackets mark this range on Home; detection still records it.</p>',
+        scan: scanner, settings: config, display: displaySettings, battery: batteryPage, alerts: alertsPage, calibration, log: signalLog,
         signal: () => (state.signalKind==="analog"?row("Auto rescan",settings.rescan?"On":"Off","auto-rescan"):"")+button("Calibrate "+tools[state.signalKind],"calibrate-kind",'class="row"'),
         spectrum: () => graph("sweep", true) + graph("waterfall", true) + bandAxis(state.graph24)
           + `<div class="actions">${button(state.hold ? "Resume" : "Hold", "hold")}${button(state.graph24 ? "5.8 GHz" : "2.4 GHz", "spectrum-band")}</div>`,
@@ -728,10 +936,16 @@
         rid: () => state.on.rid ? `<p class="accent">SIM-DEMO-01</p><p class="reading">Bluetooth · −61 dBm</p><p class="reading">Listening on Wi-Fi and Bluetooth</p>`
           : '<p class="reading">Listening for Remote ID over Wi-Fi and Bluetooth…</p>',
       };
-      screen.innerHTML = header + `<div class="content">${pages[page]()}</div>`;
+      const html = header + `<div class="content">${pages[page]()}</div>`;
+      /* Only touch the DOM when the screen changed: a periodic refresh must never replace a button
+         between mouse-down and mouse-up (that silently dropped clicks) or wipe a half-typed field. */
+      if (html !== state.lastHtml) { screen.innerHTML = html; state.lastHtml = html; }
     }
+    if (state.off || state.dark || state.fullGraph || (page === "scan" && state.fullscreen && state.lock)) state.lastHtml = "";
+    if(screen.querySelector(".content"))screen.querySelector(".content").scrollTop=scrollTop;
     if (focused?.action) screen.querySelector(`[data-action="${focused.action}"]`)?.focus({ preventScroll: true });
     else if (focused?.id) $(focused.id)?.focus({ preventScroll: true });
+    if(!profile().touch&&rowPages.includes(page))focusRows();
     if (page === "menu") updateMenuReadings();
     audioControls();
     paint();
@@ -769,6 +983,10 @@
         } else c.lineTo(x, h - power * (h - 8));
       }
       if (!waterfall) c.stroke();
+      if(state.page==='menu')for(const range of settings.profile.ignored){
+        const x=frequencyX(range.min,false)*w,end=frequencyX(range.max,false)*w;
+        c.strokeStyle='#7c858d';c.fillStyle='#7c858d30';c.fillRect(x,0,end-x,h);c.strokeRect(x,1,end-x,h-2);
+      }
       if (state.page === "scan" && !waterfall) {
         c.fillStyle = "#ffcd85"; c.fillRect(frequencyX(state.tune.mhz, false) * (w - 1), 0, 1, h);
       }
@@ -840,7 +1058,7 @@
     if (before !== state.status + state.tune.channel) {
       const badge = screen.querySelector(".badge");
       const channel = screen.querySelector(".channel-readout");
-      if (state.status === "Scanning" && before.startsWith("Scanning") && badge && channel) channel.textContent = `${state.tune.channel} · ${state.tune.mhz} MHz`;
+      if (state.status === "Scanning" && before.startsWith("Scanning") && badge && channel) { channel.textContent = `${state.tune.channel} · ${state.tune.mhz} MHz`; state.lastHtml = ""; }
       else render();
     }
   }
@@ -875,9 +1093,13 @@
   }
   screen.addEventListener("click", async event => {
     if(state.swallowedClick){state.swallowedClick=false;return;}
-    if(!profile().touch)return;
+    if(!profile().touch&&!state.buttonInput)return;
     const action = event.target.closest("button[data-action]")?.dataset.action;
     if (!action) return;
+    if(action==="form-save")return;   /* the form's own submit handler validates and saves */
+    if(action==="form-cancel"){state.formError="";open("detection");return;}
+    if(/^(cfg-|policy-|enable-|colour-|band-)/.test(action)||action==="factory-reset"){profileSetting(action);return;}
+    if(action.startsWith("type-")){const t=signalTypes.find(t=>t[0]===action.slice(5));state.returnSignals=true;open(t[2]==="analog"||t[2]==="digital"?"scan":t[2],t[2]);return;}
     if(action.startsWith("signal-")){state.signalKind=action.slice(7);open("signal");return;}
     if(action.startsWith("alert-")){const name=action.slice(6),values=alertOptions[name];settings.alerts[name]=values[(values.indexOf(settings.alerts[name])+1)%values.length];persist();render();return;}
     if (action.startsWith("open-")) {
@@ -890,13 +1112,26 @@
       open(kind === "analog" || kind === "digital" ? "scan" : kind, kind);
       return;
     }
+    if(action.startsWith('profile-')){
+      const entry=log.find(e=>e.id===state.logItem);
+      if(!entry)return;
+      if(action==='profile-alarm')entry.alarm=entry.alarm===false;
+      if(action==='profile-name')state.profileView='name';
+      if(action==='profile-timeline')state.profileView='timeline';
+      if(action==='profile-save'){entry.name=$('profile-name').value.trim().slice(0,24);state.profileView='';}
+      if(action==='profile-cancel')state.profileView='';
+      if(action==='profile-forget'&&confirm('Forget this simulated profile and its timeline?')){log.splice(log.indexOf(entry),1);state.logItem=null;}
+      persist();render();return;
+    }
     switch (action) {
       case "back":
         if(state.fullscreen || state.fullGraph){state.fullscreen=false;state.fullGraph="";}
         else if (state.editor) { state.editor = ""; tune(state.tune); }
+        else if(state.returnSignals && ["scan","control","rid"].includes(state.page)){state.returnSignals=false;open("signals");return;}
+        else if (state.logItem && state.profileView) state.profileView="";
         else if (state.logItem) state.logItem = null;
         else if (state.page === "calibration" && state.calibration) state.calibration = null;
-        else { open(["calibration","display","alerts","signal","battery"].includes(state.page)?"settings":"menu"); return; }
+        else {const parent={display:'settings',detection:'settings',storage:'settings',security:'settings',types:'detection',colours:'detection',ignored:'detection',bands:'detection',range:'detection',timeout:'detection',calibration:'detection',alerts:'detection',signal:'detection',battery:'display'};open(parent[state.page]||'menu');return;}
         state.notice = "";
         break;
       case "fullscreen": state.fullscreen = !state.fullscreen; break;
@@ -924,6 +1159,7 @@
       case "calibrate-kind": state.calibration={kind:state.signalKind,stage:"setup",result:null};open("calibration");break;
       case "exit-graph": state.fullGraph="";break;
       case "none": return;
+      case "log-mode-chrono": case "log-mode-signal": settings.logMode = action.slice(9); persist(); break;
       case "battery-size": {const sizes=[100,150,200,250,300,350,400,450,500,600,700,800,1000,1200,1500,2000,2500,3000];parts.watch.mah=sizes.find(size=>size>parts.watch.mah)||sizes[0];break;}
       case "battery-reset": toast("History reset");return;
       case "wallpaper": settings.wallpaper = { Main: "All", All: "Off", Off: "Main" }[settings.wallpaper]; persist(); break;
@@ -947,12 +1183,13 @@
         break;
       case "cal-next": calibrateNext(); break;
       default:
-        if (action.startsWith("log-")) state.logItem = action.slice(4);
+        if (action.startsWith("log-")) {state.logItem = action.slice(4);state.profileView="";}
         if (action.startsWith("cal-")) state.calibration = { kind: action.slice(4), stage: "setup", result: null };
     }
     render();
   });
   screen.addEventListener("submit", event => {
+    if (event.target.id === "range" || event.target.id === "timeout") { event.preventDefault(); submitForm(event.target); return; }
     if (event.target.id !== "tune") return;
     event.preventDefault();
     if (!event.target.reportValidity()) return;
@@ -964,10 +1201,23 @@
     <label>Band<select id="analog-band">${Object.keys(bands).map(band => `<option>${band}</option>`).join("")}</select></label>
     <label>Channel<select id="analog-channel"></select></label></div>
     <label class="quality">Analog LQ <output id="quality-value">96%</output><input id="quality" type="range" min="35" max="99" value="96"></label>`;
+  const sourceDetails = kind => `<label class="quality">Current RSSI (normalized demo input)<input id="rssi-${kind}" type="range" min="-100" max="-30" value="${examples[kind==='analog'?state.analogId:kind].dbm}"></label>`
+    +(kind==='analog'?'':`<label>Classification<select data-classification="${kind}">${signalTypes.filter(t=>t[2]===kind).map(([id,label])=>`<option value="${id==='elrs'?'control':id==='ble'?'rid':id}">${label}</option>`).join('')}</select></label>`);
   $("sources").innerHTML = phases.map(kind => `<div class="source">
     <label><input type="checkbox" data-signal="${kind}" ${state.on[kind] ? "checked" : ""}>
     <strong>${tools[kind]}</strong></label><small id="source-${kind}">${caption(kind === "analog" ? state.analogId : kind)}</small>
-    ${kind === "analog" ? analogControls : ""}</div>`).join("");
+    ${kind === "analog" ? analogControls : ""}${sourceDetails(kind)}</div>`).join("");
+  $('sources').addEventListener('input',event=>{
+    if(!event.target.id.startsWith('rssi-'))return;
+    const kind=event.target.id.slice(5),id=sourceId(kind);examples[id].dbm=event.target.valueAsNumber;
+    examples[id].level=(kind==='analog'||kind==='digital')?examples[id].dbm+96:examples[id].dbm;
+    if(activeId(kind))observe(id);render();
+  });
+  $('sources').addEventListener('change',event=>{
+    const kind=event.target.dataset.classification;if(!kind)return;
+    const previous=activeId(kind);state.classification??={};state.classification[kind]=event.target.value;
+    benchChanged(kind,previous);if(activeId(kind))observe(activeId(kind));render();
+  });
   function setChannelOptions(band, selected) {
     $("analog-channel").innerHTML = bands[band].map((mhz, index) =>
       `<option value="${index + 1}">${band}${index + 1} · ${mhz} MHz</option>`
@@ -993,6 +1243,7 @@
       else if (state.status === "Digital signal" && kind === "analog" && state.on.analog) startScan();
       else updateScan(performance.now());
     }
+    if(activeId(kind))observe(activeId(kind));
     render();
   }
   $("sources").addEventListener("change", event => {
@@ -1018,6 +1269,8 @@
     else if (state.page === "scan" && state.lock && !state.editor) render();
   });
   function restartDevice() {cancelHardware();stopAudio();Object.assign(state,{dark:false,off:false,zeroUntil:0,friendly:new Set(),said:{},fullscreen:false,fullGraph:"",editor:"",logItem:null});$("toast").textContent="";open(profile().touch?settings.startup:"menu");$("button-feedback").textContent="Device restarted · saved settings kept";}
+  const demoEvent=document.createElement('button');demoEvent.id='demo-unauthorized';demoEvent.textContent='Simulate unauthorized connection';
+  $('restart').after(demoEvent);demoEvent.addEventListener('click',simulatedUnauthorized);
   $("restart").addEventListener("click",restartDevice);
   $("reset-press").addEventListener("click",restartDevice);
   $("board").addEventListener("change",event=>{cancelHardware();stopAudio();settings.board=event.target.value;state.said={};persist();state.alertPage=0;state.dark=state.off=false;state.fullscreen=false;state.fullGraph="";open("menu");});
@@ -1034,6 +1287,7 @@
   }
   function cyclePage(forward=true) {
     if(state.fullscreen||state.fullGraph){state.fullscreen=false;state.fullGraph="";render();return;}
+    if(!profile().touch&&rowPages.includes(state.page)){focusRows(true);return;}
     const i=cyclePages.indexOf(state.page);
     open(cyclePages[i<0?0:(i+(forward?1:cyclePages.length-1))%cyclePages.length]);
   }
@@ -1052,8 +1306,24 @@
     for(const [id,press] of hardwarePresses){clearInterval(press.timer);$(id).dataset.pressed="false";}
     hardwarePresses.clear();$("power-countdown").hidden=true;$("button-feedback").textContent="Ready";
   }
+  const rowPages=['menu','signals','settings','detection','bands','range','timeout','storage','security','types','colours','ignored','display','alerts','calibration','signal','log','battery','clock'];
+  function focusRows(next=false) {
+    const items=[...screen.querySelectorAll('button[data-action]:not([data-action="back"]):not([data-action="open-spectrum"])')];
+    if(!items.length)return;
+    const active=items.findIndex(b=>b.dataset.action===state.focusAction);
+    const i=next?(active+1)%items.length:Math.max(0,active);
+    state.focusAction=items[i].dataset.action;
+    screen.querySelectorAll('[data-button-focus]').forEach(el=>el.removeAttribute('data-button-focus'));
+    items[i].dataset.buttonFocus='true';items[i].scrollIntoView({block:'nearest'});
+    return items[i];
+  }
+  function activateButton(button) {if(!button)return;state.swallowedClick=false;state.buttonInput=true;button.click();state.buttonInput=false;}
   function bootAction(right) {
-    if(state.page==="menu") {if(right){nextOrientation();render();}else open("scan","analog");}
+    if(rowPages.includes(state.page)) {
+      if(right)activateButton(screen.querySelector('[data-action="back"]')||screen.querySelector('[data-action="open-settings"]'));
+      else activateButton(focusRows());
+      return;
+    }
     else if(state.page==="spectrum"){if(right){state.graph24=!state.graph24;state.hold=false;}else state.hold=!state.hold;render();}
     else if(state.page==="scan") {
       if(!right){if(state.mode==="auto"){state.mode="manual";tune(state.tune);}else startScan();}
@@ -1110,8 +1380,13 @@
   window.addEventListener("blur",()=>{cancelHardware();clearTouch();});
   document.addEventListener("visibilitychange",()=>{if(document.hidden){cancelHardware();clearTouch();}});
   function batteryChanged(){state.battery=$("battery").valueAsNumber;state.charging=$("charging").checked;$("battery-value").textContent=state.battery+"%";render();}
+  $("gauge").addEventListener("change",()=>{settings.gauge=$("gauge").checked;persist();render();});
+  $("sim-back").addEventListener("click",()=>{ if(state.off||state.dark)return; const back=screen.querySelector('[data-action="back"]'); if(back){state.swallowedClick=false;state.buttonInput=true;back.click();state.buttonInput=false;} else if(state.fullscreen||state.fullGraph){state.fullscreen=false;state.fullGraph="";render();} });
   $("battery").addEventListener("input",batteryChanged);$("charging").addEventListener("change",batteryChanged);
-  let touchStart=null,holdTimer;
+  let touchStart=null,holdTimer,pointerHeld=false;
+  window.addEventListener("pointerdown",()=>{pointerHeld=true;},true);
+  window.addEventListener("pointerup",()=>{pointerHeld=false;},true);
+  window.addEventListener("pointercancel",()=>{pointerHeld=false;},true);
   function clearTouch(){clearTimeout(holdTimer);touchStart=null;$("touch-mark").hidden=true;screen.querySelectorAll(".touch-active").forEach(el=>el.classList.remove("touch-active"));}
   screen.addEventListener("pointerdown",event=>{
     if(!profile().touch||state.off||state.dark)return;
@@ -1127,8 +1402,9 @@
     const dx=event.clientX-touchStart.x,dy=event.clientY-touchStart.y;
     if(!state.swallowedClick&&Math.max(Math.abs(dx),Math.abs(dy))>=50){
       if(Math.abs(dy)>Math.abs(dx)){
-        if(state.page==="log")screen.querySelector(".content")?.scrollBy(0,-dy);
-        else if(!state.editor)cyclePage(dy<0);
+        const content=screen.querySelector(".content");
+        if(content&&content.scrollHeight>content.clientHeight+1)content.scrollBy(0,-dy);
+        else if(!state.editor&&state.page!=="log")cyclePage(dy<0);
       }else if(dx<0){
         if(state.fullscreen||state.fullGraph){state.fullscreen=false;state.fullGraph="";render();}
         else if(state.page==="menu"){const kind=phases.find(kind=>activeId(kind));if(kind)open(kind==="analog"||kind==="digital"?"scan":kind,kind);}
@@ -1184,6 +1460,8 @@
     if (state.page === "scan" && !state.editor) updateScan(now);
     if (now - scanCycle >= 1250) {
       scanCycle = now;
+      for(const kind of phases){const live=activeId(kind);if(live)observe(live);}
+      if(["menu","signals"].includes(state.page)&&!state.dark&&!touchStart&&!pointerHeld)render();
       const kind = state.page === "menu" ? phases[state.phase] : state.page;
       const id = activeId(kind);
       if (id) observe(id);
@@ -1197,6 +1475,7 @@
       }
     }
     if (!state.hold && !reducedMotion.matches) paint();
+    expireProfiles();
     updateAlerts(now);
   }, 125);
   open(profile().touch?settings.startup:"menu");
