@@ -68,6 +68,33 @@
     .device-body[data-board=watch] .frame { border-radius: 26px; border-width: 9px; }
     .device-body[data-board=watch] .screen { border-radius: 17px; }
     .device-body[data-board=watch]::before, .device-body[data-board=watch]::after { display: none; }
+    /* Apostle chrome (watch 1.69) */
+    .screen.apostle { background: #070B09; color: #FFE3A9; font-family: ui-monospace, Consolas, monospace; }
+    .screen.apostle .apostle-frame { flex: 1; min-height: 0; display: flex; flex-direction: column; border: 1px solid #976324; margin: 2.2%; border-radius: 2px; overflow: hidden; }
+    .screen.apostle .apostle-banner { background: #D38B35; color: #080B09; display: flex; justify-content: space-between; align-items: center; padding: .28em .55em; font-weight: 700; font-size: .72em; letter-spacing: .04em; }
+    .screen.apostle .apostle-status { margin: .55em 4.5% 0; padding: .35em .5em; border: 1.4px solid #FFB82E; background: #101A12; color: #FFB82E; text-align: center; font-weight: 700; font-size: .78em; clip-path: polygon(0 0, 94% 0, 100% 28%, 100% 100%, 6% 100%, 0 72%); }
+    .screen.apostle .apostle-status[data-tone=green] { border-color: #74DE91; color: #74DE91; }
+    .screen.apostle .apostle-status[data-tone=red] { border-color: #FF493E; color: #FF493E; }
+    .screen.apostle .apostle-lanes { flex: 1; display: grid; grid-template-rows: repeat(4, minmax(0, 1fr)); gap: .35em; padding: .55em 4.5%; min-height: 0; }
+    .screen.apostle .apostle-lane { text-align: left; border: 1px solid #A16C2D; background: #182016; color: #D5A15B; padding: .35em .55em; border-radius: 0; display: grid; grid-template-columns: 1fr auto; gap: .15em .4em; align-content: center; }
+    .screen.apostle .apostle-lane .kind { font-weight: 700; font-size: .78em; color: #FFB82E; grid-column: 1 / -1; }
+    .screen.apostle .apostle-lane .value { font-size: .78em; color: #FFE3A9; }
+    .screen.apostle .apostle-lane .age { font-size: .72em; color: #C58F43; justify-self: end; align-self: end; }
+    .screen.apostle .apostle-lane .new { font-size: .68em; color: #FFB82E; font-weight: 700; justify-self: end; }
+    .screen.apostle .apostle-lane[data-hit=true] { background: #241c10; border-color: #FFB82E; }
+    .screen.apostle .apostle-foot { margin: auto 4.5% 3.2%; padding: .45em .4em; background: #261F10; border: 1px solid #A16C2D; text-align: center; color: #FFB82E; font-weight: 700; font-size: .72em; }
+    .screen.apostle .apostle-foot small { display: block; color: #A07840; font-weight: 600; font-size: .85em; margin-top: .2em; }
+    .screen.apostle .apostle-title { margin: .7em 4.5% .35em; color: #FFB82E; font-weight: 700; font-size: 1.05em; }
+    .screen.apostle .apostle-rows { display: grid; gap: .4em; padding: 0 4.5% 3%; }
+    .screen.apostle .apostle-row { display: flex; justify-content: space-between; align-items: center; padding: .55em .65em; border: 1px solid #A16C2D; background: #182016; color: #D5A15B; font-weight: 700; font-size: .82em; }
+    .screen.apostle .apostle-row[data-on=true], .screen.apostle .apostle-row:focus { background: #B77D30; color: #080B09; }
+    .screen.apostle .apostle-panel { margin: .5em 4.5% 3%; padding: .7em .65em; border: 1px solid #A16C2D; background: #101A12; min-height: 42%; }
+    .screen.apostle .apostle-panel .hero { text-align: center; color: #6FCCC4; font-weight: 800; font-size: 1.35em; margin: .6em 0 .8em; }
+    .screen.apostle .apostle-panel .meta { display: grid; gap: .35em; color: #6FCCC4; font-size: .78em; }
+    .screen.apostle .apostle-panel .meta div { display: flex; justify-content: space-between; gap: .5em; }
+    .screen.apostle .apostle-plot { width: 100%; height: 7.5em; background: #0a120e; border: 1px solid #3a4a30; }
+    .screen.apostle .bar { display: none; }
+    .screen.apostle .content { padding: 0; overflow: hidden; }
     .device-body[data-board=lcd147] { max-width: 305px; background: #153659; border-color: #30648c; }
     .device-body[data-board=lcd147] .device-brand { color: #d9e6f2; }
     .device-body[data-orientation=Landscape] { max-width: none; }
@@ -525,7 +552,30 @@
     }
   }
   const phaseText = () => state.zeroUntil ? "Zeroing: learning signals" : `Checking ${tools[phases[state.phase]].toLowerCase()}…` + (state.friendly.size ? ` / ${state.friendly.size} friendly` : "");
+  function apostleStatus() {
+    if (state.zeroUntil) return { text: "SIGNAL BASELINE", tone: "amber" };
+    if (state.errors >= 3) return { text: "RECEIVER DEGRADED", tone: "red" };
+    const phase = ["SCAN / ANALOG", "SCAN / DIGITAL", "SCAN / CONTROL", "LISTEN / REMOTE ID"][state.phase] || "RECEIVER RESTING";
+    return { text: phase, tone: "green" };
+  }
+  function apostleLane(kind) {
+    const reading = menuReadings(kind);
+    const labels = { analog: "ANALOG VIDEO", digital: "DIGITAL VIDEO", control: "CONTROL LINK", rid: "REMOTE ID" };
+    const neu = reading.detected ? `<span class="new">NEW</span>` : `<span class="age"></span>`;
+    return button(`<span class="kind">${labels[kind]}</span><span class="value">${reading.result}</span>${neu}`,
+      "view-" + kind, `class="apostle-lane" data-menu-card="${kind}" data-hit="${reading.detected}"`);
+  }
+  function apostleMenu() {
+    const st = apostleStatus();
+    return `<div class="apostle-frame">
+      <div class="apostle-banner"><span>VALE</span><span>SIGNALSCOUT</span></div>
+      <div class="apostle-status" data-tone="${st.tone}">${st.text}</div>
+      <div class="apostle-lanes">${phases.map(apostleLane).join("")}</div>
+      <div class="apostle-foot">HOLD: SETTINGS · TAP LANES<small>Signal Log / Alerts via Settings</small></div>
+    </div>`;
+  }
   function menu() {
+    if (settings.board === "watch") return apostleMenu();
     const cards = phases.map(kind => {
       return button(`${tools[kind]}<span class="result"></span><span class="metrics"></span>`,
         "view-" + kind, `class="pick" style="--signal:${colors[kind]}" data-menu-card="${kind}"`);
@@ -558,6 +608,24 @@
       + `<div class="actions">${button(state.mode === "auto" ? "Manual" : "Autoscan", "mode", 'class="primary"')}${action}</div>`;
   }
   function config() {
+    if (settings.board === "watch") {
+      const rows = [
+        ["Display", "open-display"],
+        ["Alerts", "open-alerts"],
+        ["Signals", "signal-analog"],
+        ["Calibration", "open-calibration"],
+        ["System", "open-battery"],
+      ];
+      return `<div class="apostle-frame">
+        <div class="apostle-banner"><span>VALE</span><span>SIGNALSCOUT</span></div>
+        <div class="apostle-status">CONFIGURATION</div>
+        <div class="apostle-title">SYSTEM SETUP</div>
+        <div class="apostle-rows">${rows.map(([name, action], i) =>
+          button(`${name}<span>›</span>`, action, `class="apostle-row" data-on="${i===0}"`)
+        ).join("")}</div>
+        <div class="apostle-foot">TAP: OPEN ROW<small>HOLD / Back: HOME</small></div>
+      </div>`;
+    }
     const tiles=phases.map(kind=>button({analog:"Analog",digital:"Digital",control:"Control",rid:"Remote ID"}[kind],"signal-"+kind,`class="tile" style="--signal:${colors[kind]}"`));
     return `<div class="pair">${tiles.join("")}${button("Display","open-display",'class="tile"')}${button("Calibration","open-calibration",'class="tile"')}</div>`+button("Alerts & Sound","open-alerts",'class="row"');
   }
@@ -720,15 +788,37 @@
       const pages = {
         menu, scan: scanner, settings: config, display: displaySettings, battery: batteryPage, alerts: alertsPage, calibration, log: signalLog,
         signal: () => (state.signalKind==="analog"?row("Auto rescan",settings.rescan?"On":"Off","auto-rescan"):"")+button("Calibrate "+tools[state.signalKind],"calibrate-kind",'class="row"'),
-        spectrum: () => graph("sweep", true) + graph("waterfall", true) + bandAxis(state.graph24)
+        spectrum: () => settings.board === "watch" ? `<div class="apostle-frame">
+          <div class="apostle-banner"><span>VALE</span><span>SIGNALSCOUT</span></div>
+          <div class="apostle-status">SPECTRAL ANALYSIS</div>
+          <div class="apostle-panel">${graph("sweep", true)}<canvas class="apostle-plot" data-graph="waterfall" width="280" height="48"></canvas>
+            <div class="actions" style="margin-top:.5em">${button(state.hold ? "Resume" : "Hold", "hold")}${button(state.graph24 ? "5.8 GHz" : "2.4 GHz", "spectrum-band")}</div>
+            <p class="reading" style="margin-top:.45em">${state.hold ? "HELD / CAPTURE PAUSED" : state.graph24 ? "LIVE / 2.4 GHz" : "LIVE / 5.8 GHz"}</p>
+          </div></div>`
+          : graph("sweep", true) + graph("waterfall", true) + bandAxis(state.graph24)
           + `<div class="actions">${button(state.hold ? "Resume" : "Hold", "hold")}${button(state.graph24 ? "5.8 GHz" : "2.4 GHz", "spectrum-band")}</div>`,
         control: () => `<p>${state.on.control ? "Likely ELRS" : "ExpressLRS 2.4 GHz · Listening"}</p>
           <p class="reading">${state.on.control ? "84% · RSSI −53 dBFS · LQ 88%" : "No matching waveform"}</p>`
           + graph("waterfall", true) + bandAxis(true) + "<p>DJI OcuSync · Listening</p>",
-        rid: () => state.on.rid ? `<p class="accent">SIM-DEMO-01</p><p class="reading">Bluetooth · −61 dBm</p><p class="reading">Listening on Wi-Fi and Bluetooth</p>`
-          : '<p class="reading">Listening for Remote ID over Wi-Fi and Bluetooth…</p>',
+        rid: () => settings.board === "watch" ? `<div class="apostle-frame">
+          <div class="apostle-banner"><span>VALE</span><span>SIGNALSCOUT</span></div>
+          <div class="apostle-status">IDENTIFICATION</div>
+          <div class="apostle-panel">
+            <div class="hero">${state.on.rid ? "VALID" : "WAITING"}</div>
+            <div class="meta">
+              <div><span>BASIC ID</span><span>${state.on.rid ? "SIM-DEMO-01" : "UNAVAILABLE"}</span></div>
+              <div><span>STATUS</span><span>${state.on.rid ? "DECODED" : "NOT RECEIVED"}</span></div>
+              <div><span>OPERATOR</span><span>${state.on.rid ? "OP-DEMO" : "UNAVAILABLE"}</span></div>
+            </div>
+          </div></div>`
+          : (state.on.rid ? `<p class="accent">SIM-DEMO-01</p><p class="reading">Bluetooth · −61 dBm</p><p class="reading">Listening on Wi-Fi and Bluetooth</p>`
+          : '<p class="reading">Listening for Remote ID over Wi-Fi and Bluetooth…</p>'),
       };
-      screen.innerHTML = header + `<div class="content">${pages[page]()}</div>`;
+      const apostle = settings.board === "watch" && (page === "menu" || page === "settings" || page === "spectrum" || page === "rid");
+      screen.classList.toggle("apostle", apostle);
+      screen.innerHTML = (apostle ? "" : header) + `<div class="content">${pages[page]()}</div>`;
+    } else {
+      screen.classList.remove("apostle");
     }
     if (focused?.action) screen.querySelector(`[data-action="${focused.action}"]`)?.focus({ preventScroll: true });
     else if (focused?.id) $(focused.id)?.focus({ preventScroll: true });
@@ -1040,7 +1130,7 @@
   function updateGuide() {
     const touch=profile().touch;
     $("guide-title").textContent=profile().name+" · controls";
-    $("guide-screen").textContent=state.off?"Powered off. Press PWR to start again, or press RST to restart.":state.dark?"Display asleep to save power; scanning and alerts continue. Press the main button to wake it.":!touch?"This display has no touch. BOOT changes pages and MAIN is the added button; tapping the display does nothing.":state.fullscreen||state.fullGraph?"Full-screen view: tap the video/plot or swipe left to leave full screen.":state.page==="scan"?"Tap the video for full-screen landscape. Use the buttons below the video to scan or tune. Swipe left for Back.":state.page==="menu"?"Tap a signal card to open it, or swipe left to open the detected signal. Tap Settings for Display and Alerts. Swipe up/down to change pages.":state.page==="log"?"Chrono lists each detect interval; Signal keeps one card per Band/Channel/Type. Tap a card for Timeline details. Swipe left for Back.":"Tap a control to change it. Swipe left for Back; swipe up/down to change pages. Hold the display still for 1.5 s to mute/unmute without tapping a control.";
+    $("guide-screen").textContent=state.off?"Powered off. Press PWR to start again, or press RST to restart.":state.dark?"Display asleep to save power; scanning and alerts continue. Press the main button to wake it.":!touch?"This display has no touch. BOOT changes pages and MAIN is the added button; tapping the display does nothing.":state.fullscreen||state.fullGraph?"Full-screen view: tap the video/plot or swipe left to leave full screen.":state.page==="scan"?"Tap the video for full-screen landscape. Use the buttons below the video to scan or tune. Swipe left for Back.":state.page==="menu"?(settings.board==="watch"?"Apostle home: tap a signal lane. Hold ~0.7 s for Settings. Settings rows open Display, Alerts, Signals, Calibration, System.":"Tap a signal card to open it, or swipe left to open the detected signal. Tap Settings for Display and Alerts. Swipe up/down to change pages."):state.page==="log"?"Chrono lists each detect interval; Signal keeps one card per Band/Channel/Type. Tap a card for Timeline details. Swipe left for Back.":"Tap a control to change it. Swipe left for Back; swipe up/down to change pages. Hold the display still for 1.5 s to mute/unmute without tapping a control.";
     const actions=state.page==="menu"?["open Analog Video","rotate the display"]:state.page==="spectrum"?[state.hold?"resume the plot":"hold the plot","change 2.4 / 5.8 GHz band"]:state.page==="scan"?[state.mode==="auto"?"switch to Manual":"switch to Autoscan",state.mode==="manual"?"step to the next channel":state.lock?"continue scanning":"rescan"]:state.page==="log"?["save CSV","clear the log"]:["no action on this page","no action on this page"];
     $("guide-buttons").textContent=touch?"BOOT is the main button: tap = screen off/on; double press within 0.4 s = mute/unmute; hold 0.8 s = Zero (what is on air becomes friendly). A single tap waits for the double-press window.":`MAIN (the added button): tap = screen off/on; double press = mute/unmute; hold 0.8 s = Zero. BOOT: tap = next page; hold 0.7–2 s then release = ${actions[0]}; hold 2 s = ${actions[1]}.`;
     $("guide-power").textContent=settings.board==="watch"?"PWR: tap = display off/on; hold 3 s = power off (release early to cancel); press while powered off = restart. RST restarts and keeps saved settings.":"RST restarts the device and keeps saved settings. BOOT and RST are the physical controls; no power key on this board.";
@@ -1119,7 +1209,12 @@
     touchStart={x:event.clientX,y:event.clientY};
     const bounds=$("frame").getBoundingClientRect();$("touch-mark").style.left=(event.clientX-bounds.left)+"px";$("touch-mark").style.top=(event.clientY-bounds.top)+"px";$("touch-mark").hidden=false;
     event.target.closest("button")?.classList.add("touch-active");
-    holdTimer=setTimeout(()=>{state.swallowedClick=true;mute();},1500);
+    holdTimer=setTimeout(()=>{
+      state.swallowedClick=true;
+      if (settings.board === "watch" && state.page === "menu") { open("settings"); toast("HOLD → Settings"); }
+      else if (settings.board === "watch" && state.page === "settings") { open("menu"); toast("HOLD → Home"); }
+      else mute();
+    }, settings.board === "watch" && (state.page === "menu" || state.page === "settings") ? 700 : 1500);
   });
   screen.addEventListener("pointermove",event=>{if(touchStart&&Math.hypot(event.clientX-touchStart.x,event.clientY-touchStart.y)>20)clearTimeout(holdTimer);});
   screen.addEventListener("pointerup",event=>{
