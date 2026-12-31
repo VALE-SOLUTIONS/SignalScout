@@ -75,7 +75,7 @@ def build(site):
     (site/files[0]).write_text(online, encoding='utf-8', newline='\n')
     (site/files[1]).write_text(offline, encoding='utf-8', newline='\n')
     (site/files[2]).write_text(offline, encoding='utf-8', newline='\n')
-    manifest = {'uiVersion':'1.23.0', 'description':'Interactive demo; no RF or hardware connection.',
+    manifest = {'uiVersion':'1.28.4', 'description':'Interactive demo; no RF or hardware connection.',
                 'voiceSha256':digest(data),
                 'releaseIndexSha256':digest(original_index.read_bytes()),
                 'sourceRef':subprocess.check_output(['git','rev-parse','HEAD'], cwd=ROOT, text=True).strip(),

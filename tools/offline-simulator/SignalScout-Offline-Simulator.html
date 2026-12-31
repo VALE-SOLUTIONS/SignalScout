@@ -115,6 +115,23 @@
     [data-orientation=Landscape] .screen[data-page=menu] .pair button { padding-block: .32em; }
     .reading { font-size: .88em; color: #a9bfd0; }
     .accent { color: var(--mint); }
+    .log-mode { display: grid; grid-template-columns: 1fr 1fr; gap: .35em; }
+    .log-mode button[aria-pressed="true"] { background: #113a35; color: var(--mint); border-color: #2f7a6d; }
+    .log-card { position: relative; padding-left: .85em !important; border-left: 0 !important; }
+    .log-card::before { content: ""; position: absolute; left: .28em; top: .45em; bottom: .45em; width: 4px; border-radius: 2px; background: var(--signal, #40dabe); }
+    .log-card .log-grid { display: grid; grid-template-columns: 1fr auto; gap: .1em .55em; width: 100%; align-items: baseline; }
+    .log-card .log-title { font-weight: 650; color: #eaf1fc; }
+    .log-card .log-type { color: var(--signal, #40dabe); font-size: .78em; }
+    .log-card .log-start, .log-card .log-end { color: #a9bfd0; font-size: .72em; text-align: right; }
+    .log-detail-title { margin: .2em 0 .45em; font-weight: 650; }
+    .log-detail-type { font-weight: 650; }
+    .timeline-rule { height: 2px; background: #1b2a38; margin: .55em 0 .35em; border: 0; }
+    .timeline-head { color: var(--mint); font-weight: 650; margin-bottom: .25em; }
+    .timeline { display: grid; gap: .22em; max-height: 8.5em; overflow: auto; padding-right: .2em; }
+    .timeline-row { display: flex; justify-content: space-between; gap: .5em; font-size: .8em; }
+    .timeline-row span:first-child { color: #a9bfd0; }
+    .log-scroll-hint { color: #a9bfd0; font-size: .72em; }
+
     .actions { display: flex; gap: .38em; margin-top: auto; }
     .actions > * { flex: 1; padding: .55em .26em; }
     .graph, .video { position: relative; padding: 0; overflow: hidden; width: 100%; display: block; }
@@ -184,7 +201,7 @@
 <main>
   <header>
     <h1>SignalScout Offline Simulator</h1>
-    <p class="sub">Try the SignalScout 1.23.0 interface and controls with demo signals. No hardware or RF connection.</p>
+    <p class="sub">Try the SignalScout 1.28.4 interface and controls with demo signals. No hardware or RF connection.</p>
     <nav class="tool-links" aria-label="SignalScout tools"><a href="https://vale-solutions.github.io/SignalScout/">Online installer</a><a href="https://vale-solutions.github.io/SignalScout/simulator/">Online simulator</a><a href="https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Offline-Simulator">Simulator guide</a></nav>
     <!-- ONLINE_DOWNLOAD -->
   </header>
@@ -261,6 +278,7 @@
   }
   const saved = load();
   const settings = {
+    logMode: saved.logMode === "signal" ? "signal" : "chrono",
     orientation: saved.orientation === "Landscape" ? "Landscape" : "Portrait",
     startup: Object.hasOwn(startPages, saved.startup) ? saved.startup : "menu",
     rescan: saved.rescan !== false,
@@ -287,9 +305,14 @@
     .filter(kind => Object.hasOwn(examples, saved.references?.[kind]) && examples[saved.references[kind]].kind === kind)
     .map(kind => [kind, saved.references[kind]]));
   const log = Array.isArray(saved.log) ? saved.log.filter(entry => entry && Object.hasOwn(examples, entry.id)
-    && [entry.first, entry.last, entry.lost].every(Number.isFinite)).slice(0, 32) : [];
+    && [entry.first, entry.last, entry.lost].every(Number.isFinite)).slice(0, 24).map(entry => ({
+      ...entry,
+      timeline: Array.isArray(entry.timeline) && entry.timeline.length
+        ? entry.timeline.filter(iv => iv && Number.isFinite(iv.start)).map(iv => ({ start: iv.start, end: Number.isFinite(iv.end) ? iv.end : 0 }))
+        : [{ start: entry.first, end: entry.lost || 0 }]
+    })) : [];
   function persist() {
-    try { localStorage.setItem(key, JSON.stringify({ ...settings, references, log })); }
+    try { localStorage.setItem(key, JSON.stringify({ ...settings, logMode: settings.logMode, references, log })); }
     catch { /* The session remains usable when storage is blocked. */ }
   }
   const state = {
@@ -429,10 +452,24 @@
   function observe(id) {
     state.seen[examples[id].kind] = id;
     const now = Date.now();
-    const entry = log.find(item => item.id === id);
-    if (entry) Object.assign(entry, { last: now, lost: 0 });
-    else log.unshift({ id, first: now, last: now, lost: 0 });
-    if (log.length > 32) log.pop();
+    let entry = log.find(item => item.id === id);
+    if (!entry) {
+      entry = { id, first: now, last: now, lost: 0, timeline: [{ start: now, end: 0 }] };
+      log.unshift(entry);
+    } else {
+      entry.last = now;
+      const open = entry.timeline.find(iv => !iv.end);
+      if (!open) {
+        entry.timeline.unshift({ start: now, end: 0 });
+      }
+      entry.lost = 0;
+      const at = log.indexOf(entry);
+      if (at > 0) { log.splice(at, 1); log.unshift(entry); }
+    }
+    while (log.length > 24) log.pop();
+    for (const item of log) {
+      while (item.timeline.length > 48) item.timeline.pop();
+    }
     persist();
   }
   function startScan(skip = null) {
@@ -575,19 +612,63 @@
       `<div class="actions">${button(label, "cal-next", 'class="primary"')}</div>`;
   }
   const time = moment => moment ? new Date(moment).toLocaleTimeString() : "—";
-  function signalLog() {
-    const entry = log.find(item => item.id === state.logItem);
-    if (entry) {
-      const id = entry.id;
-      const sample = examples[id];
-      return `<p class="accent">${sample.label}</p><dl>
-        <dt>Frequency / band</dt><dd>${sample.mhz ? caption(id) : "2.4 GHz BLE"}</dd>
-        <dt>RSSI</dt><dd>${strength(id)}</dd><dt>First seen</dt><dd>${time(entry.first)}</dd>
-        <dt>Last seen</dt><dd>${time(entry.last)}</dd><dt>Lost</dt><dd>${time(entry.lost)}</dd></dl>`;
+  const dateTime = moment => moment ? new Date(moment).toLocaleString(undefined, { hour12: false }) : "—";
+  const logAccent = id => colors[examples[id].kind] || "#40dabe";
+  const logTitle = id => {
+    const sample = examples[id];
+    if (sample.channel) return `${sample.channel} · ${sample.mhz >= 5000 ? "5.8 GHz" : "2.4 GHz"}`;
+    if (sample.mhz) return `${sample.mhz} MHz · ${sample.mhz >= 5000 ? "5 GHz" : "2.4 GHz"}`;
+    return id === "rid" ? "Bluetooth · Remote ID" : "Wi-Fi";
+  };
+  function logRows() {
+    if (settings.logMode === "signal") {
+      return [...log].sort((a, b) => b.last - a.last).map(entry => ({ entry, start: entry.last, end: entry.lost, key: entry.id }));
     }
-    const rows = log.map(item => button(`<strong>${examples[item.id].label}</strong><span>${caption(item.id)}</span>`, "log-" + item.id, 'class="pick"')).join("");
+    const rows = [];
+    for (const entry of log) {
+      const intervals = entry.timeline?.length ? entry.timeline : [{ start: entry.first, end: entry.lost }];
+      intervals.forEach((iv, index) => rows.push({ entry, start: iv.start, end: iv.end, key: `${entry.id}:${index}`, index }));
+    }
+    return rows.sort((a, b) => b.start - a.start);
+  }
+  function signalLog() {
+    if (state.logItem) {
+      const entry = log.find(item => item.id === state.logItem);
+      if (!entry) { state.logItem = null; }
+      else {
+        const id = entry.id;
+        const sample = examples[id];
+        const accent = logAccent(id);
+        const intervals = entry.timeline?.length ? entry.timeline : [{ start: entry.first, end: entry.lost }];
+        const timeline = intervals.map(iv =>
+          `<div class="timeline-row"><span>Start</span><span>${dateTime(iv.start)}</span></div>` +
+          `<div class="timeline-row"><span>End</span><span>${dateTime(iv.end)}</span></div>`
+        ).join("");
+        return `<p class="log-detail-title">${logTitle(id)}</p><dl>
+          <dt>Signal type</dt><dd class="log-detail-type" style="color:${accent}">${sample.label}</dd>
+          <dt>Strength</dt><dd>${strength(id)}</dd>
+          <dt>Logged</dt><dd>${dateTime(entry.first)}</dd>
+          <dt>Last Detect Start</dt><dd>${dateTime(entry.last)}</dd>
+          <dt>Last Detect End</dt><dd>${dateTime(entry.lost)}</dd></dl>
+          <hr class="timeline-rule"><div class="timeline-head">Timeline</div>
+          <div class="timeline">${timeline || '<p class="reading">No intervals yet.</p>'}</div>`;
+      }
+    }
+    const chrono = settings.logMode !== "signal";
+    const mode = `<div class="log-mode">${button("Chrono", "log-mode-chrono", `aria-pressed="${chrono}"`)}${button("Signal", "log-mode-signal", `aria-pressed="${!chrono}"`)}</div>`;
+    const rows = logRows().map(item => {
+      const id = item.entry.id;
+      const accent = logAccent(id);
+      return button(
+        `<span class="log-grid"><span class="log-title">${logTitle(id)}</span><span class="log-start">Start: ${dateTime(item.start)}</span>` +
+        `<span class="log-type">${examples[id].label}</span><span class="log-end">End: ${dateTime(item.end)}</span></span>`,
+        "log-" + id, `class="pick log-card" style="--signal:${accent}"`);
+    }).join("");
     const disabled = log.length ? "" : "disabled";
-    return (rows || '<p class="reading">No detections yet.</p>') + (state.notice ? `<p class="reading" role="status">${state.notice}</p>` : "") +
+    const hint = settings.logMode === "chrono" && logRows().length > log.length
+      ? '<p class="log-scroll-hint">Chrono lists each detect interval.</p>' : "";
+    return mode + hint + (rows || '<p class="reading">No detections yet.</p>') +
+      (state.notice ? `<p class="reading" role="status">${state.notice}</p>` : "") +
       `<div class="actions">${button("Save CSV", "save-log", disabled)}${button("Clear", "clear-log", disabled)}</div>`;
   }
   function render() {
@@ -750,7 +831,7 @@
     }
   }
   function saveLog() {
-    const csv = "signal,frequency_mhz,rssi,units,first_seen,last_seen,lost\r\n" + log.map(entry => {
+    const csv = "signal,frequency_mhz,rssi,units,logged,last_detect_start,last_detect_end\r\n" + log.map(entry => {
       const sample = examples[entry.id];
       const iso = ms => ms ? new Date(ms).toISOString() : "";
       return [sample.label, sample.mhz || "", sample.level, sample.unit, iso(entry.first), iso(entry.last), iso(entry.lost)].join(",");
@@ -884,7 +965,14 @@
     if (previous && previous !== activeId(kind)) {
       delete state.seen[kind];
       const entry = log.find(item => item.id === previous);
-      if (entry) { entry.lost = Date.now(); persist(); }
+      if (entry) {
+        const now = Date.now();
+        entry.lost = now;
+        const open = entry.timeline.find(iv => !iv.end);
+        if (open) open.end = now;
+        else entry.timeline.unshift({ start: entry.last || now, end: now });
+        persist();
+      }
     }
     if (state.page === "scan" && !state.editor) {
       if (state.mode === "manual") tune(state.tune);
@@ -938,7 +1026,7 @@
   function updateGuide() {
     const touch=profile().touch;
     $("guide-title").textContent=profile().name+" · controls";
-    $("guide-screen").textContent=state.off?"Powered off. Press PWR to start again, or press RST to restart.":state.dark?"Display asleep to save power; scanning and alerts continue. Press the main button to wake it.":!touch?"This display has no touch. BOOT changes pages and MAIN is the added button; tapping the display does nothing.":state.fullscreen||state.fullGraph?"Full-screen view: tap the video/plot or swipe left to leave full screen.":state.page==="scan"?"Tap the video for full-screen landscape. Use the buttons below the video to scan or tune. Swipe left for Back.":state.page==="menu"?"Tap a signal card to open it, or swipe left to open the detected signal. Tap Settings for Display and Alerts. Swipe up/down to change pages.":state.page==="log"?"Tap an entry for details. Drag up/down to scroll the log. Swipe left for Back.":"Tap a control to change it. Swipe left for Back; swipe up/down to change pages. Hold the display still for 1.5 s to mute/unmute without tapping a control.";
+    $("guide-screen").textContent=state.off?"Powered off. Press PWR to start again, or press RST to restart.":state.dark?"Display asleep to save power; scanning and alerts continue. Press the main button to wake it.":!touch?"This display has no touch. BOOT changes pages and MAIN is the added button; tapping the display does nothing.":state.fullscreen||state.fullGraph?"Full-screen view: tap the video/plot or swipe left to leave full screen.":state.page==="scan"?"Tap the video for full-screen landscape. Use the buttons below the video to scan or tune. Swipe left for Back.":state.page==="menu"?"Tap a signal card to open it, or swipe left to open the detected signal. Tap Settings for Display and Alerts. Swipe up/down to change pages.":state.page==="log"?"Chrono lists each detect interval; Signal keeps one card per Band/Channel/Type. Tap a card for Timeline details. Swipe left for Back.":"Tap a control to change it. Swipe left for Back; swipe up/down to change pages. Hold the display still for 1.5 s to mute/unmute without tapping a control.";
     const actions=state.page==="menu"?["open Analog Video","rotate the display"]:state.page==="spectrum"?[state.hold?"resume the plot":"hold the plot","change 2.4 / 5.8 GHz band"]:state.page==="scan"?[state.mode==="auto"?"switch to Manual":"switch to Autoscan",state.mode==="manual"?"step to the next channel":state.lock?"continue scanning":"rescan"]:state.page==="log"?["save CSV","clear the log"]:["no action on this page","no action on this page"];
     $("guide-buttons").textContent=touch?"BOOT is the main button: tap = screen off/on; double press within 0.4 s = mute/unmute; hold 0.8 s = Zero (what is on air becomes friendly). A single tap waits for the double-press window.":`MAIN (the added button): tap = screen off/on; double press = mute/unmute; hold 0.8 s = Zero. BOOT: tap = next page; hold 0.7–2 s then release = ${actions[0]}; hold 2 s = ${actions[1]}.`;
     $("guide-power").textContent=settings.board==="watch"?"PWR: tap = display off/on; hold 3 s = power off (release early to cancel); press while powered off = restart. RST restarts and keeps saved settings.":"RST restarts the device and keeps saved settings. BOOT and RST are the physical controls; no power key on this board.";
