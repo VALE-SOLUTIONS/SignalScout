@@ -12,7 +12,8 @@ lines = open(path, errors="replace").read().splitlines()
 
 for marker in ("_iram_end", "_data_end", "_bss_end"):
     for line in lines:
-        m = re.match(r"\s+(0x[0-9a-f]+)\s+" + marker + r"\s*$", line)
+        m = re.match(r"\s+(0x[0-9a-f]+)\s+(?:PROVIDE\s*\(\s*)?(?:\w+\s*=\s*)?" + marker + r"\b", line) or \
+            re.match(r"\s+(0x[0-9a-f]+)\s+" + marker + r"\s*=", line)
         if m:
             end = int(m.group(1), 16)
             print(f"{marker} = {m.group(1)}  (RF dump bank starts 0x40820000; margin {LIMIT - end:+d} bytes)")
@@ -34,3 +35,8 @@ while i < len(lines):
 print("Largest static contributors (bytes, section, object):")
 for size, sec, obj in sorted(entries, reverse=True)[:30]:
     print(f"{size:8d}  {sec}  {obj.split('/')[-1]}")
+
+print("Raw marker lines:")
+for line in lines:
+    if re.search(r"\b_(?:iram|data|bss)_end\b", line):
+        print(line.strip())
