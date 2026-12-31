@@ -72,7 +72,7 @@ class Integration(unittest.TestCase):
         self.assertIn('scout_battery_icon',ui); self.assertIn('"USB"',ui)
         self.assertNotIn('scout_back_button(',cy+(F/'scout_alerts.h').read_text())
         self.assertNotIn('SCOUT_TITLE_X',cy+(F/'scout_alerts.h').read_text())
-        for token in ['Spotted ',' Lost ','scout_num_draw','scout_profile_parse_number','scout_wifi_icon_cw']:
+        for token in ['"Spotted"','" Lost"','scout_num_draw','scout_profile_parse_number','scout_wifi_icon_cw']:
             self.assertIn(token,ui+(F/'scout_profile_config.h').read_text(),token)
         self.assertNotIn('c->bands=(c->bands+1)%4',ui)
     def test_large_ui_state_stays_out_of_bss(self):
@@ -84,5 +84,56 @@ class Integration(unittest.TestCase):
         self.assertNotIn('scout_log_row_t log_rows[',cy)
         self.assertIn('static scout_rid_entry_t *scout_rid_selected_buf;',cy)
         self.assertNotIn('SCOUT_ALERT_RAM scout_rid_entry_t scout_rid_selected;',cy)
+    def test_scout_row_t_literals_have_all_four_initializers(self):
+        # CI (GCC 15, -Werror=missing-field-initializers) rejects {name,value,on}: every scout_row_t literal needs
+        # name, value, on and plain. Best effort: top-level commas are counted with parentheses, strings and braces skipped.
+        import re
+        def count(text,i):
+            depth=0;n=1;j=i;quote=None;seen=False
+            while j<len(text):
+                c=text[j]
+                if quote:
+                    if c=='\\': j+=1
+                    elif c==quote: quote=None
+                elif c in '"\'': quote=c
+                elif c in '({[': depth+=1
+                elif c in ')}]':
+                    depth-=1
+                    if depth==0: return n
+                elif c==',' and depth==1: n+=1
+                j+=1
+            return n
+        root=F.parent.parent.parent;bad=[];checked=0
+        for path in root.rglob('*'):
+            if path.suffix not in ('.h','.c','.cpp','.inc') or not path.is_file(): continue
+            text=path.read_text(errors='replace')
+            for m in re.finditer(r'\(scout_row_t\)\s*\{|scout_row_t\s+\w+\s*=\s*\{',text):
+                checked+=1;n=count(text,m.end()-1)
+                if n<4: bad.append((path.name,text.count('\n',0,m.start())+1,n))
+            for m in re.finditer(r'scout_row_t\s+\w+\[\]\s*=\s*\{',text):   # arrays of {..} literals
+                i=m.end()-1;depth=0
+                for j in range(i,len(text)):
+                    if text[j]=='{':
+                        depth+=1
+                        if depth==2:
+                            checked+=1;n=count(text,j)
+                            if n<4: bad.append((path.name,text.count('\n',0,j)+1,n))
+                    elif text[j]=='}':
+                        depth-=1
+                        if depth==0: break
+        self.assertGreater(checked,50)
+        self.assertEqual([],bad,'scout_row_t literal with fewer than 4 initializers')
+    def test_timeline_defaults_migration_and_chrono_is_derived(self):
+        cfg=(F/'scout_profile_config.h').read_text();log=(F/'scout_signal_log.h').read_text();cy=(F/'cyd_ui.h').read_text()
+        self.assertIn('#define SCOUT_PROFILE_CONFIG_VERSION 3',cfg)
+        self.assertNotIn('.timeline_limit=2',cfg);self.assertNotIn('c.timeline_limit=2',cfg)
+        self.assertIn('SCOUT_TIMELINE_LIMIT_DEFAULT 16',cfg);self.assertIn('SCOUT_TIMELINE_LIMIT_LOW_MEMORY 8',cfg)
+        # Chrono rows are rebuilt from the interval pool; nothing else may write the row buffer.
+        import re
+        for path in F.glob('*.h'):
+            self.assertIsNone(re.search(r'log_rows\[[^\]]*\](\.\w+)?\s*=[^=]',path.read_text()),path.name+' writes Chrono rows directly')
+        self.assertIn('scout_log_build_rows(scout.log_rows',cy)
+        for bare in ('scout_log_lost(SCOUT_LOG_ELRS','scout_log_lost(SCOUT_LOG_DJI_CONTROL','scout_log_lost(SCOUT_LOG_ANALOG,scout_current_channel'):
+            self.assertNotIn(bare,cy,'receiver hints must use scout_log_lost_timeout so the Detection Timeout is honored')
 
 if __name__=='__main__': unittest.main()

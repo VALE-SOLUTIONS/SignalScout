@@ -38,7 +38,7 @@ Clear/Forget are separate confirmation actions.
   range filters the 5 GHz sweep and log only; it does not apply to 2.4 GHz. It is separate
   from the alert-ignore ranges (Advanced Alerts), which only suppress alerts and are drawn
   as dashed brackets on the Home spectrum. The timeout default is now 5 s; a saved
-  version-1 config holding the old 16 s default migrates once to 5 s (config version 2),
+  version-1 config holding the old 16 s default migrates once to 5 s (config version 2; version 3 adds the entries-per-profile migration below),
   any other saved value is kept.
 - Shared header: dark grey, date and time (`MM-DD HH:MM`, separated by a space), battery
   icon (outline, level, percent, bolt while charging) or `USB` text when the board has no
@@ -52,7 +52,7 @@ Clear/Forget are separate confirmation actions.
   smaller title; its tap area is at least 24 px tall and the bench **Back (swipe left)**
   button still works.
 - Signal Profile shows read-only rows (type, first/last detect, strength) as plain text and
-  `Null` for unset values; Timeline is a plain list of `Spotted <time>` and ` Lost <time>`.
+  `Null` for unset values; Timeline is a plain list of `Spotted`/` Lost` label/value rows (see Timeline rows below).
   Label/value rows draw their divider between the label and the value.
 - Home shows the signal icon in white, centred and rotated 90 degrees clockwise, a coloured
   bullet **and type name** for each detected type left of it (overflowing to its right), and
@@ -194,3 +194,50 @@ Hardware acceptance remains necessary: touch/BOOT navigation, names and confirma
 screens, live RF strength and timeout behavior, settings across reboot, storage-full
 behavior, SD failure handling, and three display-board layouts. Full ESP-IDF matrix
 builds and executable host assertions must be green before calling this complete.
+
+## Timeline entries, Chrono and layout revision
+
+- **Entries per profile.** The default is now **16** (8 on low-memory boards), never 2. The old
+  default of 2 evicted a profile's oldest entry at every detection from the third on, so
+  Chrono looked like one entry hopping to the top. Validation (1-48) and the Storage steps
+  (2, 4, 8, 16, 48) are unchanged. The saved config is version 3; a saved version 1 or 2
+  config whose entries-per-profile equals the old default 2 migrates once to 16. Any other saved
+  value is kept (an explicit 2 saved at version 3 is kept too). Note that a version-2 config
+  with a deliberate 2 cannot be told apart from the old default and migrates as well.
+- **When an entry is made.** A new Spotted/Lost entry is opened by the first detection after
+  the previous one was closed. An entry closes when the type has not been heard for the Detection
+  Timeout (`scout_log_expire`, closing at last-seen + timeout). A gap shorter than the timeout
+  does not make a new entry; a gap of exactly the timeout does. The receiver-side "lost"
+  hints (analog sync loss after 3 s, ELRS/DJI link age, a digital hit changing) now go through
+  `scout_log_lost_timeout`, which ignores them until the timeout has passed since the last
+  detection, so no path closes an entry early. Remote ID already honored the timeout.
+- **Pool.** One shared pool of 48 intervals (static, unchanged). It evicts the globally oldest
+  interval only when it is full; the per-profile limit prunes that profile's oldest first.
+  Storage shows one total, `used / min(profiles x entries per profile, 48)`. Raising entries
+  per profile beyond what the pool can hold is not blocked (that would forbid the defaults);
+  a toast "Shared pool holds 48 entries total" appears and the shown total is capped at 48.
+  The pool is not sized from the settings: that would grow BSS, which the RF-dump guard forbids.
+- **Chrono is a view.** Chrono rows and a profile's Timeline are both built on demand from the
+  same interval records (`scout_log_build_rows`, `scout_log_profile_intervals`); the row buffer
+  is transient (heap while the list is open) and never written by anything else, so Forget and
+  per-profile limits show identically in both. Row count equals the sum of the timeline lengths.
+  Kept on purpose (not derivable without data loss): a profile's `first`, peak `strength`,
+  name and alarm, and its `last_start`/`last_end`/`open_interval` cache. The newest interval can
+  be pruned or evicted while the profile still has to report when it was last seen (Signal mode,
+  retention, CSV export), and the persisted layout would change. The legacy
+  `SCOUT_LOG_CAPACITY` alias for the pool size stays for the "Log full" text.
+- **Home layout.** The raw strength readout is centred directly under the icon's drawn bottom
+  edge (2 px gap). Type labels form a tight column (12 px lines) on each side, vertically
+  centred on the icon and never taller than its drawn extent; overflow goes to the right
+  column, then the abbreviation ladder applies, and labels beyond what fits are not drawn
+  (the Signals menu lists all ten).
+- **Signals menu.** Each row's strength icon is rotated 90 degrees clockwise (same as Home) with
+  the raw strength directly beneath it (inactive: grey `Null`). The row is as tall as icon + text
+  need (34 px card at the narrow pitch). When the text is wider than the row allows, the unit is
+  cut to ` dB`; the readout is right-clamped under the icon rather than overlapping the name.
+- **Timeline rows** use the Signal Profile label/value row: name left, time right, divider from
+  just after the name to just before the value, value greyer. When name + value + the minimum
+  divider do not fit, the divider is dropped and the value goes on a second line, indented 8 px
+  beyond the name's indent (the ` Lost` name keeps its one-character indent, and its value is
+  indented further still). All rows share one pitch tall enough for two lines, so scrolling and
+  hit-testing are unchanged. The same indent applies to stacked values in the profile view.

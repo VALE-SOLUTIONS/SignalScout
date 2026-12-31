@@ -1937,7 +1937,7 @@ static void scout_spectrum_step(int64_t now) {
             if (observed.kind && track->seen >= 2 && shown.kind)
                 scout_log_record(scout_log_rf_kind(shown.kind), shown.mhz, observed.contrast / 100, now);
             if (before.kind && (shown.kind != before.kind || shown.mhz != before.mhz))
-                scout_log_lost(scout_log_rf_kind(before.kind), before.mhz, now);
+                scout_log_lost_timeout(scout_log_rf_kind(before.kind), before.mhz, now);
         }
     }
 }
@@ -2514,7 +2514,7 @@ static void scout_draw_calibration(int64_t now) {
     if (tool == SCOUT_CAL_MENU) {
         scout_row_t rows[4];
         for (unsigned i = 0; i < 4; i++)
-            rows[i] = (scout_row_t){scout_cal_names[SCOUT_CAL_ANALOG + i], NULL, false};
+            rows[i] = (scout_row_t){scout_cal_names[SCOUT_CAL_ANALOG + i], NULL, false,false};
         scout_draw_rows("CALIBRATION", rows, 4);
         scout.last_draw = now;
         return;
@@ -4192,8 +4192,8 @@ static void scout_control_step(int64_t now) {
     if (now - c->dji_at >= SCOUT_CONTROL_AGE_US) { c->dji_matches = 0; c->dji_timing = 0; c->dji_width_khz = 0; }
     const bool had_link = c->link_at != 0;
     if (had_link && now - c->link_at >= 3 * 8000000) c->link_at = 0;   /* a dwell visits each slice every 8 passes */
-    if (had_elrs >= 2 && !c->elrs_hops) scout_log_lost(SCOUT_LOG_ELRS,0,now);
-    if (had_dji >= 2 && !c->dji_matches) scout_log_lost(SCOUT_LOG_DJI_CONTROL,c->dji_mhz,now);
+    if (had_elrs >= 2 && !c->elrs_hops) scout_log_lost_timeout(SCOUT_LOG_ELRS,0,now);
+    if (had_dji >= 2 && !c->dji_matches) scout_log_lost_timeout(SCOUT_LOG_DJI_CONTROL,c->dji_mhz,now);
     bool updated = false;
     if (scout.page == SCOUT_CONTROL && now - scout.spectrum_tick >= 150000) {
         updated = scout_update_spectrum(now);
@@ -4659,7 +4659,7 @@ static void scout_page_step(int64_t now) {
         now = esp_timer_get_time();
         const int64_t last_sync = scout.scan.last_sync ? scout.scan.last_sync : scout.hold_started;
         if (now - last_sync >= sv_FRAME_HOLD_US)
-            scout_log_lost(SCOUT_LOG_ANALOG,scout_current_channel().mhz,now);
+            scout_log_lost_timeout(SCOUT_LOG_ANALOG,scout_current_channel().mhz,now);
         if (scout.auto_rescan && now - last_sync >= SCOUT_SYNC_TIMEOUT_US) {
             scout_start_auto(false);
             scout_scan_refresh(now);

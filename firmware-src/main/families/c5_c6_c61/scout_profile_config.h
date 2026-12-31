@@ -11,7 +11,10 @@
 #define SCOUT_DETECTION_TIMEOUT_OLD_DEFAULT_S 16   /* version-1 default; migrated once */
 #define SCOUT_DETECTION_TIMEOUT_MIN_S 3
 #define SCOUT_DETECTION_TIMEOUT_MAX_S 120
-#define SCOUT_PROFILE_CONFIG_VERSION 2
+#define SCOUT_PROFILE_CONFIG_VERSION 3
+#define SCOUT_TIMELINE_LIMIT_DEFAULT 16       /* entries per profile */
+#define SCOUT_TIMELINE_LIMIT_LOW_MEMORY 8
+#define SCOUT_TIMELINE_LIMIT_OLD_DEFAULT 2    /* versions 1-2 default; migrated once */
 /* Bounded by the statically allocated firmware pools; no allocation in the RF path. */
 enum { SCOUT_POLICY_WIPE_TIMELINES=1, SCOUT_POLICY_WIPE_NAMES=2,
        SCOUT_POLICY_ALARM=4, SCOUT_POLICY_WIPE_EVERYTHING=8 };
@@ -22,14 +25,14 @@ typedef struct {
     uint16_t colours[10];
 } scout_profile_config_t;
 static scout_profile_config_t scout_profile_config = {
-    .version=SCOUT_PROFILE_CONFIG_VERSION, .profile_limit=24, .timeline_limit=2, .min_mhz=SCOUT_PROFILE_MIN_MHZ,
+    .version=SCOUT_PROFILE_CONFIG_VERSION, .profile_limit=24, .timeline_limit=SCOUT_TIMELINE_LIMIT_DEFAULT, .min_mhz=SCOUT_PROFILE_MIN_MHZ,
     .max_mhz=SCOUT_PROFILE_MAX_MHZ, .detection_timeout_s=SCOUT_DETECTION_TIMEOUT_DEFAULT_S, .enabled_types=15, .bands=3
 };
 static scout_profile_config_t scout_profile_config_defaults(unsigned free_heap, unsigned free_nvs_bytes) {
-    scout_profile_config_t c = {.version=SCOUT_PROFILE_CONFIG_VERSION, .profile_limit=24, .timeline_limit=2,
+    scout_profile_config_t c = {.version=SCOUT_PROFILE_CONFIG_VERSION, .profile_limit=24, .timeline_limit=SCOUT_TIMELINE_LIMIT_DEFAULT,
         .min_mhz=SCOUT_PROFILE_MIN_MHZ, .max_mhz=SCOUT_PROFILE_MAX_MHZ, .detection_timeout_s=SCOUT_DETECTION_TIMEOUT_DEFAULT_S, .enabled_types=15, .bands=3};
     c.policy = 0; /* Every automatic destructive action, and the unauthorized alarm, defaults OFF. */
-    if (free_heap < 65536 || free_nvs_bytes < 8192) { c.profile_limit=12; c.timeline_limit=2; }
+    if (free_heap < 65536 || free_nvs_bytes < 8192) { c.profile_limit=12; c.timeline_limit=SCOUT_TIMELINE_LIMIT_LOW_MEMORY; }
     return c;
 }
 /* Exact-entry validation shared by the editor and the stored-config check. */
@@ -49,13 +52,15 @@ static bool scout_profile_parse_number(const char *text, unsigned *value) {
 /* Version 1 -> 2: the old 16 s default becomes the new 5 s default (an explicit 30/60 s choice
  * is kept). Returns true when the stored blob should be rewritten. */
 static bool scout_profile_config_migrate(scout_profile_config_t *c) {
-    if(c->version!=1) return false;
-    if(c->detection_timeout_s==SCOUT_DETECTION_TIMEOUT_OLD_DEFAULT_S) c->detection_timeout_s=SCOUT_DETECTION_TIMEOUT_DEFAULT_S;
+    if(c->version<1 || c->version>=SCOUT_PROFILE_CONFIG_VERSION) return false;
+    if(c->version==1 && c->detection_timeout_s==SCOUT_DETECTION_TIMEOUT_OLD_DEFAULT_S) c->detection_timeout_s=SCOUT_DETECTION_TIMEOUT_DEFAULT_S;
+    /* Version 3: the old 2-entry default evicted a profile's oldest entry from its 3rd detection on. */
+    if(c->timeline_limit==SCOUT_TIMELINE_LIMIT_OLD_DEFAULT) c->timeline_limit=SCOUT_TIMELINE_LIMIT_DEFAULT;
     c->version=SCOUT_PROFILE_CONFIG_VERSION;
     return true;
 }
 static bool scout_profile_config_valid(const scout_profile_config_t *c) {
-    return (c->version==1 || c->version==SCOUT_PROFILE_CONFIG_VERSION) && c->profile_limit>=1 && c->profile_limit<=24 &&
+    return (c->version>=1 && c->version<=SCOUT_PROFILE_CONFIG_VERSION) && c->profile_limit>=1 && c->profile_limit<=24 &&
         c->timeline_limit>=1 && c->timeline_limit<=48 && !(c->policy & ~15u) &&
         c->retention_days<=3650 && c->min_mhz>=SCOUT_PROFILE_MIN_MHZ && c->max_mhz<=SCOUT_PROFILE_MAX_MHZ && c->min_mhz<=c->max_mhz &&
         scout_profile_timeout_ok(c->detection_timeout_s) &&

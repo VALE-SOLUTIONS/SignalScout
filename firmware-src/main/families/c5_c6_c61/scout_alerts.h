@@ -944,7 +944,7 @@ static void scout_draw_alert_list(void) {
             snprintf(more, sizeof(more), "More  %u/%u", scout_alert_page + 1, scout_alert_pages);
             name = more; break;
         }
-        out[i] = (scout_row_t){name, value, on};
+        out[i] = (scout_row_t){name, value, on,false};
     }
     scout_draw_rows(scout_muted ? "ALERTS  MUTED" : (scout_stealth ? "ALERTS  STEALTH" : "ALERTS"), out, count);
 }
@@ -1150,9 +1150,9 @@ static void scout_draw_alerts(void) {
     static const char *const what[] = {"Everything", "Flash + LED", "Vibrate only", "Repeat, max"};
     const unsigned active = scout_preset_match(scout_alert_setup(), scout_alert_has());
     scout_row_t rows[SCOUT_PRESET_ROWS];
-    for (unsigned p = 0; p < SCOUT_PRESETS; p++) rows[p] = (scout_row_t){names[p], what[p], p == active};
-    rows[SCOUT_PRESET_ROW_TEST] = (scout_row_t){"Test alerts", NULL, false};
-    rows[SCOUT_PRESET_ROW_ADVANCED] = (scout_row_t){active == SCOUT_PRESET_CUSTOM ? "Advanced (custom)" : "Advanced", NULL, false};
+    for (unsigned p = 0; p < SCOUT_PRESETS; p++) rows[p] = (scout_row_t){names[p], what[p], p == active,false};
+    rows[SCOUT_PRESET_ROW_TEST] = (scout_row_t){"Test alerts", NULL, false,false};
+    rows[SCOUT_PRESET_ROW_ADVANCED] = (scout_row_t){active == SCOUT_PRESET_CUSTOM ? "Advanced (custom)" : "Advanced", NULL, false,false};
     scout_draw_rows(scout_muted ? "Alerts  MUTED" : "Alerts", rows, SCOUT_PRESET_ROWS);
 }
 static void scout_alerts_input(int x, int y) {
@@ -1208,7 +1208,7 @@ static void scout_draw_clock(void) {
     else strcpy(text[0], "Not set");
     for (unsigned i = 0; i < SCOUT_CLOCK_ROWS; i++) {
         if (i) snprintf(text[i], sizeof(text[i]), "%02d", parts[i]);
-        rows[i] = (scout_row_t){names[i], text[i], scout_clock_now(now) != 0};
+        rows[i] = (scout_row_t){names[i], text[i], scout_clock_now(now) != 0,false};
     }
     scout_draw_rows("Clock", rows, SCOUT_CLOCK_ROWS);
     scout.last_draw = now;
@@ -1245,7 +1245,7 @@ static void scout_draw_battery(void) {
     else strcpy(text[SCOUT_BATT_SIZE], "Tap to set");
     scout_row_t rows[SCOUT_BATT_ROWS];
     for (unsigned i = 0; i < SCOUT_BATT_ROWS; i++)
-        rows[i] = (scout_row_t){names[i], i == SCOUT_BATT_RESET ? NULL : text[i], true};
+        rows[i] = (scout_row_t){names[i], i == SCOUT_BATT_RESET ? NULL : text[i], true,false};
     scout_draw_rows("Battery", rows, SCOUT_BATT_ROWS);
     scout.last_draw = esp_timer_get_time();
 }
@@ -1273,24 +1273,24 @@ static void scout_draw_settings_page(void) {
         const unsigned count = scout_display_rows(ids);
         for (unsigned i = 0; i < count; i++) {
             switch (ids[i]) {
-            case SCOUT_DISP_BRIGHTNESS: rows[i]=(scout_row_t){"Brightness",scout_profile_config.dim?"Dim":"Full",true};break;
-            case SCOUT_DISP_COLOUR: rows[i]=(scout_row_t){"Color scheme",scout_profile_config.colour_scheme==1?"Amber":scout_profile_config.colour_scheme==2?"Graphite":"Dark",true};break;
-            case SCOUT_DISP_ORIENTATION: rows[i] = (scout_row_t){"Orientation", cyd_landscape() ? "Landscape" : "Portrait", true}; break;
-            case SCOUT_DISP_FLIP: rows[i] = (scout_row_t){"Flip 180", cyd_flipped() ? "On" : "Off", cyd_flipped()}; break;
-            case SCOUT_DISP_MIRROR: rows[i] = (scout_row_t){"Mirror display", cyd_mirrored() ? "On" : "Off", cyd_mirrored()}; break;
-            case SCOUT_DISP_WALLPAPER: rows[i] = (scout_row_t){"Wallpaper", modes[cyd_wallpaper_mode()], true}; break;
-            case SCOUT_DISP_NEXT_IMAGE: rows[i] = (scout_row_t){"Next wallpaper image", NULL, false}; break;
-            case SCOUT_DISP_OPACITY: rows[i] = (scout_row_t){"Button opacity", opacity, true}; break;
-            case SCOUT_DISP_START: rows[i] = (scout_row_t){"Start page", scout_start_pages[scout.start_page].label, true}; break;
-            case SCOUT_DISP_TOUCH_CAL: rows[i] = (scout_row_t){"Calibrate touch", NULL, false}; break;
-            case SCOUT_DISP_SAVER: rows[i] = (scout_row_t){"Battery saver", savers[scout_saver], scout_saver != 0}; break;
-            case SCOUT_DISP_TIMEOUT: rows[i] = (scout_row_t){"Screen timeout", scout_timeout_labels[scout_timeout], scout_timeout != SCOUT_TIMEOUT_OFF}; break;
+            case SCOUT_DISP_BRIGHTNESS: rows[i]=(scout_row_t){"Brightness",scout_profile_config.dim?"Dim":"Full",true,false};break;
+            case SCOUT_DISP_COLOUR: rows[i]=(scout_row_t){"Color scheme",scout_profile_config.colour_scheme==1?"Amber":scout_profile_config.colour_scheme==2?"Graphite":"Dark",true,false};break;
+            case SCOUT_DISP_ORIENTATION: rows[i] = (scout_row_t){"Orientation", cyd_landscape() ? "Landscape" : "Portrait", true,false}; break;
+            case SCOUT_DISP_FLIP: rows[i] = (scout_row_t){"Flip 180", cyd_flipped() ? "On" : "Off", cyd_flipped(),false}; break;
+            case SCOUT_DISP_MIRROR: rows[i] = (scout_row_t){"Mirror display", cyd_mirrored() ? "On" : "Off", cyd_mirrored(),false}; break;
+            case SCOUT_DISP_WALLPAPER: rows[i] = (scout_row_t){"Wallpaper", modes[cyd_wallpaper_mode()], true,false}; break;
+            case SCOUT_DISP_NEXT_IMAGE: rows[i] = (scout_row_t){"Next wallpaper image", NULL, false,false}; break;
+            case SCOUT_DISP_OPACITY: rows[i] = (scout_row_t){"Button opacity", opacity, true,false}; break;
+            case SCOUT_DISP_START: rows[i] = (scout_row_t){"Start page", scout_start_pages[scout.start_page].label, true,false}; break;
+            case SCOUT_DISP_TOUCH_CAL: rows[i] = (scout_row_t){"Calibrate touch", NULL, false,false}; break;
+            case SCOUT_DISP_SAVER: rows[i] = (scout_row_t){"Battery saver", savers[scout_saver], scout_saver != 0,false}; break;
+            case SCOUT_DISP_TIMEOUT: rows[i] = (scout_row_t){"Screen timeout", scout_timeout_labels[scout_timeout], scout_timeout != SCOUT_TIMEOUT_OFF,false}; break;
             case SCOUT_DISP_WAKE_ALERT:
-                rows[i] = (scout_row_t){"Wake on detection", scout_wake_on_alert ? "On" : "Off", scout_wake_on_alert};
+                rows[i] = (scout_row_t){"Wake on detection", scout_wake_on_alert ? "On" : "Off", scout_wake_on_alert,false};
                 break;
-            case SCOUT_DISP_BATTERY: rows[i] = (scout_row_t){"Battery", NULL, false}; break;
-            case SCOUT_DISP_CLOCK: rows[i] = (scout_row_t){"Clock", NULL, false}; break;
-            case SCOUT_DISP_USB_LOG: rows[i] = (scout_row_t){"USB serial", scout_usb_log ? "On" : "Off", scout_usb_log}; break;
+            case SCOUT_DISP_BATTERY: rows[i] = (scout_row_t){"Battery", NULL, false,false}; break;
+            case SCOUT_DISP_CLOCK: rows[i] = (scout_row_t){"Clock", NULL, false,false}; break;
+            case SCOUT_DISP_USB_LOG: rows[i] = (scout_row_t){"USB serial", scout_usb_log ? "On" : "Off", scout_usb_log,false}; break;
             }
         }
         scout_draw_rows("Display", rows, count);
@@ -1303,9 +1303,9 @@ static void scout_draw_settings_page(void) {
         scout_row_t rows[SCOUT_SIG_ROWS];
         const unsigned n = scout_signal_rows(ids);
         for (unsigned i = 0; i < n; i++) {
-            if (ids[i] == SCOUT_SIG_RESCAN) rows[i] = (scout_row_t){"Auto rescan", scout.auto_rescan ? "On" : "Off", scout.auto_rescan};
-            else if (ids[i] == SCOUT_SIG_LOG) rows[i] = (scout_row_t){"SmartAudio log", scout_smartaudio_auto() ? "Auto" : "Manual", true};
-            else rows[i] = (scout_row_t){calibrate, NULL, false};
+            if (ids[i] == SCOUT_SIG_RESCAN) rows[i] = (scout_row_t){"Auto rescan", scout.auto_rescan ? "On" : "Off", scout.auto_rescan,false};
+            else if (ids[i] == SCOUT_SIG_LOG) rows[i] = (scout_row_t){"SmartAudio log", scout_smartaudio_auto() ? "Auto" : "Manual", true,false};
+            else rows[i] = (scout_row_t){calibrate, NULL, false,false};
         }
         scout_draw_rows(scout_kind_names[scout_settings_kind], rows, n);
         return;

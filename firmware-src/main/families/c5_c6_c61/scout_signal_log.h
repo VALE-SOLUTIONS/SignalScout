@@ -314,6 +314,16 @@ static void scout_log_lost(unsigned kind, unsigned mhz, int64_t now) {
     scout_log_dirty = scout_log_urgent = true;
 }
 
+/* Receiver-side "no sync/hits right now" hints close a timeline entry only once the Detection
+ * Timeout has passed since the last detection; scout_log_expire() closes it at last-seen + timeout. */
+static void scout_log_lost_timeout(unsigned kind, unsigned mhz, int64_t now) {
+    const unsigned index = scout_log_find_profile(kind, mhz);
+    if (index == scout_log.profile_count) return;
+    if (scout_log_live && scout_log_live[index].active &&
+        now - scout_log_live[index].seen < (int64_t)scout_profile_config.detection_timeout_s*1000000) return;
+    scout_log_lost(kind, mhz, now);
+}
+
 /* Normalized receiver display scale, not a calibrated cross-radio power measurement. */
 static unsigned scout_log_strength_percent(unsigned kind, int32_t strength) {
     if (strength==SCOUT_LOG_NO_LEVEL) return 0;

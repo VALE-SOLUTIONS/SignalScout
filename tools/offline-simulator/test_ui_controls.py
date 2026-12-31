@@ -487,14 +487,104 @@ class RevisedUI(Base):
         self.click('open-log'); self.click('log-r4'); self.click('profile-timeline')
         expect(p.locator('#screen .screen-header h2')).to_have_text('Timeline')
         self.assertEqual(p.locator('#screen .content button').count(), 0)
-        lines = p.locator('#timeline-list > div').all_inner_texts()
-        self.assertEqual([l.split(' ')[0] for l in lines], ['Spotted', 'Lost', 'Spotted', 'Lost'])
-        for l in lines:
+        names = p.locator('#timeline-list > .row strong').all_inner_texts()
+        self.assertEqual(names, ['Spotted', 'Lost', 'Spotted', 'Lost'])
+        for l in p.locator('#timeline-list > .row span').all_inner_texts():
             self.assertNotIn(',', l)
-        pad = p.locator('#timeline-list .lost').first.evaluate('e=>getComputedStyle(e).paddingLeft')
-        font = p.locator('#timeline-list .lost').first.evaluate('e=>{const c=document.createElement("span");c.style.cssText="position:absolute;visibility:hidden;width:1ch";e.appendChild(c);const w=c.getBoundingClientRect().width;c.remove();return w}')
-        self.assertAlmostEqual(float(pad[:-2]), font, delta=1.5)    # one character
-        self.assertEqual(p.locator('#timeline-list .spotted').first.evaluate('e=>getComputedStyle(e).paddingLeft'), '0px')
+        pad = p.locator('#timeline-list .lost strong').first.evaluate('e=>getComputedStyle(e).paddingLeft')
+        font = p.locator('#timeline-list .lost strong').first.evaluate('e=>{const c=document.createElement("span");c.style.cssText="position:absolute;visibility:hidden;width:1ch";e.appendChild(c);const w=c.getBoundingClientRect().width;c.remove();return w}')
+        self.assertAlmostEqual(float(pad[:-2]), font, delta=1.5)    # one character, on the NAME
+        self.assertEqual(p.locator('#timeline-list .spotted strong').first.evaluate('e=>getComputedStyle(e).paddingLeft'), '0px')
+
+    def timeline_geometry(self, frame_width):
+        p = self.page
+        p.evaluate(f'document.querySelector(".frame").style.width="{frame_width}px";window.dispatchEvent(new Event("resize"))')
+        p.wait_for_timeout(100)
+        return p.evaluate('''() => [...document.querySelectorAll('#timeline-list > .row')].map(r => {
+            const n = r.querySelector('strong').getBoundingClientRect(), v = r.querySelector('span').getBoundingClientRect(),
+                  l = r.querySelector('.rule').getBoundingClientRect(), rr = r.getBoundingClientRect();
+            return {lost: r.classList.contains('lost'), stacked: r.classList.contains('stacked'), nx: n.left - rr.left + parseFloat(getComputedStyle(r.querySelector('strong')).paddingLeft), nr: n.right,
+                    ny: n.top, vx: v.left - rr.left + parseFloat(getComputedStyle(r.querySelector('span')).paddingLeft), vl: v.left, vr: v.right, vy: v.top, nb: n.bottom, ruleShown: getComputedStyle(r.querySelector('.rule')).display !== 'none',
+                    lx: l.left, lr: l.right, color: getComputedStyle(r.querySelector('span')).color, ncolor: getComputedStyle(r.querySelector('strong')).color, rowRight: rr.right};
+        })''')
+
+    def test_timeline_rows_inline_and_stacked_layout(self):
+        p = self.page
+        p.evaluate('observe("r4");const e=log[0];e.timeline=[{start:Date.now()-5000,end:Date.now()-2000},{start:Date.now()-9000,end:Date.now()-7000}];persist()')
+        self.click('open-log'); self.click('log-r4'); self.click('profile-timeline')
+        # Wide: inline. The divider starts after the name and ends before the value, with small gaps; value greyer than the name.
+        for r in self.timeline_geometry(350):
+            self.assertFalse(r['stacked'])
+            self.assertTrue(r['ruleShown'])
+            self.assertGreaterEqual(r['lx'], r['nr'] - 1)
+            self.assertLessEqual(r['lr'], r['vl'] + 1)
+            self.assertGreater(r['vl'] - r['lr'] + r['lx'] - r['nr'], -1)
+            self.assertAlmostEqual(r['vy'], r['ny'], delta=6)             # same line
+            self.assertNotEqual(r['color'], r['ncolor'])
+        # Narrow (100 and 160 px wide screens): value on its own line under the name, indented, no divider.
+        for width in (114, 134):   # 100 and 120 px screens (the time text is short, so 160 px still fits inline)
+            rows = self.timeline_geometry(width)
+            self.assertTrue(all(r['stacked'] for r in rows), (width, rows))
+            for r in rows:
+                self.assertFalse(r['ruleShown'])
+                self.assertGreater(r['vy'], r['nb'] - 2)                  # second line
+                self.assertGreater(r['vx'], r['nx'] + 4)                  # indented beyond the name
+            spotted = [r for r in rows if not r['lost']][0]
+            lost = [r for r in rows if r['lost']][0]
+            # Lost name is indented one character beyond Spotted, and its value further still.
+            self.assertGreater(lost['vx'], lost['nx'])
+            self.assertGreater(lost['vx'], spotted['vx'])
+            ln = p.evaluate('(() => { const s=document.querySelector("#timeline-list .lost strong"); return s.getBoundingClientRect().left - s.closest(".row").getBoundingClientRect().left + parseFloat(getComputedStyle(s).paddingLeft); })()')
+            self.assertGreater(ln, spotted['nx'])
+
+    def test_home_strength_under_icon_and_labels_hug_icon(self):
+        p = self.page
+        self.seed()
+        p.wait_for_timeout(150)
+        for width in (350, 240, 174, 114):
+            p.evaluate(f'document.querySelector(".frame").style.width="{width}px";window.dispatchEvent(new Event("resize"))')
+            p.wait_for_timeout(120)
+            icon = p.locator('.current-summary .home-strength').bounding_box()
+            level = p.locator('#home-level').bounding_box()
+            text_box = p.evaluate('(() => { const e=document.querySelector("#home-level"); const r=document.createRange(); r.selectNodeContents(e); const b=r.getBoundingClientRect(); return {x:b.x,y:b.y,w:b.width,h:b.height}; })()')
+            # raw strength sits directly under the icon (tight gap) and is centred on it
+            self.assertGreaterEqual(text_box['y'], icon['y'] + icon['height'] - 1)
+            self.assertLessEqual(text_box['y'] - (icon['y'] + icon['height']), 6)
+            self.assertAlmostEqual(text_box['x'] + text_box['w'] / 2, icon['x'] + icon['width'] / 2, delta=3)
+            # type labels stay within the icon's vertical extent (small tolerance)
+            items = p.locator('.current-summary .bullets i')
+            for i in range(items.count()):
+                el = items.nth(i)
+                if el.evaluate('e=>e.style.display') == 'none':
+                    continue
+                b = el.bounding_box()
+                self.assertGreaterEqual(b['y'], icon['y'] - 4, width)
+                self.assertLessEqual(b['y'] + b['height'], icon['y'] + icon['height'] + 4, width)
+
+    def test_signals_rows_rotated_icon_with_strength_underneath(self):
+        p = self.page
+        self.seed()
+        self.click('open-signals')
+        for width in (350, 240, 174, 114):
+            p.evaluate(f'document.querySelector(".frame").style.width="{width}px";window.dispatchEvent(new Event("resize"))')
+            p.wait_for_timeout(120)
+            rows = p.locator('#screen .signal-type')
+            self.assertEqual(rows.count(), 10)
+            for i in range(rows.count()):
+                row = rows.nth(i)
+                self.assertIn('matrix(0, 1, -1, 0', row.locator('svg.wifi').evaluate('e=>getComputedStyle(e).transform'))   # clockwise, like Home
+                rb = row.bounding_box(); ib = row.locator('.sig-wifi').bounding_box(); lb = row.locator('.level').bounding_box()
+                self.assertGreaterEqual(lb['y'], ib['y'] + ib['height'] - 1)            # readout under the icon
+                self.assertLessEqual(lb['y'] + lb['height'], rb['y'] + rb['height'] + 1)  # no overflow of the row
+                self.assertGreaterEqual(ib['y'], rb['y'] - 1)
+                nb = row.locator('.sig-text').bounding_box()
+                self.assertLessEqual(nb['x'] + min(nb['width'], 1), lb['x'] + lb['width'])   # sanity
+                if nb['width'] > 0:
+                    self.assertFalse(nb['x'] < lb['x'] + lb['width'] and lb['x'] < nb['x'] + nb['width'] and nb['y'] < lb['y'] + lb['height'] and lb['y'] < nb['y'] + nb['height'], (width, i))
+            nulls = row.locator('.level').evaluate_all('es=>es.length')
+            self.assertGreaterEqual(nulls, 1)
+        texts = p.locator('#screen .signal-type .level').all_inner_texts()
+        self.assertEqual(len(texts), 10)
 
     def test_detection_bands_range_timeout_exact_entry(self):
         p = self.page

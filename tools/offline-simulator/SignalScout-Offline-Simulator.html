@@ -245,9 +245,25 @@
     .row span { text-align:right;overflow-wrap:anywhere; }
     .row .rule { flex:1 1 .8em;min-width:.8em;align-self:flex-end;border-bottom:1px solid #607086;margin:0 .1em .38em .1em; }
     .row.plain { background:none !important;border:0 !important;padding-block:.25em; }
-    .timeline-list { display:grid;gap:.2em;font-size:.9em; }
-    .timeline-list .lost { padding-left:1ch; }
+    .timeline-list { display:grid;grid-template-columns:minmax(0,1fr);gap:.2em;font-size:.9em; }
     @container (max-width:240px) { .row { flex-wrap:wrap; } .row span { width:100%;text-align:left; } .row .rule { display:none; } }
+    /* Timeline rows reuse the profile label/value row. They stay inline (name, divider, value) while name + value + a minimum
+       divider fit (layoutRows toggles .stacked, like the firmware); otherwise the value goes under the name, indented, and greyed. */
+    .row.info.tl { flex-wrap:nowrap;min-width:0; }
+    .row.info.tl span { width:auto;text-align:right;color:#91a1b6;white-space:nowrap; }
+    .row.info.tl .rule { display:block; }
+    .row.info.tl.lost strong { padding-left:1ch; }
+    .row.info.tl.stacked { flex-wrap:wrap; }
+    .row.info.tl.stacked span { width:100%;text-align:left;padding-left:.8em; }
+    .row.info.tl.stacked.lost span { padding-left:calc(1ch + .8em); }
+    .row.info.tl.stacked .rule { display:none; }
+    /* Signals menu: rotated strength icon with its raw strength directly beneath it. */
+    .signal-type { min-height:4.4em !important; }
+    .sig-icon { display:flex;flex-direction:column;align-items:center;gap:.1em;margin-left:auto;flex-shrink:0;max-width:60%; }
+    .sig-wifi { position:relative;display:block;width:1.8em;height:2em; }
+    .sig-wifi .wifi { position:absolute;left:50%;top:50%;width:2em;height:1.8em;margin:-.9em 0 0 -1em;transform:rotate(90deg); }
+    .sig-icon .level { white-space:nowrap;line-height:1.1;text-align:center; }
+    .home-level { bottom:auto;line-height:1.1; }
     .content { scrollbar-width:thin;scrollbar-color:#607086 transparent; }
   </style>
 </head>
@@ -371,17 +387,27 @@
     return { ...base, click: part.addon === "buzzer", vibe: part.addon === "motor", sd: part.addon !== "buzzer" };
   };
   function profileDefaults(board=settings.board) {
-    return {version:1,profileLimit:profiles[board].psram?24:12,timelineLimit:2,policy:0,retention:0,min:5362,max:5945,timeout:5,enabled:15,bands:3,dim:false,scheme:0,colours:{},ignored:[]};
+    return {version:3,profileLimit:profiles[board].psram?24:12,timelineLimit:profiles[board].psram?16:8,policy:0,retention:0,min:5362,max:5945,timeout:5,enabled:15,bands:3,dim:false,scheme:0,colours:{},ignored:[]};
   }
   function validProfile(c) {
-    return c && c.version===1 && Number.isInteger(c.profileLimit)&&c.profileLimit>=1&&c.profileLimit<=24
+    return c && Number.isInteger(c.version) && c.version>=1 && c.version<=3 && Number.isInteger(c.profileLimit)&&c.profileLimit>=1&&c.profileLimit<=24
       &&Number.isInteger(c.timelineLimit)&&c.timelineLimit>=1&&c.timelineLimit<=48
       &&Number.isInteger(c.policy)&&c.policy>=0&&c.policy<=15&&Number.isInteger(c.retention)&&c.retention>=0&&c.retention<=3650
       &&Number.isInteger(c.min)&&Number.isInteger(c.max)&&c.min>=5362&&c.max<=5945&&c.min<=c.max&&Number.isInteger(c.timeout)&&c.timeout>=3&&c.timeout<=120
       &&Number.isInteger(c.enabled)&&c.enabled>=0&&c.enabled<=15&&Number.isInteger(c.bands)&&c.bands>=0&&c.bands<=3
       &&typeof c.dim==='boolean'&&[0,1,2].includes(c.scheme);
   }
-  settings.profile=validProfile(saved.profile)?{...profileDefaults(),...saved.profile}:profileDefaults();
+  /* Saved config migration (mirrors scout_profile_config_migrate): v1 timeout 16 -> 5; v1/v2 timeline limit 2 (old default,
+     which evicted a profile's oldest entry from its 3rd detection) -> new default; any other saved value is kept. */
+  function migrateProfile(c) {
+    if(c.version<3){
+      if(c.version===1 && c.timeout===16)c.timeout=5;
+      if(c.timelineLimit===2)c.timelineLimit=profileDefaults().timelineLimit;
+      c.version=3;
+    }
+    return c;
+  }
+  settings.profile=validProfile(saved.profile)?migrateProfile({...profileDefaults(),...saved.profile}):profileDefaults();
   /* Authorized-device registry (demo data only): up to 8 entries with opaque 8-hex ids; a stored list that is not valid reads as empty. */
   const AUTH_CAP=8;
   const validAuth=a=>Array.isArray(a)&&a.length<=AUTH_CAP&&a.every(d=>d&&/^[0-9A-F]{8}$/.test(d.id)&&typeof d.label==='string'&&d.label.length<=15&&Number.isFinite(d.added)&&Number.isFinite(d.seen))&&new Set(a.map(d=>d.id)).size===a.length;
@@ -417,7 +443,7 @@
     return row('Max Signal Profiles',log.length+' / '+c.profileLimit,'cfg-profileLimit')
       +row('Max Profile Log Size',c.timelineLimit+' entries / profile','cfg-timelineLimit')
       +row('Device Storage Usage / Total',new Blob([JSON.stringify({settings,log,references})]).size+' / 32768 simulated bytes','none')
-      +row('Shared timeline pool',used+' / 48 events','none')+'<p class="reading">Simulated NVS capacity, not browser quota or removable SD storage.</p>';
+      +row('Timeline entries (max pool 48)',used+' / '+Math.min(48,c.profileLimit*c.timelineLimit)+' events','none')+'<p class="reading">Simulated NVS capacity, not browser quota or removable SD storage.</p>';
   }
   function securityPage() {
     const c=settings.profile;
@@ -500,7 +526,7 @@
     else if(action.startsWith('band-'))c.bands^=Number(action.slice(5));
     else if(action==='cfg-retention')c.retention=({0:7,7:30,30:90})[c.retention]||0;
     else if(action==='cfg-profileLimit'){const order=[6,12,24],start=order.indexOf(c.profileLimit);let n=c.profileLimit;for(let i=1;i<=order.length;i++){const cand=order[(start+i)%order.length];if(cand>=log.length){n=cand;break;}}if(n===c.profileLimit)toast('Forget profiles before lowering');else c.profileLimit=n;}
-    else if(action==='cfg-timelineLimit')c.timelineLimit=({2:4,4:8,8:16,16:48})[c.timelineLimit]||2;
+    else if(action==='cfg-timelineLimit'){c.timelineLimit=({2:4,4:8,8:16,16:48})[c.timelineLimit]||2;if(c.profileLimit*c.timelineLimit>48)toast('Shared pool holds 48 entries total');}
     else if(action==='cfg-dim')c.dim=!c.dim;
     else if(action==='cfg-gauge')settings.gauge=!settings.gauge;
     else if(action==='cfg-scheme')c.scheme=(c.scheme+1)%3;
@@ -763,17 +789,31 @@
     const icon=sum.querySelector('.home-strength'),items=[...sum.querySelectorAll('.bullets i')];
     const sr=sum.getBoundingClientRect(),ir=icon.getBoundingClientRect();
     if(!sr.width||!items.length)return;
+    const lvl=sum.querySelector('.home-level');   /* raw strength: directly under the (rotated) icon, 2 px gap */
+    if(lvl)lvl.style.top=(ir.bottom-sr.top+2)+'px';
     const cs=getComputedStyle(sum),fs=parseFloat(cs.fontSize)*.8,font=fs+'px '+cs.fontFamily,line=fs*1.45;
-    const rows=Math.max(1,Math.floor((sr.height-4)/line)),dot=fs*1.4;
+    /* Labels hug the icon's vertical extent: tight columns (left, then right) centred on the icon, never taller than it. */
+    const iconCy=(ir.top+ir.bottom)/2-sr.top;
+    const rows=Math.max(1,Math.floor((ir.height+2)/line)),dot=fs*1.4;
+    const leftN=Math.min(items.length,rows),rightN=Math.min(items.length-leftN,rows);
     const leftRoom=ir.left-sr.left-8-4-dot,rightRoom=sr.right-ir.right-8-4-dot,rightX=ir.right-sr.left+8;
     items.forEach((el,i)=>{
       const right=i>=rows,row=right?i-rows:i;
-      el.style.display=row>=rows?'none':'';
-      el.style.left=(right?rightX:8)+'px';el.style.top=(2+row*line)+'px';
+      el.style.display=i>=leftN+rightN?'none':'';
+      el.style.left=(right?rightX:8)+'px';el.style.top=(iconCy-(right?rightN:leftN)*line/2+row*line)+'px';
       el.querySelector('.lbl').textContent=typeLabel(el.dataset.label,right?rightRoom:leftRoom,font);
     });
   }
-  window.addEventListener('resize',()=>{if(state.page==='menu')layoutBullets();});
+  /* Timeline rows: inline while name + value + a minimum divider and margins (40 px, firmware: 60) fit the row, otherwise stacked. */
+  function layoutRows() {
+    for(const r of screen.querySelectorAll('.row.info.tl')){
+      r.classList.remove('stacked');
+      const n=r.querySelector('strong'),v=r.querySelector('span'),cs=getComputedStyle(r);
+      const room=r.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight);
+      if(n.getBoundingClientRect().width+v.getBoundingClientRect().width+40>room)r.classList.add('stacked');
+    }
+  }
+  window.addEventListener('resize',()=>{if(state.page==='menu')layoutBullets();layoutRows();});
   function updateMenuReadings() {
     for (const card of screen.querySelectorAll("[data-menu-card]")) {
       const reading = menuReadings(card.dataset.menuCard);
@@ -798,7 +838,7 @@
   /* Home: white strength icon, rotated 90° clockwise (CSS) and centred; coloured bullets run left to right. */
   const homeStrength = percent => wifi(percent,'#ffffff').replace('class="wifi"','class="wifi home-strength"');
   function signalsPage() {
-    return currentTypes().map(t=>button(`<span class="sig-text"><strong>${t.label}</strong><span class="level" data-null="${!t.active}">${t.text}</span></span>${wifi(t.percent,t.color)}`, 'type-'+t.id,`class="row signal-type" data-type="${t.id}" data-active="${t.active}" style="--signal:${t.color};color:${t.color}"`)).join('');
+    return currentTypes().map(t=>button(`<span class="sig-text"><strong>${t.label}</strong></span><span class="sig-icon"><span class="sig-wifi">${wifi(t.percent,t.color)}</span><span class="level" data-null="${!t.active}">${t.text}</span></span>`, 'type-'+t.id,`class="row signal-type" data-type="${t.id}" data-active="${t.active}" style="--signal:${t.color};color:${t.color}"`)).join('');
   }
   function menu() {
     const types=currentTypes(),top=types[0];
@@ -907,7 +947,7 @@
     }
     const rows = [];
     for (const entry of log) {
-      const intervals = entry.timeline?.length ? entry.timeline : [{ start: entry.first, end: entry.lost }];
+      const intervals = entry.timeline||[];
       intervals.forEach((iv, index) => rows.push({ entry, start: iv.start, end: iv.end, key: `${entry.id}:${index}`, index }));
     }
     return rows.sort((a, b) => b.start - a.start);
@@ -920,7 +960,7 @@
         const id=entry.id, sample=examples[id];
         if(state.profileView==='name')return `<label>Name (24 characters)<input id="profile-name" maxlength="24" value="${escapeHTML(entry.name||'')}"></label><div class="pair">${button('Save','profile-save')}${button('Cancel','profile-cancel')}</div>`;
         const heading=`${entry.name?`<p class="profile-title">${escapeHTML(entry.name)}</p>`:''}<p class="reading">${logTitle(id)} · ${sample.mhz||2402} MHz</p>`;
-        if(state.profileView==='timeline')return entry.timeline.length?'<div class="timeline-list" id="timeline-list">'+entry.timeline.map(iv=>`<div class="spotted">Spotted ${nullable(iv.start)}</div>`+(iv.end?`<div class="lost">Lost ${nullable(iv.end)}</div>`:'')).join('')+'</div>':'<p>No timeline entries</p>';
+        if(state.profileView==='timeline')return entry.timeline.length?'<div class="timeline-list" id="timeline-list">'+entry.timeline.map(iv=>row('Spotted',nullable(iv.start),'none').replace('class="row info"','class="row info tl spotted"')+(iv.end?row('Lost',nullable(iv.end),'none').replace('class="row info"','class="row info tl lost"'):'')).join('')+'</div>':'<p>No timeline entries</p>';
         const start=entry.timeline[0]?.start||0;
         const info=(label,value)=>row(label,value??'Null','none');
         return heading+info('Signal Type',sample.label)+info('First Detected',nullable(entry.first))
@@ -1025,6 +1065,7 @@
     else if (focused?.id) $(focused.id)?.focus({ preventScroll: true });
     if(!profile().touch&&rowPages.includes(page))focusRows();
     if (page === "menu") { updateMenuReadings(); layoutBullets(); }
+    layoutRows();
     audioControls();
     paint();
   }

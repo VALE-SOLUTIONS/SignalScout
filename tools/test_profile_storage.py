@@ -30,11 +30,15 @@ int main(void){
     /* Version-1 configs: the old 16 s default becomes 5 s once and is rewritten; an explicit 30 s stays; a v2 16 s stays. */
     stored=scout_profile_config_defaults(100000,16000);stored.version=1;stored.detection_timeout_s=16;read_error=0;
     unsigned w=writes;scout_profile_storage_load();
-    assert(scout_profile_config.version==2 && scout_profile_config.detection_timeout_s==5 && writes==w+1 && stored.version==2 && stored.detection_timeout_s==5);
+    assert(scout_profile_config.version==3 && scout_profile_config.detection_timeout_s==5 && writes==w+1 && stored.version==3 && stored.detection_timeout_s==5);
     stored.version=1;stored.detection_timeout_s=30;w=writes;scout_profile_storage_load();
-    assert(scout_profile_config.detection_timeout_s==30 && stored.version==2 && writes==w+1);
+    assert(scout_profile_config.detection_timeout_s==30 && stored.version==3 && writes==w+1);
     stored.version=2;stored.detection_timeout_s=16;w=writes;scout_profile_storage_load();
-    assert(scout_profile_config.detection_timeout_s==16 && writes==w);
+    assert(scout_profile_config.detection_timeout_s==16 && writes==w+1 && stored.version==3);   /* v2 -> v3 rewrite keeps the explicit 16 s */
+    stored=scout_profile_config_defaults(100000,16000);stored.version=2;stored.timeline_limit=2;w=writes;scout_profile_storage_load();   /* old entries default -> 16, once */
+    assert(scout_profile_config.timeline_limit==16 && stored.version==3 && stored.timeline_limit==16 && writes==w+1);
+    stored.version=2;stored.timeline_limit=4;w=writes;scout_profile_storage_load();assert(scout_profile_config.timeline_limit==4 && writes==w+1);   /* other values kept */
+    stored.version=3;stored.timeline_limit=2;w=writes;scout_profile_storage_load();assert(scout_profile_config.timeline_limit==2 && writes==w);   /* explicit choice at v3 kept, no rewrite */
     assert(!erases && !restarts); /* Reading/saving policy never executes a policy. */
     scout_profile_config=scout_profile_config_defaults(100000,16000);scout_profile_config.retention_days=7;
     const uint32_t base=CLOCK_EARLIEST+100u*86400u;

@@ -223,6 +223,41 @@ class ProfileUI(unittest.TestCase):
         self.assertTrue(p.evaluate('validProfile(settings.profile)'))
         self.assertEqual(p.evaluate('log.find(e=>e.id==="o4")?.name'),'Named O4')
 
+    def test_timeline_defaults_migration_and_every_cycle_makes_an_entry(self):
+        p=self.page
+        # Defaults: never the old 2-entry limit that made one entry hop to the top.
+        self.assertEqual(p.evaluate('profileDefaults("cyd").timelineLimit'),p.evaluate('profiles.cyd.psram?16:8'))
+        self.assertEqual(p.evaluate('profileDefaults().version'),3)
+        self.assertGreaterEqual(p.evaluate('settings.profile.timelineLimit'),8)
+        # Migration: the old default 2 moves once to the new default, any other saved value is kept.
+        p.evaluate('settings.profile={...profileDefaults(),version:2,timelineLimit:2};persist()');p.reload()
+        self.assertEqual(p.evaluate('settings.profile.timelineLimit'),p.evaluate('profileDefaults().timelineLimit'))
+        self.assertEqual(p.evaluate('settings.profile.version'),3)
+        p.evaluate('settings.profile={...profileDefaults(),version:2,timelineLimit:4};persist()');p.reload()
+        self.assertEqual(p.evaluate('settings.profile.timelineLimit'),4)
+        p.evaluate('settings.profile={...profileDefaults(),version:3,timelineLimit:2};persist()');p.reload()
+        self.assertEqual(p.evaluate('settings.profile.timelineLimit'),2)   # an explicit choice at the current version
+        p.evaluate('settings.profile=profileDefaults();persist()');p.reload()
+        # Six detect / silent >= timeout / detect cycles -> six Spotted/Lost entries, newest first.
+        p.evaluate('observe("r4")')
+        p.evaluate('''(() => { const e=log[0], T=settings.profile.timeout*1000;
+          state.seen={};for(const k of Object.keys(state.on))state.on[k]=false;e.timeline=[{start:e.last,end:0}]; let t=e.last;
+          for(let n=0;n<5;n++){
+            expireProfiles(t+T-1);                      // gap shorter than the timeout: still one continuous entry
+            if(e.lost||!e.timeline[0]||e.timeline[0].end)throw new Error('closed early');
+            e.last=t; expireProfiles(t+T);              // gap of exactly the timeout: Lost
+            if(!e.lost||!e.timeline[0].end)throw new Error('not lost at exactly the timeout');
+            t+=T+1000; e.last=t; e.lost=0; e.timeline.unshift({start:t,end:0});
+            while(e.timeline.length>settings.profile.timelineLimit)e.timeline.pop();
+          }
+          e.last=t;expireProfiles(t+T); })()''')
+        self.assertEqual(p.evaluate('log[0].timeline.length'),6)
+        starts=p.evaluate('log[0].timeline.map(iv=>iv.start)')
+        self.assertEqual(starts,sorted(starts,reverse=True))
+        # observe() itself adds a new entry once the previous one was closed, without trimming at default limits.
+        p.evaluate('log.length=0;for(let n=0;n<6;n++){observe("r4");log[0].timeline.forEach(iv=>{if(!iv.end)iv.end=iv.start+1});log[0].lost=1}')
+        self.assertEqual(p.evaluate('log[0].timeline.length'),6)
+
 if __name__ == '__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--html',type=Path)

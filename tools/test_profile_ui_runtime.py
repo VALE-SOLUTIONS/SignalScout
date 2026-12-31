@@ -189,12 +189,12 @@ int main(void) {
     {unsigned left=0,right=0,rotated=0,upright=0;
      for(unsigned i=0;i<nlabels;i++)for(unsigned k=0;k<10;k++)if(type_of(labels[i].text)==(int)k){if(labels[i].x<120)left++;else right++;}
      for(unsigned i=0;i<nfills;i++)if(fills[i].c==white){if(fills[i].w==2&&fills[i].h==1)rotated++;if(fills[i].w==1&&fills[i].h==2)upright++;}
-     assert(left==9 && right==1 && rotated>0 && !upright);}
+     assert(left==3 && right==3 && rotated>0 && !upright);}   /* radius 26 (drawn span 44 px): 3 rows of 12 px per side; the others are limited, never a taller stack */
     clear_rec();scout_draw_home(now);
     /* Type names (not just dots) beside the icon, raw strength of the strongest signal under it, formatted like Highest Strength. */
     {scout_type_reading_t t[10];scout_log_type_readings(now,t);char want[40];snprintf(want,40,"%+ld %s",(long)t[0].strength,scout_log_strength_unit(t[0].kind));
      assert(t[0].active && has_label(want) && label_font(want)==CYD_FONT_SMALL && abs(label_x(want)+(int)strlen(want)*6/2-120)<=1);
-     for(unsigned k=0;k<10;k++){bool act=false;for(unsigned i=0;i<10;i++)if(t[i].kind==k&&t[i].active)act=true;{char b[24];bool any=false;for(int r=1;r<=3;r++){any|=has_label(scout_type_label(b,k,rung_px(k,r)));}assert(any==act);}}
+     for(unsigned k=0;k<10;k++){bool act=false;for(unsigned i=0;i<10;i++)if(t[i].kind==k&&t[i].active)act=true;{char b[24];bool any=false;for(int r=1;r<=3;r++){any|=has_label(scout_type_label(b,k,rung_px(k,r)));}assert(!any||act);}   /* never an inactive type; at most the 8 that fit the icon span are drawn */}
      assert(has_label("Analog video") && has_label("Rem ID Wi Fi"));   /* the full name when it fits, otherwise the next rung down */
      {/* The label ladder: full name -> each word cut to 3 letters -> first letters. Every rung unique across the ten types. */
       static const char *const r1[]={"Analog video","Digital signal","Likely DJI O4","Likely Avatar","Likely ExpressLRS","Likely DJI control","Remote ID / Wi-Fi","Remote ID / Bluetooth","DJI-like link","Drone name match"};
@@ -220,6 +220,20 @@ int main(void) {
        if(type || strstr(labels[i].text,"dB")){assert(labels[i].x>=0 && labels[i].x+len<=width);}
        if(type && labels[i].x<width/2){assert(labels[i].x+len<=width/2-4);}}}
      width=240;height=320;
+     {/* Layout revision: raw strength directly under the icon (tight gap, centred on it); type labels hug the icon's vertical span. */
+      const int sw[]={240,172,160,100},sh[]={320,320,80,320};
+      for(unsigned w=0;w<4;w++){width=sw[w];height=sh[w];clear_rec();scout_draw_home(now);
+       int top_y=9999,bot_y=-9999,min_x=9999,max_x=-9999;
+       for(unsigned i=0;i<nfills;i++)if(fills[i].c==white&&fills[i].w==2&&fills[i].h==1){if(fills[i].y<top_y)top_y=fills[i].y;if(fills[i].y+1>bot_y)bot_y=fills[i].y+1;if(fills[i].x<min_x)min_x=fills[i].x;if(fills[i].x+2>max_x)max_x=fills[i].x+2;}
+       assert(bot_y>top_y);
+       for(unsigned i=0;i<nlabels;i++){
+        if(strstr(labels[i].text,"dB") && labels[i].fg==white){   /* strength readout: just below the icon, centred on it */
+         assert(labels[i].y>=bot_y && labels[i].y-bot_y<=3);
+         assert(abs(labels[i].x+(int)strlen(labels[i].text)*6/2-width/2)<=1);}
+        else if(type_of(labels[i].text)>=0 && labels[i].fg!=white){   /* labels stay within the icon's vertical extent */
+         assert(labels[i].y>=top_y-2 && labels[i].y+10<=bot_y+2);}
+       }}
+      width=240;height=320;}
      /* Idle: no type names and no strength text. */
      scout_log_live_clear();clear_rec();scout_draw_home(now);
      assert(!has_label(want) && !has_label("Null") && !has_label("Analog") && !has_label_prefix("+"));
@@ -233,6 +247,26 @@ int main(void) {
      {unsigned nulls=0;for(unsigned i=0;i<nlabels;i++)if(!strcmp(labels[i].text,"Null")){nulls++;assert(labels[i].fg==CYD_RGB(100,108,116));}assert(nulls==scout_profile_visible());}
      for(unsigned k=0;k<10;k++)scout_log_record(k,(k<4||k==8)?5800:2440,k==5?-50:30,now);
      width=172;clear_rec();scout_profile_signals_draw(now);for(unsigned i=0;i<nlabels;i++){assert(labels[i].x+(int)strlen(labels[i].text)*6<=width);}width=240;
+     {/* Signals rows: rotated icon, raw strength directly under it, icon + text inside the row, no overlap with the name, 100-240 px wide. */
+      const int sw[]={240,172,160,100};
+      for(int act=1;act>=0;act--){if(!act)scout_log_live_clear();
+       for(unsigned w=0;w<4;w++){width=sw[w];height=320;scout.ui_scroll=0;clear_rec();scout_profile_signals_draw(now);
+        const int top=scout_profile_top(),pitch=scout_profile_pitch();
+        for(unsigned r=0;r<scout_profile_visible();r++){
+         const int y0=top+(int)r*pitch,y1=y0+pitch-4;int it=9999,ib=-9999,ix0=9999,ix1=-9999;bool up=false;
+         for(unsigned i=0;i<nfills;i++)if(fills[i].y>=y0&&fills[i].y<y1&&fills[i].x>=width/2){
+          if(fills[i].w==2&&fills[i].h==1){if(fills[i].y<it)it=fills[i].y;if(fills[i].y+1>ib)ib=fills[i].y+1;if(fills[i].x<ix0)ix0=fills[i].x;if(fills[i].x+2>ix1)ix1=fills[i].x+2;}
+          if(fills[i].w==1&&fills[i].h==2)up=true;}
+         assert(ib>it && !up && it>=y0 && ib<=y1);
+         unsigned texts=0;
+         for(unsigned i=0;i<nlabels;i++)if(labels[i].y>=y0&&labels[i].y<y1&&(!strcmp(labels[i].text,"Null")||strstr(labels[i].text,"dB"))){
+          texts++;assert(labels[i].y>=ib && labels[i].y-ib<=3 && labels[i].y+10<=y1);
+          assert(labels[i].x>=0 && labels[i].x+(int)strlen(labels[i].text)*6<=width-8);
+          assert(labels[i].x<=ix0 && labels[i].x+(int)strlen(labels[i].text)*6>=ix1-1);}   /* the readout sits beneath the icon */
+         assert(texts==1);
+         for(unsigned i=0;i<nlabels;i++)if(labels[i].y>=y0&&labels[i].y<y1&&labels[i].x==18)assert(labels[i].x+(int)strlen(labels[i].text)*6<=ix0 || labels[i].y+10<=it);   /* name never overlaps the icon */
+        }}}
+      for(unsigned k=0;k<10;k++)scout_log_record(k,(k<4||k==8)?5800:2440,k==5?-50:30,now);width=240;height=320;}
      scout.page=SCOUT_MENU;scout.ui_section=0;}
     clear_rec();scout_draw_home(now);
     /* Profile view: read-only rows are plain text; editable rows keep buttons; dividers span label end to value start. */
@@ -251,7 +285,26 @@ int main(void) {
     /* Timeline: a plain list, no buttons; Lost is indented by one character. */
     scout_log_lost(SCOUT_LOG_ANALOG,5800,now+2000000);scout_log_record(SCOUT_LOG_ANALOG,5800,12,now+3000000);
     scout.profile_view=1;clear_rec();scout_draw_profile(now);
-    assert(has_label_prefix("Spotted ") && has_label_prefix(" Lost ") && !has_label("Start") && !has_label("Lost"));
+    assert(has_label("Spotted") && has_label(" Lost") && !has_label("Start") && !has_label("Lost"));
+    {/* Same label/value layout as the profile view: inline at 240 px (divider from name end to value start), stacked + indented when narrow. */
+     for(unsigned w=0;w<3;w++){const int ws[]={240,140,100};width=ws[w];clear_rec();scout_draw_profile(now);
+      for(unsigned pass=0;pass<2;pass++){const char *nm=pass?" Lost":"Spotted";int a=-1;
+       for(unsigned i=0;i<nlabels;i++)if(!strcmp(labels[i].text,nm)){a=(int)i;break;}
+       assert(a>=0 && a+1<(int)nlabels);
+       const int ex=pass?6:0,nx=labels[a].x,ny=labels[a].y,nend=nx+(int)strlen(nm)*6;
+       const int vx=labels[a+1].x,vy=labels[a+1].y,vend=vx+(int)strlen(labels[a+1].text)*6;
+       assert(labels[a+1].fg==CYD_RGB(145,161,182) && labels[a].fg!=labels[a+1].fg);   /* value slightly greyer than the name */
+       if(w==0){
+        assert(vy==ny && vx>nend && vend<=width-24+1);
+        bool line=false;for(unsigned f=0;f<nfills;f++)if(fills[f].h==1&&fills[f].y==ny+7&&fills[f].w>=4){assert(fills[f].x>=nend+3 && fills[f].x+fills[f].w<=vx-3);line=true;}
+        assert(line);
+       } else {
+        if(vy==ny){assert(w==1 && pass==1 && vx>nend);continue;}   /* a short value (open entry: Null) may still fit inline at 160 px */
+        assert(vy>ny && vy-ny>=10 && vx==nx+ex+8 && vx>nx+ex);   /* value under the name, indented beyond the name's own indent */
+        for(unsigned f=0;f<nfills;f++)assert(!(fills[f].h==1&&fills[f].y==ny+7&&fills[f].w>=4&&fills[f].x>=nend));   /* no divider when stacked */
+       }
+      }}
+     width=240;}
     for(int r=0;r<6;r++)assert(!has_round(8,44+r*scout_profile_pitch(),220));
     scout.profile_view=0;
     /* Detection: exact numeric entry replaces preset cycling. */

@@ -171,7 +171,9 @@ static void scout_profile_rows(const scout_row_t *rows,unsigned count) {
             cyd_fill(8,y+3,4,pitch-10,label_fg);
         }
         cyd_label(16,y+3,rows[i].name,label_fg,card,CYD_FONT_SMALL);
-        if(lw+vw+60>cyd_width())cyd_label(16,y+18,value,rows[i].on?CYD_RGB(64,218,190):dim,card,CYD_FONT_SMALL);
+        /* Stacked fallback: value on its own line under the name, indented 8 px beyond the name's own indent (a Lost row's leading space). */
+        int ind=0;for(const char *q=rows[i].name;*q==' ';q++)ind+=cyd_label_width(" ",CYD_FONT_SMALL);
+        if(lw+vw+60>cyd_width())cyd_label(16+ind+8,y+18,value,rows[i].on?CYD_RGB(64,218,190):dim,card,CYD_FONT_SMALL);
         else {
             /* Divider: from just after the label to just before the value, across the free space. */
             const int gap=5,vx=cyd_width()-24-vw,line_x=16+lw+gap,line_end=vx-gap;
@@ -212,23 +214,28 @@ static void scout_draw_home(int64_t now) {
     /* White, centred, turned 90 degrees clockwise; the arcs reach right of the dot, so shift left by half. */
     const int icon_x=width/2-radius/2;
     /* Room under the icon for the raw strength of the strongest current signal (idle: nothing). */
-    int over=center_y+radius+3+10-(menu_y-2);
+    int over=center_y+radius+2+10-(menu_y-2);
     if(over>0){radius-=(over+1)/2;if(radius<5)radius=5;center_y-=over/2;}
+    /* Drawn vertical extent of the icon: the outer ring skips its +/-radius tips, so it spans centre +/- ext. */
+    int ext=0;while((ext+1)*(ext+1)<=radius*radius-(radius/2)*(radius/2))ext++;
     scout_wifi_icon_cw(icon_x,center_y,radius,types[0].active?types[0].percent:0,white);
-    if(types[0].active && center_y+radius+3+10<=menu_y) {
+    if(types[0].active && center_y+ext+3+10<=menu_y) {
         char level[24];scout_profile_strength_text(level,sizeof(level),types[0].kind,types[0].strength);
-        cyd_label(width/2-cyd_label_width(level,CYD_FONT_SMALL)/2,center_y+radius+3,level,white,bg,CYD_FONT_SMALL);
+        cyd_label(width/2-cyd_label_width(level,CYD_FONT_SMALL)/2,center_y+ext+3,level,white,bg,CYD_FONT_SMALL);
     }
-    /* Type bullets go left of the icon; when that column is full they continue to its right. Nothing detected: nothing drawn. */
-    const int row0=top+spectrum_h+8,avail=menu_y-row0-12,rows_per=avail>0?(avail+13)/14:0;
+    /* Type labels hug the icon's vertical extent (centre +/- ext): a tight column on the left, then the right,
+     * each vertically centred on the icon. More labels than fit are not drawn (the Signals menu lists them all). */
+    const int line_h=12,rows_per=(2*ext+2)/line_h>0?(2*ext+2)/line_h:1;
     const int right_x=icon_x+radius+8;
-    unsigned shown=0;
-    for(unsigned i=0;i<10 && rows_per>0;i++)if(types[i].active) {
+    unsigned active_n=0,shown=0;for(unsigned i=0;i<10;i++)if(types[i].active)active_n++;
+    const unsigned left_n=active_n<(unsigned)rows_per?active_n:(unsigned)rows_per;
+    const unsigned right_n=active_n-left_n<(unsigned)rows_per?active_n-left_n:(unsigned)rows_per;
+    for(unsigned i=0;i<10;i++)if(types[i].active) {
         const unsigned k=types[i].kind;
         const bool overflow=shown>=(unsigned)rows_per;
-        const int row=overflow?(int)shown-rows_per:(int)shown;
-        if(row>=rows_per)break;
-        const int x=overflow?right_x:8,y=row0+row*14;
+        if(shown>=left_n+right_n)break;
+        const int row=overflow?(int)shown-rows_per:(int)shown,col_n=(int)(overflow?right_n:left_n);
+        const int x=overflow?right_x:8,y=center_y-(col_n*line_h-2)/2+row*line_h;
         const uint16_t c=scout_log_kind_accent(k);
         /* The type name beside its dot, cut to the room left before the icon (left) or the screen edge (right). */
         char name[24];const int room=overflow?width-8-(x+7):icon_x-4-(x+7);
@@ -277,17 +284,17 @@ static unsigned scout_profile_detail_rows(scout_row_t rows[16],char text[8][40])
     rows[n++]=(scout_row_t){"Last Detect Start",text[1],false,true};rows[n++]=(scout_row_t){"Last Detect Lost",text[2],false,true};
     rows[n++]=(scout_row_t){"Highest Strength",text[4],false,true};
     rows[n++]=(scout_row_t){"----------------",NULL,false,true};
-    scout_profile_actions[n]=1;rows[n++]=(scout_row_t){"Alarm",pref->muted?"Muted":"Enabled",!pref->muted};
-    scout_profile_actions[n]=2;rows[n++]=(scout_row_t){"Name",pref->name[0]?pref->name:"(blank)",false};
-    scout_profile_actions[n]=3;rows[n++]=(scout_row_t){"Timeline",NULL,false};
-    scout_profile_actions[n]=4;rows[n++]=(scout_row_t){"Forget",NULL,false};return n;
+    scout_profile_actions[n]=1;rows[n++]=(scout_row_t){"Alarm",pref->muted?"Muted":"Enabled",!pref->muted,false};
+    scout_profile_actions[n]=2;rows[n++]=(scout_row_t){"Name",pref->name[0]?pref->name:"(blank)",false,false};
+    scout_profile_actions[n]=3;rows[n++]=(scout_row_t){"Timeline",NULL,false,false};
+    scout_profile_actions[n]=4;rows[n++]=(scout_row_t){"Forget",NULL,false,false};return n;
 }
 static void scout_draw_profile(int64_t now) {
     scout.last_draw=now;
     unsigned index=scout_selected_profile();
     if(index>=scout_log.profile_count){scout.log_selection=-1;scout.dirty=true;return;}
     if(scout.ui_confirm==1) {
-        const scout_row_t rows[]={{"Forget this profile?",NULL,false},{"Cancel",NULL,false},{"Confirm Forget",NULL,false}};
+        const scout_row_t rows[]={{"Forget this profile?",NULL,false,false},{"Cancel",NULL,false,false},{"Confirm Forget",NULL,false,false}};
         scout_profile_rows(rows,3);return;
     }
     if(scout.profile_view==2) {
@@ -309,14 +316,13 @@ static void scout_draw_profile(int64_t now) {
         /* Transient heap buffer (~5 KiB): a static one would sit in BSS, which the C5 RF dump guard forbids growing. */
         const unsigned cells=n?n*2:1;
         scout_row_t *rows=malloc(cells*sizeof(*rows));char (*stamps)[40]=malloc(cells*sizeof(*stamps));
-        if(!rows||!stamps){free(rows);free(stamps);scout_row_t low={"Timeline unavailable: low memory",NULL,false};scout_profile_rows(&low,1);return;}
+        if(!rows||!stamps){free(rows);free(stamps);scout_row_t low={"Timeline unavailable: low memory",NULL,false,false};scout_profile_rows(&low,1);return;}
         for(unsigned i=0;i<n;i++) {
-            /* Plain list: "Spotted <time>", and "Lost <time>" indented by one character. */
-            char when[32];scout_log_datetime(when,sizeof(when),scout_log.intervals[ivs[i]].start);
-            snprintf(stamps[2*i],40,"Spotted %s",when);
-            scout_log_datetime(when,sizeof(when),scout_log.intervals[ivs[i]].end);
-            snprintf(stamps[2*i+1],40," Lost %s",when);
-            rows[2*i]=(scout_row_t){stamps[2*i],NULL,false,true};rows[2*i+1]=(scout_row_t){stamps[2*i+1],NULL,false,true};
+            /* Plain label/value rows drawn by scout_profile_rows (same helper as the profile view): name left,
+             * time right with a divider between, or stacked when narrow. "Lost" keeps its one-character name indent. */
+            scout_log_datetime(stamps[2*i],40,scout_log.intervals[ivs[i]].start);
+            scout_log_datetime(stamps[2*i+1],40,scout_log.intervals[ivs[i]].end);
+            rows[2*i]=(scout_row_t){"Spotted",stamps[2*i],false,true};rows[2*i+1]=(scout_row_t){" Lost",stamps[2*i+1],false,true};
         }
         if(!n){rows[0]=(scout_row_t){"No timeline entries",NULL,false,true};n=1;scout_profile_rows(rows,n);}
         else scout_profile_rows(rows,n*2);
@@ -386,7 +392,7 @@ static unsigned scout_profile_auth_rows(scout_row_t rows[16],char text[8][48]) {
     if(scout.ui_confirm) {
         if(scout.ui_confirm==31)snprintf(text[0],48,"Remove all %u devices?",(unsigned)reg.count);
         else snprintf(text[0],48,"Remove %s?",e && e->label[0]?e->label:"this device");
-        rows[0]=(scout_row_t){text[0],NULL,false,true};rows[1]=(scout_row_t){"Cancel",NULL,false};rows[2]=(scout_row_t){"Remove",NULL,false};return 3;
+        rows[0]=(scout_row_t){text[0],NULL,false,true};rows[1]=(scout_row_t){"Cancel",NULL,false,false};rows[2]=(scout_row_t){"Remove",NULL,false,false};return 3;
     }
     unsigned n=0;
     if(one) {
@@ -394,14 +400,14 @@ static unsigned scout_profile_auth_rows(scout_row_t rows[16],char text[8][48]) {
         scout_profile_utc_text(text[2],48,e->added);scout_profile_utc_text(text[3],48,e->last_seen);
         rows[n++]=(scout_row_t){text[0],NULL,true,true};rows[n++]=(scout_row_t){"Device ID",text[1],false,true};
         rows[n++]=(scout_row_t){"Added",text[2],false,true};rows[n++]=(scout_row_t){"Last Seen",text[3],false,true};
-        rows[n++]=(scout_row_t){"----------------",NULL,false,true};rows[n++]=(scout_row_t){"Remove",NULL,false};   /* row 5 */
+        rows[n++]=(scout_row_t){"----------------",NULL,false,true};rows[n++]=(scout_row_t){"Remove",NULL,false,false};   /* row 5 */
         return n;
     }
     for(unsigned i=0;i<reg.count;i++) {
         snprintf(text[i],48,"%s  #%04X",reg.entries[i].label[0]?reg.entries[i].label:"Device",(unsigned)(reg.entries[i].id&0xFFFFu));
-        rows[n++]=(scout_row_t){text[i],NULL,false};
+        rows[n++]=(scout_row_t){text[i],NULL,false,false};
     }
-    if(reg.count)rows[n++]=(scout_row_t){"Remove All Devices",NULL,false};
+    if(reg.count)rows[n++]=(scout_row_t){"Remove All Devices",NULL,false,false};
     else {rows[n++]=(scout_row_t){"Null",NULL,false,true};rows[n++]=(scout_row_t){"No authorized devices",NULL,false,true};}
     rows[n++]=(scout_row_t){"----------------",NULL,false,true};
     rows[n++]=(scout_row_t){"Exports stay blocked",NULL,false,true};rows[n++]=(scout_row_t){"until an authenticated",NULL,false,true};
@@ -412,55 +418,55 @@ static unsigned scout_profile_settings_rows(scout_row_t rows[16],char text[8][48
     const scout_profile_config_t *c=&scout_profile_config;
     if(scout.ui_section>=10)return scout_profile_auth_rows(rows,text);
     if(scout.ui_confirm) {
-        rows[0]=(scout_row_t){scout.ui_confirm==2?"Reset ALL onboard data?":"Enable destructive policy?",NULL,false};
-        rows[1]=(scout_row_t){"Cancel",NULL,false};rows[2]=(scout_row_t){"Confirm",NULL,false};return 3;
+        rows[0]=(scout_row_t){scout.ui_confirm==2?"Reset ALL onboard data?":"Enable destructive policy?",NULL,false,false};
+        rows[1]=(scout_row_t){"Cancel",NULL,false,false};rows[2]=(scout_row_t){"Confirm",NULL,false,false};return 3;
     }
     if(scout.ui_section==0) {
-        const char *names[]={"Display","Detection","Storage","Security","WIPE"};for(unsigned i=0;i<5;i++)rows[i]=(scout_row_t){names[i],NULL,false};return 5;
+        const char *names[]={"Display","Detection","Storage","Security","WIPE"};for(unsigned i=0;i<5;i++)rows[i]=(scout_row_t){names[i],NULL,false,false};return 5;
     }
     if(scout.ui_section==1) {
         snprintf(text[0],48,"%u-%u MHz",c->min_mhz,c->max_mhz);snprintf(text[1],48,"%u s",c->detection_timeout_s);   /* rows 0-2 open exact-entry editors */
-        rows[0]=(scout_row_t){"Bands",c->bands==3?"5.8 + 2.4 GHz":c->bands==1?"5.8 GHz":c->bands==2?"2.4 GHz":"Off",true};
-        rows[1]=(scout_row_t){"Freq Range",text[0],true};rows[2]=(scout_row_t){"Timeout Duration",text[1],true};
-        rows[3]=(scout_row_t){"Sensitivity",scout_sensitivity==0?"Low":scout_sensitivity==1?"Normal":"High",true};
-        rows[4]=(scout_row_t){"Signal Types",NULL,false};rows[5]=(scout_row_t){"Signal Type Colors",NULL,false};
-        rows[6]=(scout_row_t){"Alerts",NULL,false};rows[7]=(scout_row_t){"Calibration",NULL,false};
-        rows[8]=(scout_row_t){"Ignore frequency ranges",NULL,false};rows[9]=(scout_row_t){"Analog options",NULL,false};return 10;
+        rows[0]=(scout_row_t){"Bands",c->bands==3?"5.8 + 2.4 GHz":c->bands==1?"5.8 GHz":c->bands==2?"2.4 GHz":"Off",true,false};
+        rows[1]=(scout_row_t){"Freq Range",text[0],true,false};rows[2]=(scout_row_t){"Timeout Duration",text[1],true,false};
+        rows[3]=(scout_row_t){"Sensitivity",scout_sensitivity==0?"Low":scout_sensitivity==1?"Normal":"High",true,false};
+        rows[4]=(scout_row_t){"Signal Types",NULL,false,false};rows[5]=(scout_row_t){"Signal Type Colors",NULL,false,false};
+        rows[6]=(scout_row_t){"Alerts",NULL,false,false};rows[7]=(scout_row_t){"Calibration",NULL,false,false};
+        rows[8]=(scout_row_t){"Ignore frequency ranges",NULL,false,false};rows[9]=(scout_row_t){"Analog options",NULL,false,false};return 10;
     }
     if(scout.ui_section==7) {
-        rows[0]=(scout_row_t){"5.8 GHz",c->bands&1?"On":"Off",(c->bands&1)!=0};
-        rows[1]=(scout_row_t){"2.4 GHz",c->bands&2?"On":"Off",(c->bands&2)!=0};
+        rows[0]=(scout_row_t){"5.8 GHz",c->bands&1?"On":"Off",(c->bands&1)!=0,false};
+        rows[1]=(scout_row_t){"2.4 GHz",c->bands&2?"On":"Off",(c->bands&2)!=0,false};
         rows[2]=(scout_row_t){"Freq Range applies to 5.8 GHz",NULL,false,true};return 3;
     }
     if(scout.ui_section==2) {
         nvs_stats_t stats={0};const bool known=nvs_get_stats(NULL,&stats)==ESP_OK;
         snprintf(text[0],48,"%u / %u",scout_log.profile_count,c->profile_limit);snprintf(text[1],48,"%u entries / profile",c->timeline_limit);
         if(known)snprintf(text[2],48,"%u / %u bytes",(unsigned)stats.used_entries*32,(unsigned)stats.total_entries*32);else strcpy(text[2],"Unavailable");
-        snprintf(text[3],48,"%u / %u events",scout_log_interval_used(),SCOUT_LOG_INTERVAL_CAP);
-        rows[0]=(scout_row_t){"Max Signal Profiles",text[0],true};rows[1]=(scout_row_t){"Max Profile Log Size",text[1],true};
-        rows[2]=(scout_row_t){"Device Storage Usage / Total",text[2],false};rows[3]=(scout_row_t){"Shared timeline pool",text[3],false};
-        rows[4]=(scout_row_t){scout_profile_config_fault?"Config save pending":"Limits within hardware pool",NULL,false};return 5;
+        {const unsigned want=(unsigned)c->profile_limit*c->timeline_limit;snprintf(text[3],48,"%u / %u events",scout_log_interval_used(),want<SCOUT_LOG_INTERVAL_CAP?want:(unsigned)SCOUT_LOG_INTERVAL_CAP);}
+        rows[0]=(scout_row_t){"Max Signal Profiles",text[0],true,false};rows[1]=(scout_row_t){"Max Profile Log Size",text[1],true,false};
+        rows[2]=(scout_row_t){"Device Storage Usage / Total",text[2],false,false};rows[3]=(scout_row_t){"Timeline entries (max pool 48)",text[3],false,false};
+        rows[4]=(scout_row_t){scout_profile_config_fault?"Config save pending":"Limits within hardware pool",NULL,false,false};return 5;
     }
     if(scout.ui_section==3) {
         snprintf(text[0],48,c->retention_days?"%u days":"Off",c->retention_days);
-        rows[0]=(scout_row_t){"Delete old profiles after",text[0],c->retention_days!=0};
+        rows[0]=(scout_row_t){"Delete old profiles after",text[0],c->retention_days!=0,false};
         scout_auth_t reg;scout_auth_load(&reg);snprintf(text[1],48,"%u / %u",(unsigned)reg.count,SCOUT_AUTH_CAP);
-        rows[1]=(scout_row_t){"Authorized Devices",text[1],true};
-        rows[2]=(scout_row_t){"USB cannot identify its host",NULL,false};
-        rows[3]=(scout_row_t){"Remote export blocked",NULL,false};
+        rows[1]=(scout_row_t){"Authorized Devices",text[1],true,false};
+        rows[2]=(scout_row_t){"USB cannot identify its host",NULL,false,false};
+        rows[3]=(scout_row_t){"Remote export blocked",NULL,false,false};
         const char *names[]={"Wipe Timelines","Wipe Names","Unauthorized connection alarm","Wipe Everything"};
-        const unsigned bits[]={1,2,4,8};for(unsigned i=0;i<4;i++)rows[4+i]=(scout_row_t){names[i],c->policy&bits[i]?"On (inactive)":"Off",(c->policy&bits[i])!=0};
-        rows[8]=(scout_row_t){"Policies inactive: no auth transport",NULL,false};
-        rows[9]=(scout_row_t){"SD export requires local touch",NULL,false};return 10;
+        const unsigned bits[]={1,2,4,8};for(unsigned i=0;i<4;i++)rows[4+i]=(scout_row_t){names[i],c->policy&bits[i]?"On (inactive)":"Off",(c->policy&bits[i])!=0,false};
+        rows[8]=(scout_row_t){"Policies inactive: no auth transport",NULL,false,false};
+        rows[9]=(scout_row_t){"SD export requires local touch",NULL,false,false};return 10;
     }
     if(scout.ui_section==5) {
         static const char *const colours[]={"Default","Yellow","Orange","Green","Blue","Magenta"};
-        for(unsigned i=0;i<10;i++)rows[i]=(scout_row_t){scout_log_names[i],colours[c->colours[i]%6],true};
+        for(unsigned i=0;i<10;i++)rows[i]=(scout_row_t){scout_log_names[i],colours[c->colours[i]%6],true,false};
         return 10;
     }
     if(scout.ui_section==6) {
         const char *names[]={"Analog Video","Digital Video","Control Links","Remote ID"};
-        for(unsigned i=0;i<4;i++)rows[i]=(scout_row_t){names[i],c->enabled_types&(1u<<i)?"On":"Off",(c->enabled_types&(1u<<i))!=0};
+        for(unsigned i=0;i<4;i++)rows[i]=(scout_row_t){names[i],c->enabled_types&(1u<<i)?"On":"Off",(c->enabled_types&(1u<<i))!=0,false};
         return 4;
     }
     return 0;
@@ -494,7 +500,8 @@ static void scout_num_draw(void) {
         const bool focus=!SCOUT_TOUCH && scout.ui_focus==SCOUT_NUM_MIN+f && range;
         const uint16_t card=active||focus?lit:button;
         scout_round(x,top,w,22,4,card);
-        snprintf(text,sizeof(text),range?"%s %s%s":"Timeout s %s%s",range?(f?"Max":"Min"):scout.name_draft,range?scout.name_draft+(f?8:0):active?"_":"",range?(active?"_":""):"");
+        if(range)snprintf(text,sizeof(text),"%s %.24s%s",f?"Max":"Min",scout.name_draft+(f?8:0),active?"_":"");
+        else snprintf(text,sizeof(text),"Timeout s %.20s%s",scout.name_draft,active?"_":"");
         cyd_label(x+4,top+5,text,fg,card,CYD_FONT_SMALL);
     }
     const int kt=scout_num_key_top(),kh=scout_num_key_h(),kw=scout_num_key_w();
@@ -552,13 +559,18 @@ static void scout_profile_signals_draw(int64_t now) {
         const uint16_t c=types[i].active?scout_log_kind_accent(k):grey;
         scout_round(8,y,cyd_width()-20,scout_profile_pitch()-4,5,card);cyd_fill(8,y+3,4,scout_profile_pitch()-10,c);
         char level[24];scout_profile_strength_text(level,sizeof(level),k,types[i].active?types[i].strength:SCOUT_LOG_NO_LEVEL);
-        /* The current raw strength: under the name on tall rows, left of the icon on short ones. */
-        const bool tall=scout_profile_pitch()>=38;
-        const int vx=tall?18:cyd_width()-48-cyd_label_width(level,CYD_FONT_SMALL),avail=tall?cyd_width()-70:vx-6-18;
+        /* Rotated (clockwise, like the home icon) strength icon at the right with its raw strength directly under it. */
+        const int card_h=scout_profile_pitch()-4,rad=card_h>=34?9:5;
+        int ext=0;while((ext+1)*(ext+1)<=rad*rad-(rad/2)*(rad/2))ext++;
+        const int icx=cyd_width()-43,icy=y+(card_h-(2*ext+1+2+10))/2+ext;
+        {char *unit=strstr(level," dB");if(unit && cyd_label_width(level,CYD_FONT_SMALL)>cyd_width()-60)unit[3]=0;}   /* narrow rows: "+30 dB" */
+        const int lw=cyd_label_width(level,CYD_FONT_SMALL);
+        int lx=icx-lw/2;if(lx+lw>cyd_width()-14)lx=cyd_width()-14-lw;
+        const int avail=icx-rad/2-2-6-18;
         char cut[24];const char *name=scout_type_label(cut,k,avail);
-        cyd_label(vx,tall?y+19:y+(scout_profile_pitch()-14)/2,level,c,card,CYD_FONT_SMALL);
-        cyd_label(18,tall?y+3:y+7,name,c,card,scout_fit_font(name,avail));
-        scout_wifi_icon(cyd_width()-32,y+23,11,types[i].active?types[i].percent:0,c,card);
+        cyd_label(18,y+(card_h-10)/2,name,c,card,scout_fit_font(name,avail));
+        scout_wifi_icon_cw(icx-rad/2,icy,rad,types[i].active?types[i].percent:0,c);
+        cyd_label(lx,icy+ext+3,level,c,card,CYD_FONT_SMALL);
         if(!SCOUT_TOUCH && scout.ui_focus==i)cyd_fill(14,y+scout_profile_pitch()-6,cyd_width()-32,2,grey);
     }
     scout_draw_scrollbar(cyd_width()-6,scout_profile_top(),cyd_height()-scout_profile_top()-34,scout.ui_scroll,scout_profile_visible(),10);
@@ -637,6 +649,7 @@ static void scout_profile_settings_input(int x,int y) {
         if(row==0){const unsigned values[]={6,12,24};unsigned next=c->profile_limit==6?12:c->profile_limit==12?24:6;
             if(scout_log.profile_count>next)scout_toast("Forget profiles before lowering",CYD_RGB(255,192,96),esp_timer_get_time());else c->profile_limit=next;(void)values;}
         if(row==1)c->timeline_limit=c->timeline_limit==2?4:c->timeline_limit==4?8:c->timeline_limit==8?16:c->timeline_limit==16?48:2;
+        if(row==1 && (unsigned)c->profile_limit*c->timeline_limit>SCOUT_LOG_INTERVAL_CAP)scout_toast("Shared pool holds 48 entries total",CYD_RGB(255,192,96),esp_timer_get_time());
     } else if(scout.ui_section==3) {
         if(row==0)c->retention_days=c->retention_days==0?7:c->retention_days==7?30:c->retention_days==30?90:0;
         if(row>=4 && row<=7) {const unsigned bits[]={1,2,4,8},bit=bits[row-4];

@@ -69,3 +69,9 @@ Mitigations: scouter-generated high-entropy codes, enforced minimum length, slow
 
 ### 10. Offline simulator is not a security boundary - BY DESIGN
 Simulated pairing, wipes and policies run in browser storage for demonstration only.
+
+### 11. Wrong-code wipe can be triggered on purpose or by accident - BY DESIGN (planned)
+After three consecutive wrong access codes the scouter wipes profiles, timelines and names (credentials are kept so the
+wipe cannot be used to take over the unit). Anyone with console access can therefore destroy the data, and a user who
+mistypes three times loses it. Mitigations: on-screen and terminal warnings after each wrong attempt, a persisted
+counter, a doubling lockout after a wipe, and regular archive exports.
