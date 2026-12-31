@@ -76,12 +76,13 @@
     .screen.apostle .ap-banner { background: #D38B35; color: #080B09; display: flex; justify-content: space-between; align-items: center; padding: .45em .6em; font: 800 clamp(12px, 4.6cqw, 18px)/1 ui-monospace, monospace; letter-spacing: .04em; clip-path: polygon(0 0, 100% 0, 100% 100%, 36% 100%, 32% 78%, 0 78%); }
     .screen.apostle .ap-status { margin: .55em 3.5% 0; padding: .55em .45em; border: 1.4px solid var(--ap-accent, #74DE91); background: #101A12; color: var(--ap-accent, #74DE91); text-align: center; font: 800 clamp(12px, 4.4cqw, 17px)/1.1 ui-monospace, monospace; clip-path: polygon(0 0, 92% 0, 100% 30%, 100% 100%, 8% 100%, 0 70%); }
     .screen.apostle .ap-grid { flex: 1; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: .45em; padding: .7em 3.5% .4em; min-height: 0; }
-    .screen.apostle .ap-tile { margin: 0; border: 1.5px solid var(--signal, #559768); background: color-mix(in srgb, var(--signal, #559768) 14%, #0d1410); color: var(--signal, #CC9B49); border-radius: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .4em; padding: .45em .3em; font: 800 clamp(14px, 5.4cqw, 22px)/1.05 ui-monospace, monospace; clip-path: polygon(8% 0, 100% 0, 100% 78%, 92% 100%, 0 100%, 0 22%); box-shadow: inset 4px 0 0 var(--signal, #559768); }
-    .screen.apostle .ap-tile .dot { width: .7em; height: .7em; border-radius: 50%; background: color-mix(in srgb, var(--signal, #559768) 35%, #1a221c); }
-    .screen.apostle .ap-tile[data-hit=true] { border-color: var(--signal, #74DE91); background: color-mix(in srgb, var(--signal, #74DE91) 22%, #0d1410); }
-    .screen.apostle .ap-tile[data-hit=true] .dot { background: var(--signal, #74DE91); box-shadow: 0 0 8px color-mix(in srgb, var(--signal, #74DE91) 70%, transparent); }
-    .screen.apostle .ap-tile .state { font-size: .78em; color: var(--signal, #74DE91); font-weight: 800; letter-spacing: .02em; }
-    .screen.apostle .ap-tile .state[data-off=true] { color: color-mix(in srgb, var(--signal, #6a7a68) 45%, #4a5548); opacity: .85; }
+    .screen.apostle .ap-tile { margin: 0; border: 1px solid #559768; background: #112019; color: #CC9B49; border-radius: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .4em; padding: .45em .3em; font: 800 clamp(14px, 5.4cqw, 22px)/1.05 ui-monospace, monospace; clip-path: polygon(8% 0, 100% 0, 100% 78%, 92% 100%, 0 100%, 0 22%); }
+    .screen.apostle .ap-tile .label { color: var(--signal, #CC9B49); }
+    .screen.apostle .ap-tile .dot { width: .7em; height: .7em; border-radius: 50%; background: #3a4a40; }
+    .screen.apostle .ap-tile[data-hit=true] { border-color: #74DE91; }
+    .screen.apostle .ap-tile[data-hit=true] .dot { background: #74DE91; box-shadow: 0 0 6px #74de9188; }
+    .screen.apostle .ap-tile .state { font-size: .78em; color: #74DE91; font-weight: 800; letter-spacing: .02em; }
+    .screen.apostle .ap-tile .state[data-off=true] { color: #6a7a68; }
     .screen.apostle .ap-tile:hover, .screen.apostle .ap-tile:focus-visible, .screen.apostle .ap-tile.touch-active { filter: brightness(1.15); outline: 1px solid #FFB82E; }
     .screen.apostle .ap-foot { margin: .35em 3.5% 3%; padding: .55em .45em; background: #261F10; border: 1px solid #A16C2D; text-align: center; color: #FFB82E; font: 800 clamp(11px, 3.8cqw, 15px)/1.25 ui-monospace, monospace; }
     .screen.apostle .ap-foot small { display: block; color: #A07840; font-weight: 700; font-size: .9em; margin-top: .25em; }
@@ -588,7 +589,7 @@
     const labels = { analog: "ANALOG", digital: "DIGITAL", control: "CONTROL", rid: "RID" };
     const tiles = phases.map(kind => {
       const reading = menuReadings(kind);
-      return button(`<span>${labels[kind]}</span><span class="dot"></span><span class="state" data-off="${!reading.detected}">${reading.detected ? "ACTIVE" : "IDLE"}</span>`,
+      return button(`<span class="label">${labels[kind]}</span><span class="dot"></span><span class="state" data-off="${!reading.detected}">${reading.detected ? "ACTIVE" : "IDLE"}</span>`,
         "view-" + kind, `class="ap-tile" style="--signal:${colors[kind]}" data-menu-card="${kind}" data-hit="${reading.detected}"`);
     }).join("");
     return apostleShell(st.text, st.accent,
