@@ -48,34 +48,20 @@ follows live DJI Mini 3 / O2 signals across channel changes, pulses alerts only 
 
 Each setup starts with one ESP32-C5 core. The modular design calls for optional 2.4 GHz and 915 MHz input receivers that can be added individually or together, plus optional output modules.
 
-| Type | Model | Board or RF band | Display | Touch | Onboard battery charging | Haptic Alerts | Voice Alerts | LED Alerts | Status |
-|---|---|---|---|---|---|---|---|---|---|
-| Core | **C5-0** | [NiceMCU ESP32-C5 SuperMini](docs/headless-c5mini.md) | None | — | No | No | No (external buzzer for clicks supported) | Yes, single-color | Installer target (experimental) |
-| Core | **C5-096** | [LILYGO T-Dongle C5](https://github.com/Xinyuan-LilyGO/T-Dongle-C5) | 0.96″, 80 × 160 | No | No | No | No | Yes, APA102 RGB | Candidate |
-| Core | **C5-147** | [Waveshare ESP32-C5-LCD-1.47](https://docs.waveshare.com/ESP32-C5-LCD-1.47) | 1.47″, 172 × 320 | No | No | Add-on motor (IO5) | No | Yes, WS2812 RGB | Installer target |
-| Core | **C5-169** | [Waveshare ESP32-C5-Touch-LCD-1.69](https://docs.waveshare.com/ESP32-C5-Touch-LCD-1.69) | 1.69″, 240 × 280 | Yes | Yes | No | Yes — plug-in speaker supplied with the kit | Yes, RGB | Installer target |
-| Core | **C5-190** | [LILYGO T-Display C5](https://wiki.lilygo.cc/products/t-display-series/t-display-c5/) | 1.90″, 170 × 320 | Optional (CST816S) | Yes | No | No | No | Candidate |
-| Core | **C5-280** | [RockBase NM-CYD-C5](https://wiki.rockbaseiot.com/docs/products/nm-cyd-c5/) | 2.80″, 320 × 240 | Yes | No (V1.0) | Add-on motor (IO4) | Yes — onboard amp and connector for an external speaker | Yes, WS2812 RGB | Installer target |
-| Input | **IN-24** | 2.4 GHz receiver | — | — | — | — | — | — | Planned |
-| Input | **IN-915** | 915 MHz receiver | — | — | — | — | — | — | Planned |
-| Output | **OUT-58** | 5.8 GHz output | — | — | — | — | — | — | Planned |
-| Output | **OUT-24915** | Combined 2.4 GHz and 915 MHz output | — | — | — | — | — | — | Planned |
+| Type | Model | Photo | Board or RF band | Display | Touch | Onboard battery charging | Haptic Alerts | Voice Alerts | LED Alerts | Status |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Core | **C5-0** | <img src="docs/img/hardware/c5-0-nicemcu-supermini.png" width="120" alt="C5-0 NiceMCU ESP32-C5 SuperMini"> | [NiceMCU ESP32-C5 SuperMini](docs/headless-c5mini.md) | None | — | No | No | No (external buzzer for clicks supported) | Yes, single-color | Installer target (experimental) |
+| Core | **C5-096** | <img src="docs/img/hardware/c5-096-t-dongle-c5.png" width="120" alt="C5-096 LILYGO T-Dongle C5"> | [LILYGO T-Dongle C5](https://github.com/Xinyuan-LilyGO/T-Dongle-C5) | 0.96″, 80 × 160 | No | No | No | No | Yes, APA102 RGB | Candidate |
+| Core | **C5-147** | <img src="docs/img/hardware/c5-147.png" width="120" alt="C5-147 Waveshare ESP32-C5-LCD-1.47"> | [Waveshare ESP32-C5-LCD-1.47](https://docs.waveshare.com/ESP32-C5-LCD-1.47) | 1.47″, 172 × 320 | No | No | Add-on motor (IO5) | No | Yes, WS2812 RGB | Installer target |
+| Core | **C5-169** | <img src="docs/img/hardware/c5-169.png" width="120" alt="C5-169 Waveshare ESP32-C5-Touch-LCD-1.69"> | [Waveshare ESP32-C5-Touch-LCD-1.69](https://docs.waveshare.com/ESP32-C5-Touch-LCD-1.69) | 1.69″, 240 × 280 | Yes | Yes | No | Yes — plug-in speaker supplied with the kit | Yes, RGB | Installer target |
+| Core | **C5-190** | *Pending* | [LILYGO T-Display C5](https://wiki.lilygo.cc/products/t-display-series/t-display-c5/) | 1.90″, 170 × 320 | Optional (CST816S) | Yes | No | No | No | Candidate |
+| Core | **C5-280** | <img src="docs/img/hardware/c5-280-nm-cyd-c5.jpg" width="120" alt="C5-280 RockBase NM-CYD-C5"> | [RockBase NM-CYD-C5](https://wiki.rockbaseiot.com/docs/products/nm-cyd-c5/) | 2.80″, 320 × 240 | Yes | No (V1.0) | Add-on motor (IO4) | Yes — onboard amp and connector for an external speaker | Yes, WS2812 RGB | Installer target |
+| Input | **IN-24** | — | 2.4 GHz receiver | — | — | — | — | — | — | Planned |
+| Input | **IN-915** | — | 915 MHz receiver | — | — | — | — | — | — | Planned |
+| Output | **OUT-58** | — | 5.8 GHz output | — | — | — | — | — | — | Planned |
+| Output | **OUT-24915** | — | Combined 2.4 GHz and 915 MHz output | — | — | — | — | — | — | Planned |
 
-### Core board photos
-
-| **C5-0** | **C5-096** | **C5-147** |
-| :---: | :---: | :---: |
-| <img src="docs/img/hardware/c5-0-nicemcu-supermini.png" width="220" alt="C5-0 NiceMCU ESP32-C5 SuperMini (headless installer target)"> | <img src="docs/img/hardware/c5-096-t-dongle-c5.png" width="220" alt="C5-096 LILYGO T-Dongle C5"> | <img src="docs/img/hardware/c5-147.png" width="220" alt="C5-147 Waveshare ESP32-C5-LCD-1.47"> |
-| Headless Mini | T-Dongle C5 · no touch | 1.47″ LCD · no touch |
-
-| **C5-169** | **C5-190** | **C5-280** |
-| :---: | :---: | :---: |
-| <img src="docs/img/hardware/c5-169.png" width="220" alt="C5-169 Waveshare ESP32-C5-Touch-LCD-1.69"> | *Photo pending* | <img src="docs/img/hardware/c5-280-nm-cyd-c5.jpg" width="220" alt="C5-280 RockBase NM-CYD-C5"> |
-| 1.69″ · **touch** | T-Display C5 · **optional touch** | 2.80″ · **touch** |
-
-Photo sources are listed in [docs/img/hardware/README.md](docs/img/hardware/README.md). Planned IN/OUT modules are not shown yet.
-
-The **LED Alerts** column describes board hardware available for firmware control. **Haptic Alerts** are vibration motors (built-in or the optional add-ons below). **Voice Alerts** need a speaker path. For current firmware features, see the [board variants guide](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Board-Variants). Both installers offer the four cores marked as installer targets.
+Photo sources: [docs/img/hardware/README.md](docs/img/hardware/README.md). The **LED Alerts** column describes board hardware available for firmware control. **Haptic Alerts** are vibration motors (built-in or the optional add-ons below). **Voice Alerts** need a speaker path. For current firmware features, see the [board variants guide](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Board-Variants). Both installers offer the four cores marked as installer targets.
 
 ### Optional add-ons
 
