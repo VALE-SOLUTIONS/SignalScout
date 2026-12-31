@@ -3522,8 +3522,7 @@ static void scout_draw_spectrum_page(int64_t now) {
     if (buffered) cyd_frame_end(0, 0);
     scout.last_draw = now;
     scout.dirty = false;
-    return;
-#endif
+#else
     const bool landscape = cyd_landscape(), band24 = scout.spectrum_24;
     const int width = cyd_width(), height = cyd_height(), plot_h = landscape ? 42 : 60;
     const int axes = SCOUT_SPEC_Y + plot_h + 4, waterfall_y = axes + 31;
@@ -3591,6 +3590,7 @@ static void scout_draw_spectrum_page(int64_t now) {
     if (buffered) cyd_frame_end(0,0);
     scout.last_draw = now;
     scout.dirty = false;
+#endif
 }
 
 static void scout_draw_bench(int64_t now) {
