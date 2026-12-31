@@ -841,6 +841,7 @@ static void scout_log_button(bool right) {
     } else if (scout_log_list_count() || scout_rid_log_count) scout.log_clear_confirm = true;
 }
 
+static void scout_log_refresh_rows(void);
 static void scout_log_input(int x, int y) {
     scout_log_refresh_rows();
     const int height = cyd_height(), width = cyd_width();
@@ -878,6 +879,296 @@ static void scout_log_input(int x, int y) {
     }
 }
 
+static void scout_toggle_fullscreen(void) {
+    scout_full_set(scout.video_full ? SCOUT_FULL_NONE : SCOUT_FULL_VIDEO);
+}
+
+static const char *const scout_cal_keys[] = {
+    "", "sigcal_ana_v1", "sigcal_dig_v1", "sigcal_ctl_v1", "sigcal_rid_v1",
+};
+
+static void scout_cal_select(unsigned tool) {
+    scout_cal_clear();
+    scout.cal.tool = tool;
+    nvs_handle_t nvs;
+    if (nvs_open("cyd", NVS_READONLY, &nvs) == ESP_OK) {
+        size_t size = sizeof(scout.cal.saved);
+        esp_err_t err = nvs_get_blob(nvs, scout_cal_keys[tool], &scout.cal.saved, &size);
+        nvs_close(nvs);
+        scout.cal.saved_valid = err == ESP_OK && size == sizeof(scout.cal.saved) &&
+                                scout.cal.saved.signal > 0 && scout.cal.saved.signal <= 3 &&
+                                scout.cal.saved.quality <= 100;
+    }
+    scout.dirty = true;
+}
+
+static void scout_cal_save(void) {
+    scout_signal_cal_t *cal = &scout.cal;
+    nvs_handle_t nvs;
+    esp_err_t err = nvs_open("cyd", NVS_READWRITE, &nvs);
+    if (err == ESP_OK) {
+        err = nvs_set_blob(nvs, scout_cal_keys[cal->tool], &cal->result, sizeof(cal->result));
+        if (err == ESP_OK) err = nvs_commit(nvs);
+        nvs_close(nvs);
+    }
+    cal->save_failed = err != ESP_OK;
+    if (!cal->save_failed) {
+        cal->saved = cal->result;
+        cal->saved_valid = true;
+        cal->stage = SCOUT_CAL_SAVED;
+    }
+    scout.dirty = true;
+}
+
+static void scout_cal_finish(bool passed) {
+    if (scout.cal.tool == SCOUT_CAL_RID) scout_rid_stop();
+    scout.cal.stage = passed ? SCOUT_CAL_REVIEW : SCOUT_CAL_FAILED;
+    scout.dirty = true;
+}
+
+static void scout_cal_begin(void) {
+    scout_signal_cal_t *cal = &scout.cal;
+    scout.spectrum_step = 0;
+    scout.spectrum_valid = false;
+    cal->baseline_error = false;
+    cal->save_failed = false;
+    cal->next_sample = 0;
+    cal->result = (scout_cal_reference_t){.floor=cal->baseline_ready ? cal->result.floor : 0};
+    const int64_t now = esp_timer_get_time();
+    if (cal->tool != SCOUT_CAL_RID && !cal->baseline_ready) {
+        if (cal->tool == SCOUT_CAL_DIGITAL) {
+            /* The LCD 1.47 has no PSRAM; this small baseline only needs byte-addressable RAM. */
+            if (!cal->quiet_plot)
+                cal->quiet_plot = heap_caps_malloc(sizeof(scout.spectrum_plot), MALLOC_CAP_8BIT);
+            if (!cal->quiet_plot) {
+                scout_cal_finish(false);
+                return;
+            }
+            for (unsigned i = 0; i < SCOUT_SPEC_W; ++i) cal->quiet_plot[i] = INT16_MIN;
+        }
+        cal->baseline_passes = 0;
+        cal->baseline_total = 0;
+        cal->stage = SCOUT_CAL_BASELINE;
+        cal->deadline = now + 3000000;
+    } else {
+        cal->stage = SCOUT_CAL_CHECK;
+        cal->deadline = now + (cal->tool == SCOUT_CAL_RID ? 24000000 : 12000000);
+        switch (cal->tool) {
+        case SCOUT_CAL_ANALOG: scout_start_auto(false); break;
+        case SCOUT_CAL_DIGITAL: scout.digital = (scout_rf_track_t){0}; break;
+        case SCOUT_CAL_CONTROL: scout.control = (scout_control_t){0}; break;
+        case SCOUT_CAL_RID:
+            scout_rid_start();
+            if (!scout_rid) scout_cal_finish(false);
+            break;
+        }
+    }
+    scout.dirty = true;
+}
+
+static void scout_cal_input(int x, int y) {
+    scout_signal_cal_t *cal = &scout.cal;
+    if (x >= 8 && x < 66 && y >= 6 && y < 34) {
+        if (cal->tool == SCOUT_CAL_MENU) scout_open_page(SCOUT_SETTINGS);
+        else {
+            if (cal->tool == SCOUT_CAL_RID) scout_rid_stop();
+            scout_cal_clear();
+            scout.dirty = true;
+        }
+        return;
+    }
+    if (x < 16 || x >= cyd_width() - 16) return;
+    if (cal->tool == SCOUT_CAL_MENU) {
+        const int row = y - SCOUT_CAL_ROW_Y;
+        if (row >= 0 && row < 4 * SCOUT_CAL_ROW_PITCH && row % SCOUT_CAL_ROW_PITCH < SCOUT_CAL_ROW_H)
+            scout_cal_select(SCOUT_CAL_ANALOG + row / SCOUT_CAL_ROW_PITCH);
+        return;
+    }
+    if (y < SCOUT_BUTTON_Y || y >= SCOUT_BUTTON_Y + SCOUT_BUTTON_H) return;
+    switch (cal->stage) {
+    case SCOUT_CAL_SETUP:
+    case SCOUT_CAL_READY:
+    case SCOUT_CAL_FAILED: scout_cal_begin(); break;
+    case SCOUT_CAL_CHECK:
+        if (cal->tool == SCOUT_CAL_RID && cal->result.signal) scout_cal_finish(true);
+        break;
+    case SCOUT_CAL_REVIEW: scout_cal_save(); break;
+    case SCOUT_CAL_SAVED: scout_cal_select(cal->tool); break;
+    }
+}
+
+/* The page cycle: BOOT on boards without touch, up / down swipes on touch boards. Settings,
+ * calibration and the composite bench need many touch targets and stay out of it. */
+static const struct { uint8_t page, action; } scout_boot_cycle[] = {
+    {SCOUT_MENU, SCOUT_NAV_MENU}, {SCOUT_SCAN_PAGE, SCOUT_NAV_SCAN}, {SCOUT_CONTROL, SCOUT_NAV_CONTROL},
+    {SCOUT_REMOTE_ID, SCOUT_NAV_REMOTE_ID}, {SCOUT_SPECTRUM, SCOUT_NAV_SPECTRUM},
+    {SCOUT_SIGNAL_LOG, SCOUT_NAV_SIGNAL_LOG},
+};
+#define SCOUT_BOOT_CYCLE_COUNT (sizeof(scout_boot_cycle) / sizeof(scout_boot_cycle[0]))
+
+/* forward: next page of the cycle, otherwise the previous one. */
+static void scout_cycle_page(bool forward) {
+    if (scout.video_full) { scout_toggle_fullscreen(); return; }
+    unsigned next = 0;   /* a page outside the cycle returns to the menu */
+    for (unsigned i = 0; i < SCOUT_BOOT_CYCLE_COUNT; ++i)
+        if (scout_boot_cycle[i].page == scout.page)
+            next = (i + (forward ? 1 : SCOUT_BOOT_CYCLE_COUNT - 1)) % SCOUT_BOOT_CYCLE_COUNT;
+    scout_navigation_action(scout_boot_cycle[next].action);
+    scout.dirty = true;
+}
+
+static bool scout_wake(void);
+#if CYD_PIN_TP_IRQ < 0
+/* Boards without a touch panel: BOOT alone navigates. A short press opens the next page of
+ * the cycle; a hold released after 0.7 s presses the page's left button, a 2 s hold its
+ * right button. */
+#define SCOUT_BOOT_HOLD_US 700000LL
+#define SCOUT_BOOT_LONG_US 2000000LL
+#define SCOUT_BOOT_DEBOUNCE_US 30000LL
+static void scout_boot_next(void) { scout_cycle_page(true); }
+
+/* The page's bottom buttons: left (hold) or right (long hold). The menu has none: a hold opens
+ * the analog result, a long hold turns the screen (no Settings page without touch). */
+static void scout_boot_action(bool right) {
+    switch (scout.page) {
+    case SCOUT_MENU:
+        if (right) scout_next_orientation();
+        else scout_navigation_action(SCOUT_NAV_HOME_ANALOG);
+        break;
+    case SCOUT_SIGNAL_LOG:
+        if (scout.log_selection < 0) { scout_log_button(right); scout.dirty = true; }
+        break;
+    case SCOUT_SCAN_PAGE:
+    case SCOUT_SPECTRUM: scout_navigation_action(right ? SCOUT_NAV_RIGHT : SCOUT_NAV_LEFT); break;
+    default: break;
+    }
+}
+
+#if CONFIG_CYD_C5_ENCODER
+/* Rotary wheel on the pulse counter: the hardware decodes the quadrature, so turns made
+ * while a radio capture blocks this task are still counted. */
+#include "driver/pulse_cnt.h"
+#define SCOUT_WHEEL_LIMIT 1000
+static pcnt_unit_handle_t scout_wheel;
+static int scout_wheel_seen;   /* count already turned into steps */
+static int64_t scout_wheel_sw_at;
+static bool scout_wheel_sw_down;
+
+static void scout_wheel_init(void) {
+    const pcnt_unit_config_t unit = {.low_limit = -SCOUT_WHEEL_LIMIT, .high_limit = SCOUT_WHEEL_LIMIT,
+                                     .flags.accum_count = 1};
+    const pcnt_chan_config_t ca = {.edge_gpio_num = CONFIG_CYD_C5_ENCODER_A, .level_gpio_num = CONFIG_CYD_C5_ENCODER_B};
+    const pcnt_chan_config_t cb = {.edge_gpio_num = CONFIG_CYD_C5_ENCODER_B, .level_gpio_num = CONFIG_CYD_C5_ENCODER_A};
+    const pcnt_glitch_filter_config_t filter = {.max_glitch_ns = 1000};
+    pcnt_channel_handle_t a, b;
+    if (pcnt_new_unit(&unit, &scout_wheel) != ESP_OK) { scout_wheel = NULL; goto failed; }
+    /* Full quadrature (4 edges per cycle); the limit watch points let the count accumulate past them. */
+    if (pcnt_unit_set_glitch_filter(scout_wheel, &filter) ||
+        pcnt_new_channel(scout_wheel, &ca, &a) || pcnt_new_channel(scout_wheel, &cb, &b) ||
+        pcnt_channel_set_edge_action(a, PCNT_CHANNEL_EDGE_ACTION_DECREASE, PCNT_CHANNEL_EDGE_ACTION_INCREASE) ||
+        pcnt_channel_set_level_action(a, PCNT_CHANNEL_LEVEL_ACTION_KEEP, PCNT_CHANNEL_LEVEL_ACTION_INVERSE) ||
+        pcnt_channel_set_edge_action(b, PCNT_CHANNEL_EDGE_ACTION_INCREASE, PCNT_CHANNEL_EDGE_ACTION_DECREASE) ||
+        pcnt_channel_set_level_action(b, PCNT_CHANNEL_LEVEL_ACTION_KEEP, PCNT_CHANNEL_LEVEL_ACTION_INVERSE) ||
+        pcnt_unit_add_watch_point(scout_wheel, -SCOUT_WHEEL_LIMIT) ||
+        pcnt_unit_add_watch_point(scout_wheel, SCOUT_WHEEL_LIMIT) ||
+        pcnt_unit_enable(scout_wheel) || pcnt_unit_clear_count(scout_wheel) || pcnt_unit_start(scout_wheel)) {
+        scout_wheel = NULL;
+        goto failed;
+    }
+    /* A bare EC11 switches to GND; KY-040 modules have their own pull-ups as well. */
+    gpio_pullup_en(CONFIG_CYD_C5_ENCODER_A);
+    gpio_pullup_en(CONFIG_CYD_C5_ENCODER_B);
+    gpio_reset_pin(CONFIG_CYD_C5_ENCODER_SW);
+    gpio_set_direction(CONFIG_CYD_C5_ENCODER_SW, GPIO_MODE_INPUT);
+    gpio_set_pull_mode(CONFIG_CYD_C5_ENCODER_SW, GPIO_PULLUP_ONLY);
+    return;
+failed:
+    printf("SCOUT wheel init failed\n");
+}
+
+/* Whole clicks turned since the last call; positive = clockwise (A leads B). */
+static int scout_wheel_steps(void) {
+    int count;
+    if (!scout_wheel || pcnt_unit_get_count(scout_wheel, &count) != ESP_OK) return 0;
+    const int steps = (count - scout_wheel_seen) / CONFIG_CYD_C5_ENCODER_COUNTS;
+    scout_wheel_seen += steps * CONFIG_CYD_C5_ENCODER_COUNTS;   /* keep a partial click */
+    return steps;
+}
+
+static void scout_wheel_turn(bool forward) {
+    if (scout.page == SCOUT_SIGNAL_LOG && scout.log_selection < 0 && !scout.log_clear_confirm) {
+        /* Scroll the entries a screenful at a time (log_page is the first entry shown). */
+        scout_log_refresh_rows();
+        const unsigned rows = SCOUT_LOG_LIST_ROWS(cyd_height());
+        if (forward && scout.log_page + rows < scout.log_row_count) scout.log_page += rows;
+        else if (!forward && scout.log_page) scout.log_page = scout.log_page > rows ? scout.log_page - rows : 0;
+        else return;
+        scout.dirty = true;
+        return;
+    }
+    scout_cycle_page(forward);
+}
+
+static void scout_wheel_press(void) {
+    if (scout.page != SCOUT_SIGNAL_LOG) { scout_boot_action(false); return; }
+    /* Signal Log: back out of a detail or a clear prompt first, then to the menu (its Menu button). */
+    if (scout.log_selection >= 0 || scout.log_clear_confirm) {
+        scout.log_selection = -1;
+        scout.log_detail_scroll = 0;
+        scout.log_clear_confirm = false;
+        scout.dirty = true;
+    } else scout_open_page(SCOUT_MENU);
+}
+
+static void scout_wheel_input(int64_t now) {
+    int steps = scout_wheel_steps();
+    if (steps && scout_wake()) steps = 0;
+    for (; steps; steps += steps > 0 ? -1 : 1) scout_wheel_turn(steps > 0);
+    const bool down = gpio_get_level(CONFIG_CYD_C5_ENCODER_SW) == 0;
+    if (down != scout_wheel_sw_down && now - scout_wheel_sw_at >= SCOUT_BOOT_DEBOUNCE_US) {
+        scout_wheel_sw_at = now;
+        scout_wheel_sw_down = down;
+        if (down && !scout_wake()) scout_wheel_press();
+    }
+}
+#endif
+#endif
+
+static void scout_alerts_input(int x, int y);   /* scout_alerts.h */
+static bool scout_fleet_view;
+static bool scout_remote_id_input(int x, int y, int64_t now);
+static void scout_toast(const char *, uint16_t, int64_t);
+static bool scout_dji_warning(void);
+static void scout_cycle_opacity(void);
+static void scout_settings_input(int x, int y);
+static bool scout_touch_gate(bool down, int *x, int *y);
+static void scout_main_button(bool down, int64_t now);
+enum { SCOUT_SWIPE_NONE, SCOUT_SWIPE_LEFT, SCOUT_SWIPE_RIGHT, SCOUT_SWIPE_UP, SCOUT_SWIPE_DOWN };
+static uint8_t scout_swipe;   /* set by scout_touch_gate when a touch moved instead of tapping */
+static int scout_swipe_dy;    /* that swipe's vertical travel in px (negative = upward) */
+static int64_t scout_tap_held_us;   /* how long the last tap was held */
+#define SCOUT_FRIEND_HOLD_US 600000LL   /* a menu card held this long (under the 1.5 s slap): friend / unfriend */
+static void scout_friend_card(unsigned kind, int64_t now);   /* scout_alerts.h */
+#define SCOUT_DOUBLE_TAP_US 400000LL
+static int64_t scout_plot_tap_at;   /* a sweep-strip tap waiting to see if it is a double tap */
+/* The added Back button: press = previous page (known on release), hold 0.7 s = main menu. */
+static void scout_haptic(void);   /* scout_alerts.h */
+static void scout_back_button_input(int64_t now) {
+    static bool previous, held;
+    static int64_t down_at;
+    const bool down = cyd_back_button();
+    if (down && !previous) { down_at = now; held = scout_wake(); }
+    if (down && !held && now - down_at >= 700000) {
+        held = true;
+        scout_haptic();
+        if (scout.page != SCOUT_MENU) { scout_open_page(SCOUT_MENU); scout.dirty = true; }
+    }
+    if (!down && previous && !held && now - down_at >= 30000) { scout_haptic(); scout_cycle_page(false); }
+    previous = down;
+}
+/* SmartAudio log, Manual mode: a LOG button beside Auto on a locked scanner page sends that frequency
+ * on the occupancy pin until LOG is pressed again, another channel locks, or the lock is gone 3 s. */
+static bool scout_manual_log_shown;   /* the LOG button is on screen */
 static unsigned scout_log_lock_mhz(int64_t now) {
     if (scout_smartaudio_auto() || scout.page != SCOUT_SCAN_PAGE || scout.host || SCOUT_SHORT || scout_full_view) return 0;
     if (scout.scan.mode == FPV_LOCK && scout_analog_live(scout.scan.last_sync, now) && !scout.rechecking && !scout.comparing)
