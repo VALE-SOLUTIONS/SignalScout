@@ -23,9 +23,9 @@ static uint16_t apostle_blend(uint16_t fg, uint16_t bg, unsigned alpha) {
     return (pixel << 8) | (pixel >> 8);
 }
 
-static void apostle_label_row(uint16_t *row, int y, const apostle_label_t *label) {
+static void apostle_label_row(uint16_t *row, int art_y, const apostle_label_t *label) {
     const apostle_font_t *f = &apostle_fonts[label->font];
-    const int glyph_y = y - label->baseline + f->baseline;
+    const int glyph_y = art_y - label->baseline + f->baseline;
     if (glyph_y < 0 || glyph_y >= f->height) return;
     const int length = (int)strlen(label->text) * f->advance;
     int x = (label->x - 1) * 10;
@@ -36,12 +36,26 @@ static void apostle_label_row(uint16_t *row, int y, const apostle_label_t *label
         const unsigned glyph = (c >= 32 && c <= 126 ? c : '?') - 32;
         const uint8_t *data = apostle_art + f->offset + glyph * f->stride;
         for (int i = 0; i < f->width; ++i) {
-            const int at = (x + 5) / 10 + i;
-            if (at <= 1 || at >= CYD_W - 2) continue;
+            const int at = APOSTLE_X0 + (x + 5) / 10 + i;
+            if (at < APOSTLE_X0 + 2 || at >= APOSTLE_X0 + APOSTLE_ART_W - 2) continue;
+            if (at < 0 || at >= CYD_W) continue;
             const unsigned pixel = glyph_y * f->width + i;
             const unsigned alpha = pixel & 1 ? data[pixel >> 1] & 15 : data[pixel >> 1] >> 4;
             if (alpha) row[at] = apostle_blend(label->ink, row[at], alpha);
         }
+    }
+}
+
+static void apostle_rle_consume(const uint8_t **run, unsigned *remaining, uint16_t *colour, unsigned pixels) {
+    while (pixels) {
+        if (!*remaining) {
+            *remaining = (*run)[0] | (unsigned)(*run)[1] << 8;
+            *colour = (*run)[2] | (unsigned)(*run)[3] << 8;
+            *run += 4;
+        }
+        const unsigned take = *remaining < pixels ? *remaining : pixels;
+        *remaining -= take;
+        pixels -= take;
     }
 }
 
@@ -50,20 +64,23 @@ void cyd_apostle_draw(apostle_screen_t screen, unsigned focus, const apostle_lab
     const uint8_t *run = apostle_art + apostle_images[page];
     uint16_t *buffer = cyd_band(), colour = 0;
     unsigned remaining = 0;
+    apostle_rle_consume(&run, &remaining, &colour, (unsigned)APOSTLE_Y0 * APOSTLE_ART_W);
     for (int y = 0; y < CYD_H; y += CYD_BAND_LINES) {
         const int rows = CYD_H - y < CYD_BAND_LINES ? CYD_H - y : CYD_BAND_LINES;
         for (int j = 0; j < rows; ++j) {
             uint16_t *row = buffer + CYD_W * j;
-            for (int x = 0; x < CYD_W; ++x) {
+            for (int x = 0; x < CYD_W; ++x) row[x] = 0;
+            for (int x = 0; x < APOSTLE_ART_W; ++x) {
                 if (!remaining) {
                     remaining = run[0] | (unsigned)run[1] << 8;
                     colour = run[2] | (unsigned)run[3] << 8;
                     run += 4;
                 }
-                row[x] = colour;
+                row[APOSTLE_X0 + x] = colour;
                 --remaining;
             }
-            for (size_t k = 0; k < count; ++k) apostle_label_row(row, y + j, &labels[k]);
+            const int art_y = y + j + APOSTLE_Y0;
+            for (size_t k = 0; k < count; ++k) apostle_label_row(row, art_y, &labels[k]);
         }
         cyd_blit(0, y, CYD_W, rows, buffer);
     }
@@ -86,5 +103,8 @@ void cyd_apostle_home(const char *status, uint16_t status_ink, const char *actio
         if (pending & (1u << i))
             labels[count++] = (apostle_label_t){153,y+14,"NEW",amber,APOSTLE_9_BOLD,APOSTLE_RIGHT};
     }
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    labels[1].text = "HOLD: SETTINGS · TAP LANES";
+#endif
     cyd_apostle_draw(APOSTLE_MONITOR, 0, labels, count);
 }

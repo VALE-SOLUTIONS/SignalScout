@@ -808,7 +808,7 @@ static void scout_threat_draw(void) {
     char text[64];
     static const uint16_t colours[] = {0, CYD_RGB(255,210,0), CYD_RGB(255,120,0), CYD_RGB(0,230,90), CYD_RGB(40,110,255)};
     const bool hidden = scout_dark || scout.page == SCOUT_MENU || scout.page == SCOUT_BENCH || scout_full_view ||
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+#if SCOUT_APOSTLE_UI
                         scout.page == SCOUT_REMOTE_ID || scout.page == SCOUT_SPECTRUM || scout.page == SCOUT_SETTINGS ||
 #endif
                         scout.video_full || scout.tuner_open;
@@ -1039,7 +1039,7 @@ static const uint16_t scout_kind_colours[] = {0, CYD_RGB(255,210,0), CYD_RGB(255
 #define SCOUT_ROW_T_DEFINED
 typedef struct { const char *name, *value; bool on; } scout_row_t;
 #endif
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+#if SCOUT_APOSTLE_UI
 static int scout_setup_pitch(unsigned count) {
     if (!count) return SCOUT_SETUP_ROW_PITCH_MAX;
     int pitch = (SCOUT_SETUP_FOOT_Y - SCOUT_SETUP_ROW_Y - 4) / (int)count;
@@ -1100,7 +1100,7 @@ static void scout_apostle_setup_chrome(const char *banner, const char *title) {
 }
 #endif
 static void scout_draw_rows(const char *title, const scout_row_t *rows, unsigned count) {
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+#if SCOUT_APOSTLE_UI
     const int width = cyd_width();
     const uint16_t sel = CYD_RGB(183,125,48), idle = CYD_RGB(24,32,22), stroke = CYD_RGB(161,108,45);
     const uint16_t ink = CYD_RGB(8,11,9), dim = CYD_RGB(213,161,91), on = CYD_RGB(255,184,46);
@@ -1148,7 +1148,7 @@ static void scout_draw_rows(const char *title, const scout_row_t *rows, unsigned
 #endif
 }
 static int scout_row_hit(int x, int y, unsigned count) {
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+#if SCOUT_APOSTLE_UI
     const int pitch = scout_setup_pitch(count), row_h = scout_setup_row_h(count);
     if (x < 12 || x >= cyd_width() - 12 || y < SCOUT_SETUP_ROW_Y) return -1;
     const int row = (y - SCOUT_SETUP_ROW_Y) / pitch;
@@ -1217,7 +1217,7 @@ static void scout_alerts_input(int x, int y) {
     if (row < SCOUT_PRESETS) scout_use_preset((unsigned)row, esp_timer_get_time());
     else if (row == SCOUT_PRESET_ROW_TEST) scout_alert_test();
     else { scout_alert_advanced = true; scout_alert_page = 0;
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+#if SCOUT_APOSTLE_UI
            scout_setup_focus = 0;
 #endif
          }
@@ -1459,8 +1459,8 @@ static void scout_settings_input(int x, int y) {
     scout.dirty = true;
 }
 
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
-/* Button-only setup pages: BOOT tap cycles the highlight, hold activates it. */
+#if SCOUT_APOSTLE_UI
+/* Setup pages: BOOT (T-Display) or touch focus helpers cycle/activate the highlight. */
 static unsigned scout_setup_row_count(void) {
     switch (scout.page) {
     case SCOUT_DISPLAY: {

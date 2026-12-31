@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SignalScout Local Watch Lab — Apostle UI</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0f14;
+      --panel: #111923;
+      --line: #293748;
+      --ink: #e8e6e3;
+      --muted: #a9bfd0;
+      --amber: #d38b35;
+      --amber2: #ffb82e;
+      --mint: #66e1c8;
+      --green: #74de91;
+      --red: #ff493e;
+      --dim: #c58f43;
+      font: 15px/1.45 system-ui, sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 1180px; margin: 0 auto; padding: 18px 16px 40px; }
+    h1 { margin: 0 0 6px; font-size: clamp(26px, 4vw, 40px); letter-spacing: -.04em; }
+    .sub { color: var(--muted); margin: 0 0 18px; }
+    .grid { display: grid; grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); gap: 18px; align-items: start; }
+    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+    .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+    .panel h2 { margin: 0 0 10px; font-size: 16px; color: var(--amber); }
+    .device {
+      margin: 0 auto; width: min(100%, 320px);
+      padding: 22px 18px 26px;
+      border-radius: 36px;
+      background: linear-gradient(120deg, #30373d, #080b0e 70%);
+      border: 2px solid #525c65;
+      box-shadow: 0 16px 30px #0007;
+    }
+    .brand { color: #a7b6c8; font: 600 10px/1.2 ui-monospace, monospace; letter-spacing: .06em; margin: 0 0 10px; }
+    .fw { color: var(--mint); font: 12px ui-monospace, monospace; margin: 0 0 10px; }
+    .bezel {
+      position: relative; border: 9px solid #222c38; border-radius: 26px;
+      background: #070b09; overflow: hidden; aspect-ratio: 240 / 280;
+      box-shadow: 0 0 0 1px #3a4756;
+      touch-action: none; user-select: none;
+    }
+    .bezel img, .bezel canvas { display: block; width: 100%; height: 100%; object-fit: fill; pointer-events: none; }
+    .hit { position: absolute; left: 0; right: 0; cursor: pointer; }
+    .hit:hover { outline: 1px dashed #66e1c855; }
+    .toast {
+      position: absolute; left: 10%; right: 10%; top: 42%; z-index: 5;
+      padding: 10px; border-radius: 10px; background: #111823ee; color: var(--amber2);
+      text-align: center; font-size: 12px; pointer-events: none;
+    }
+    .toast:empty { display: none; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    button, select, input {
+      font: inherit; border: 1px solid #394b5f; border-radius: 8px;
+      background: #192738; color: inherit; min-height: 38px; padding: 6px 12px;
+    }
+    button { cursor: pointer; }
+    button.primary { background: var(--mint); color: #082521; border-color: var(--mint); font-weight: 650; }
+    button.amber { background: var(--amber); color: #120d05; border-color: var(--amber); font-weight: 650; }
+    button:disabled { opacity: .5; cursor: default; }
+    label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+    .field { margin-bottom: 12px; }
+    .status { white-space: pre-wrap; font: 12px/1.4 ui-monospace, monospace; color: var(--muted);
+      background: #0a1018; border: 1px solid #1e2a38; border-radius: 8px; padding: 10px; max-height: 280px; overflow: auto; }
+    .ok { color: var(--green); }
+    .bad { color: var(--red); }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
+    .chip { font: 11px ui-monospace, monospace; padding: 4px 8px; border-radius: 999px; border: 1px solid #3a4a5c; color: var(--muted); }
+    .chip.on { border-color: var(--amber); color: var(--amber2); }
+    .hint { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
+    .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+    .tabs button[aria-selected="true"] { background: #243446; border-color: var(--mint); color: var(--mint); }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>SignalScout Local Watch Lab</h1>
+    <p class="sub">Apostle UI for Waveshare ESP32-C5 Touch LCD 1.69 · local simulator + flasher (no cloud).</p>
+  </header>
+
+  <div class="grid">
+    <section class="panel" aria-label="Simulator">
+      <h2>Simulator · Apostle 240×280</h2>
+      <div class="device">
+        <p class="brand">WAVESHARE · ESP32-C5 · 1.69″</p>
+        <p class="fw" id="fw-label">v1.28.4-apostle</p>
+        <div class="bezel" id="glass" title="Tap lanes · hold for Settings">
+          <img id="screen" alt="Apostle screen" src="assets/monitor-240x280.png">
+          <div class="toast" id="toast"></div>
+        </div>
+      </div>
+      <div class="chips" id="screen-chips"></div>
+      <p class="hint" id="guide">Home: tap a signal lane to open it. Hold ~0.7s for Settings. On Settings, tap a row.</p>
+      <div class="row">
+        <button type="button" id="btn-home">Home</button>
+        <button type="button" id="btn-notices">Notices</button>
+        <button type="button" id="btn-rid">RID</button>
+        <button type="button" id="btn-spectrum">Spectrum</button>
+        <button type="button" id="btn-settings">Settings</button>
+        <button type="button" id="btn-fault">Fault</button>
+      </div>
+    </section>
+
+    <section class="panel" aria-label="Flasher">
+      <h2>Flasher · local Apostle build</h2>
+      <div class="tabs" role="tablist">
+        <button type="button" id="tab-flash" aria-selected="true">Flash</button>
+        <button type="button" id="tab-status" aria-selected="false">Firmware status</button>
+      </div>
+
+      <div id="panel-flash">
+        <div class="field">
+          <label for="com">Serial port</label>
+          <input id="com" value="COM46" spellcheck="false">
+        </div>
+        <p class="hint">Watch must be in download mode (hold BOOT, tap RST, release BOOT) if auto-reset fails. Uses host <code>esptool</code> via this local server.</p>
+        <div class="row">
+          <button type="button" class="amber" id="btn-refresh">Refresh firmware</button>
+          <button type="button" class="primary" id="btn-flash">Flash watch</button>
+        </div>
+        <p class="hint" id="fw-summary">Checking firmware…</p>
+        <pre class="status" id="flash-log" role="status" aria-live="polite"></pre>
+      </div>
+    </section>
+  </div>
+</main>
+<script>
+(() => {
+  const screens = {
+    monitor: { src: "assets/monitor-240x280.png", label: "Home / Monitor" },
+    notices: { src: "assets/notices-240x280.png", label: "Event Notices" },
+    event: { src: "assets/event-240x280.png", label: "Caution / RF Event" },
+    fault: { src: "assets/fault-240x280.png", label: "Receiver Fault" },
+    rid: { src: "assets/rid-240x280.png", label: "Identification" },
+    spectrum: { src: "assets/spectrum-240x280.png", label: "Spectral Analysis" },
+    settings: { src: "assets/settings-240x280.png", label: "Configuration" },
+  };
+  // Art-space lanes (172×320 authored, cover-fitted into 240×280 preview).
+  // Approximate hit bands for the fitted mock.
+  const lanes = [
+    { id: "analog", y0: 0.22, y1: 0.36, open: "event" },
+    { id: "digital", y0: 0.36, y1: 0.50, open: "event" },
+    { id: "control", y0: 0.50, y1: 0.64, open: "event" },
+    { id: "rid", y0: 0.64, y1: 0.78, open: "rid" },
+  ];
+  const settingRows = [
+    { name: "Display", y0: 0.28, y1: 0.38 },
+    { name: "Alerts", y0: 0.38, y1: 0.48 },
+    { name: "Signals", y0: 0.48, y1: 0.58 },
+    { name: "Calibration", y0: 0.58, y1: 0.68 },
+    { name: "System", y0: 0.68, y1: 0.78 },
+  ];
+
+  const state = { page: "monitor", holdTimer: null, downAt: 0 };
+  const $ = (id) => document.getElementById(id);
+  const screen = $("screen");
+  const glass = $("glass");
+  const toastEl = $("toast");
+
+  function toast(msg) {
+    toastEl.textContent = msg;
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => { toastEl.textContent = ""; }, 1400);
+  }
+
+  function setPage(page) {
+    if (!screens[page]) return;
+    state.page = page;
+    screen.src = screens[page].src;
+    screen.alt = screens[page].label;
+    $("guide").textContent = page === "monitor"
+      ? "Home: tap a signal lane to open it. Hold ~0.7s for Settings."
+      : page === "settings"
+        ? "Settings: tap a row (Display / Alerts / Signals / Calibration / System). Hold to go Home."
+        : page === "spectrum"
+          ? "Spectrum: tap to toggle 2.4 / 5.8 in firmware; here it stays on the Apostle plot."
+          : "Tap Home or use the buttons below to change screens.";
+    renderChips();
+  }
+
+  function renderChips() {
+    $("screen-chips").innerHTML = Object.keys(screens).map((k) =>
+      `<span class="chip${k === state.page ? " on" : ""}">${screens[k].label}</span>`
+    ).join("");
+  }
+
+  function fracY(clientY) {
+    const r = glass.getBoundingClientRect();
+    return (clientY - r.top) / r.height;
+  }
+
+  function onDown(ev) {
+    state.downAt = performance.now();
+    clearTimeout(state.holdTimer);
+    state.holdTimer = setTimeout(() => {
+      if (state.page === "monitor") { setPage("settings"); toast("HOLD → Settings"); }
+      else if (state.page === "settings") { setPage("monitor"); toast("HOLD → Home"); }
+    }, 700);
+  }
+  function onUp(ev) {
+    clearTimeout(state.holdTimer);
+    const held = performance.now() - state.downAt;
+    if (held >= 700) return;
+    const y = fracY(ev.clientY ?? (ev.changedTouches && ev.changedTouches[0].clientY));
+    if (state.page === "monitor") {
+      const lane = lanes.find((l) => y >= l.y0 && y < l.y1);
+      if (lane) { setPage(lane.open); toast(`Lane → ${lane.id.toUpperCase()}`); return; }
+    }
+    if (state.page === "settings") {
+      const row = settingRows.find((r) => y >= r.y0 && y < r.y1);
+      if (row) toast(`Open ${row.name}`);
+    }
+  }
+
+  glass.addEventListener("pointerdown", onDown);
+  glass.addEventListener("pointerup", onUp);
+  glass.addEventListener("pointerleave", () => clearTimeout(state.holdTimer));
+  glass.addEventListener("pointercancel", () => clearTimeout(state.holdTimer));
+
+  $("btn-home").onclick = () => setPage("monitor");
+  $("btn-notices").onclick = () => setPage("notices");
+  $("btn-rid").onclick = () => setPage("rid");
+  $("btn-spectrum").onclick = () => setPage("spectrum");
+  $("btn-settings").onclick = () => setPage("settings");
+  $("btn-fault").onclick = () => setPage("fault");
+
+  async function refreshStatus() {
+    const summary = $("fw-summary");
+    const log = $("flash-log");
+    try {
+      const res = await fetch("/api/status", { cache: "no-store" });
+      const data = await res.json();
+      $("fw-label").textContent = data.fw_label || "v1.28.4-apostle";
+      $("com").value = data.default_com || $("com").value;
+      const mb = (n) => (n / (1024 * 1024)).toFixed(3) + " MiB";
+      summary.innerHTML = data.ok
+        ? `<span class="ok">Ready</span> · bootloader ${data.sizes.bootloader} B · table ${data.sizes.partition} B · app ${mb(data.sizes.app)}`
+        : `<span class="bad">Incomplete firmware/</span> · ${JSON.stringify(data.files)}`;
+      $("btn-flash").disabled = !data.ok;
+      if (!log.textContent) log.textContent = `firmware_dir: ${data.firmware_dir}\nui: ${data.ui}`;
+    } catch (err) {
+      summary.innerHTML = `<span class="bad">Server offline</span> — run <code>python tools/local-watch-lab/serve.py</code>`;
+      $("btn-flash").disabled = true;
+    }
+  }
+
+  $("btn-refresh").onclick = refreshStatus;
+  $("btn-flash").onclick = async () => {
+    const log = $("flash-log");
+    const com = $("com").value.trim() || "COM46";
+    $("btn-flash").disabled = true;
+    log.textContent = `Flashing ${com}…\n`;
+    try {
+      const res = await fetch("/api/flash", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ com }),
+      });
+      const data = await res.json();
+      log.textContent = (data.ok ? "OK\n" : "FAILED\n") + (data.log || data.error || "");
+      toast(data.ok ? "Flash OK — release BOOT, tap RST" : "Flash failed");
+    } catch (err) {
+      log.textContent = String(err);
+      toast("Flash request failed");
+    } finally {
+      $("btn-flash").disabled = false;
+      refreshStatus();
+    }
+  };
+
+  setPage("monitor");
+  refreshStatus();
+})();
+</script>
+</body>
+</html>

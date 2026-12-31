@@ -68,6 +68,34 @@
     .device-body[data-board=watch] .frame { border-radius: 26px; border-width: 9px; }
     .device-body[data-board=watch] .screen { border-radius: 17px; }
     .device-body[data-board=watch]::before, .device-body[data-board=watch]::after { display: none; }
+    /* Apostle chrome (watch 1.69) — pure HTML/CSS, no images */
+    .screen.apostle { background: #070B09; color: #FFE3A9; font-family: ui-monospace, Consolas, monospace; }
+    .screen.apostle .bar { display: none; }
+    .screen.apostle .content { padding: 0; overflow: hidden; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .screen.apostle .ap-shell { flex: 1; min-height: 0; margin: 2.4%; border: 1px solid #976324; display: flex; flex-direction: column; background: #070B09; }
+    .screen.apostle .ap-banner { background: #D38B35; color: #080B09; display: flex; justify-content: space-between; align-items: center; padding: .45em .6em; font: 800 clamp(12px, 4.6cqw, 18px)/1 ui-monospace, monospace; letter-spacing: .04em; clip-path: polygon(0 0, 100% 0, 100% 100%, 36% 100%, 32% 78%, 0 78%); }
+    .screen.apostle .ap-status { margin: .55em 3.5% 0; padding: .55em .45em; border: 1.4px solid var(--ap-accent, #74DE91); background: #101A12; color: var(--ap-accent, #74DE91); text-align: center; font: 800 clamp(12px, 4.4cqw, 17px)/1.1 ui-monospace, monospace; clip-path: polygon(0 0, 92% 0, 100% 30%, 100% 100%, 8% 100%, 0 70%); }
+    .screen.apostle .ap-grid { flex: 1; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: .45em; padding: .7em 3.5% .4em; min-height: 0; }
+    .screen.apostle .ap-tile { margin: 0; border: 1px solid #559768; background: #112019; color: #CC9B49; border-radius: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .4em; padding: .45em .3em; font: 800 clamp(14px, 5.4cqw, 22px)/1.05 ui-monospace, monospace; clip-path: polygon(8% 0, 100% 0, 100% 78%, 92% 100%, 0 100%, 0 22%); }
+    .screen.apostle .ap-tile .label { color: var(--signal, #CC9B49); }
+    .screen.apostle .ap-tile .dot { width: .7em; height: .7em; border-radius: 50%; background: #3a4a40; }
+    .screen.apostle .ap-tile[data-hit=true] { border-color: #74DE91; }
+    .screen.apostle .ap-tile[data-hit=true] .dot { background: #74DE91; box-shadow: 0 0 6px #74de9188; }
+    .screen.apostle .ap-tile .state { font-size: .78em; color: #74DE91; font-weight: 800; letter-spacing: .02em; }
+    .screen.apostle .ap-tile .state[data-off=true] { color: #6a7a68; }
+    .screen.apostle .ap-tile:hover, .screen.apostle .ap-tile:focus-visible, .screen.apostle .ap-tile.touch-active { filter: brightness(1.15); outline: 1px solid #FFB82E; }
+    .screen.apostle .ap-foot { margin: .35em 3.5% 3%; padding: .55em .45em; background: #261F10; border: 1px solid #A16C2D; text-align: center; color: #FFB82E; font: 800 clamp(11px, 3.8cqw, 15px)/1.25 ui-monospace, monospace; }
+    .screen.apostle .ap-foot small { display: block; color: #A07840; font-weight: 700; font-size: .9em; margin-top: .25em; }
+    .screen.apostle .ap-title { margin: .65em 3.5% .4em; color: #FFB82E; font: 800 clamp(16px, 5.5cqw, 22px)/1.1 ui-monospace, monospace; }
+    .screen.apostle .ap-rows { display: grid; gap: .42em; padding: 0 3.5% .5em; }
+    .screen.apostle .ap-row { display: flex; justify-content: space-between; align-items: center; margin: 0; padding: .7em .75em; border: 1px solid #A16C2D; background: #182016; color: #D5A15B; font: 800 clamp(13px, 4.8cqw, 18px)/1 ui-monospace, monospace; border-radius: 0; clip-path: polygon(0 0, 94% 0, 100% 28%, 100% 100%, 0 100%); }
+    .screen.apostle .ap-row[data-on=true], .screen.apostle .ap-row:focus-visible, .screen.apostle .ap-row.touch-active { background: #B77D30; color: #080B09; }
+    .screen.apostle .ap-panel { margin: .55em 3.5% 3%; padding: .75em .7em; border: 1px solid #A16C2D; background: #101A12; flex: 1; display: flex; flex-direction: column; gap: .55em; min-height: 0; }
+    .screen.apostle .ap-hero { text-align: center; color: #6FCCC4; font: 800 clamp(22px, 7.5cqw, 32px)/1.1 ui-monospace, monospace; margin: .4em 0 .2em; }
+    .screen.apostle .ap-meta { display: grid; gap: .45em; color: #6FCCC4; font: 700 clamp(11px, 3.8cqw, 15px)/1.2 ui-monospace, monospace; }
+    .screen.apostle .ap-meta div { display: flex; justify-content: space-between; gap: .5em; }
+    .screen.apostle .ap-actions { display: grid; grid-template-columns: 1fr 1fr; gap: .35em; }
+    .screen.apostle .ap-actions button { margin: 0; border: 1px solid #A16C2D; background: #182016; color: #D5A15B; font: 800 clamp(12px, 4.2cqw, 16px)/1.1 ui-monospace, monospace; border-radius: 0; min-height: 2.4em; }
     .device-body[data-board=lcd147] { max-width: 305px; background: #153659; border-color: #30648c; }
     .device-body[data-board=lcd147] .device-brand { color: #d9e6f2; }
     .device-body[data-orientation=Landscape] { max-width: none; }
@@ -277,7 +305,7 @@
   const FW_VERSION = "1.28.4";
   const FW_LABEL = "v" + FW_VERSION;
   const colors = {analog:"#ffd200",digital:"#ff7800",control:"#00e65a",rid:"#286eff"};
-  const key = "signalscout-simulator-1.21";
+  const key = "signalscout-simulator-apostle-1.28";
   function load() {
     try { return JSON.parse(localStorage.getItem(key) || localStorage.getItem("fpv-scout-simulator-1.19")) || {}; }
     catch { return {}; }
@@ -289,7 +317,7 @@
     startup: Object.hasOwn(startPages, saved.startup) ? saved.startup : "menu",
     rescan: saved.rescan !== false,
     wallpaper: ["Main", "All", "Off"].includes(saved.wallpaper) ? saved.wallpaper : "Off",
-    board: Object.hasOwn(profiles, saved.board) ? saved.board : "cyd",
+    board: Object.hasOwn(profiles, saved.board) ? saved.board : "watch",
     mirrored: saved.mirrored === true,
     flipped: saved.flipped === true,
     opacity: [100,85,70,55,40].includes(saved.opacity) ? saved.opacity : 100,
@@ -519,13 +547,57 @@
     for (const card of screen.querySelectorAll("[data-menu-card]")) {
       const reading = menuReadings(card.dataset.menuCard);
       const result = card.querySelector(".result");
-      result.textContent = reading.result;
-      result.dataset.detected = reading.detected;
-      card.querySelector(".metrics").textContent = reading.metrics;
+      const metrics = card.querySelector(".metrics");
+      if (result) {
+        result.textContent = reading.result;
+        result.dataset.detected = reading.detected;
+      }
+      if (metrics) metrics.textContent = reading.metrics;
+      card.dataset.hit = reading.detected;
+      const stateEl = card.querySelector(".state");
+      if (stateEl) {
+        stateEl.textContent = reading.detected ? "ACTIVE" : "IDLE";
+        stateEl.dataset.off = !reading.detected;
+      }
+    }
+    const phase = document.getElementById("menu-phase");
+    if (phase) phase.textContent = phaseText();
+    const status = screen.querySelector(".ap-status");
+    if (status && settings.board === "watch" && state.page === "menu") {
+      const st = apostleStatus();
+      status.textContent = st.text;
+      screen.querySelector(".ap-shell")?.style.setProperty("--ap-accent", st.accent);
     }
   }
   const phaseText = () => state.zeroUntil ? "Zeroing: learning signals" : `Checking ${tools[phases[state.phase]].toLowerCase()}…` + (state.friendly.size ? ` / ${state.friendly.size} friendly` : "");
+  function apostleStatus() {
+    if (state.zeroUntil) return { text: "SIGNAL BASELINE", accent: "#FFB82E" };
+    if (state.errors >= 3) return { text: "RECEIVER DEGRADED", accent: "#FF493E" };
+    const phase = ["SCAN / ANALOG", "SCAN / DIGITAL", "SCAN / CONTROL", "LISTEN / REMOTE ID"][state.phase] || "SYSTEM NORMAL";
+    return { text: phase, accent: "#74DE91" };
+  }
+  function apostleShell(statusText, accent, body, foot) {
+    return `<div class="ap-shell" style="--ap-accent:${accent}">
+      <div class="ap-banner"><span>VALE</span><span>SIGNALSCOUT</span></div>
+      <div class="ap-status">${statusText}</div>
+      ${body}
+      <div class="ap-foot">${foot}</div>
+    </div>`;
+  }
+  function apostleMenu() {
+    const st = apostleStatus();
+    const labels = { analog: "ANALOG", digital: "DIGITAL", control: "CONTROL", rid: "RID" };
+    const tiles = phases.map(kind => {
+      const reading = menuReadings(kind);
+      return button(`<span class="label">${labels[kind]}</span><span class="dot"></span><span class="state" data-off="${!reading.detected}">${reading.detected ? "ACTIVE" : "IDLE"}</span>`,
+        "view-" + kind, `class="ap-tile" style="--signal:${colors[kind]}" data-menu-card="${kind}" data-hit="${reading.detected}"`);
+    }).join("");
+    return apostleShell(st.text, st.accent,
+      `<div class="ap-grid">${tiles}</div>`,
+      `HOLD: SETTINGS · TAP TILES<small>Signal Log / Alerts via Settings</small>`);
+  }
   function menu() {
+    if (settings.board === "watch") return apostleMenu();
     const cards = phases.map(kind => {
       return button(`${tools[kind]}<span class="result"></span><span class="metrics"></span>`,
         "view-" + kind, `class="pick" style="--signal:${colors[kind]}" data-menu-card="${kind}"`);
@@ -558,6 +630,20 @@
       + `<div class="actions">${button(state.mode === "auto" ? "Manual" : "Autoscan", "mode", 'class="primary"')}${action}</div>`;
   }
   function config() {
+    if (settings.board === "watch") {
+      const rows = [
+        ["DISPLAY", "open-display"],
+        ["ALERTS", "open-alerts"],
+        ["SIGNALS", "signal-analog"],
+        ["CALIBRATION", "open-calibration"],
+        ["SYSTEM", "open-battery"],
+      ];
+      return apostleShell("CONFIGURATION", "#FFB82E",
+        `<div class="ap-title">SYSTEM SETUP</div><div class="ap-rows">${rows.map(([name, action], i) =>
+          button(`${name}<span>›</span>`, action, `class="ap-row" data-on="${i===0}"`)
+        ).join("")}</div>`,
+        `TAP: OPEN ROW<small>HOLD / Back: HOME</small>`);
+    }
     const tiles=phases.map(kind=>button({analog:"Analog",digital:"Digital",control:"Control",rid:"Remote ID"}[kind],"signal-"+kind,`class="tile" style="--signal:${colors[kind]}"`));
     return `<div class="pair">${tiles.join("")}${button("Display","open-display",'class="tile"')}${button("Calibration","open-calibration",'class="tile"')}</div>`+button("Alerts & Sound","open-alerts",'class="row"');
   }
@@ -702,10 +788,13 @@
     screen.dataset.page = page;
     screen.dataset.wallpaper = profile().sd && (settings.wallpaper === "All" || (settings.wallpaper === "Main" && page === "menu"));
     if (state.off || state.dark) {
+      screen.classList.remove("apostle");
       screen.innerHTML='<div class="screen-off">'+(state.off?"Powered off — press PWR to start":"Screen off — press the main button to wake")+'</div>';
     } else if(state.fullGraph) {
+      screen.classList.remove("apostle");
       screen.innerHTML=graph(state.fullGraph,true,"exit-graph");
     } else if (page === "scan" && state.fullscreen && state.lock) {
+      screen.classList.remove("apostle");
       screen.innerHTML = `<div class="full">${video()}</div>`;
     } else {
       const title = page === "calibration" && state.calibration ? tools[state.calibration.kind] : page==="signal"?tools[state.signalKind]:titles[page];
@@ -720,15 +809,33 @@
       const pages = {
         menu, scan: scanner, settings: config, display: displaySettings, battery: batteryPage, alerts: alertsPage, calibration, log: signalLog,
         signal: () => (state.signalKind==="analog"?row("Auto rescan",settings.rescan?"On":"Off","auto-rescan"):"")+button("Calibrate "+tools[state.signalKind],"calibrate-kind",'class="row"'),
-        spectrum: () => graph("sweep", true) + graph("waterfall", true) + bandAxis(state.graph24)
+        spectrum: () => settings.board === "watch" ? apostleShell("SPECTRAL ANALYSIS", "#FFB82E",
+            `<div class="ap-panel">${graph("sweep", true)}${graph("waterfall", true)}
+              <div class="ap-actions">${button(state.hold ? "RESUME" : "HOLD", "hold")}${button(state.graph24 ? "5.8 GHz" : "2.4 GHz", "spectrum-band")}</div>
+              <div class="ap-meta"><div><span>STATUS</span><span>${state.hold ? "HELD / PAUSED" : state.graph24 ? "LIVE / 2.4 GHz" : "LIVE / 5.8 GHz"}</span></div></div>
+            </div>`,
+            `TAP CONTROLS<small>Swipe / Back leaves spectrum</small>`)
+          : graph("sweep", true) + graph("waterfall", true) + bandAxis(state.graph24)
           + `<div class="actions">${button(state.hold ? "Resume" : "Hold", "hold")}${button(state.graph24 ? "5.8 GHz" : "2.4 GHz", "spectrum-band")}</div>`,
         control: () => `<p>${state.on.control ? "Likely ELRS" : "ExpressLRS 2.4 GHz · Listening"}</p>
           <p class="reading">${state.on.control ? "84% · RSSI −53 dBFS · LQ 88%" : "No matching waveform"}</p>`
           + graph("waterfall", true) + bandAxis(true) + "<p>DJI OcuSync · Listening</p>",
-        rid: () => state.on.rid ? `<p class="accent">SIM-DEMO-01</p><p class="reading">Bluetooth · −61 dBm</p><p class="reading">Listening on Wi-Fi and Bluetooth</p>`
-          : '<p class="reading">Listening for Remote ID over Wi-Fi and Bluetooth…</p>',
+        rid: () => settings.board === "watch" ? apostleShell("IDENTIFICATION", "#6FCCC4",
+            `<div class="ap-panel">
+              <div class="ap-hero">${state.on.rid ? "VALID" : "WAITING"}</div>
+              <div class="ap-meta">
+                <div><span>BASIC ID</span><span>${state.on.rid ? "SIM-DEMO-01" : "UNAVAILABLE"}</span></div>
+                <div><span>STATUS</span><span>${state.on.rid ? "DECODED" : "NOT RECEIVED"}</span></div>
+                <div><span>OPERATOR</span><span>${state.on.rid ? "OP-DEMO" : "UNAVAILABLE"}</span></div>
+              </div>
+            </div>`,
+            `REMOTE ID LISTENER<small>Wi-Fi + Bluetooth</small>`)
+          : (state.on.rid ? `<p class="accent">SIM-DEMO-01</p><p class="reading">Bluetooth · −61 dBm</p><p class="reading">Listening on Wi-Fi and Bluetooth</p>`
+          : '<p class="reading">Listening for Remote ID over Wi-Fi and Bluetooth…</p>'),
       };
-      screen.innerHTML = header + `<div class="content">${pages[page]()}</div>`;
+      const apostle = settings.board === "watch" && (page === "menu" || page === "settings" || page === "spectrum" || page === "rid");
+      screen.classList.toggle("apostle", apostle);
+      screen.innerHTML = (apostle ? "" : header) + `<div class="content">${pages[page]()}</div>`;
     }
     if (focused?.action) screen.querySelector(`[data-action="${focused.action}"]`)?.focus({ preventScroll: true });
     else if (focused?.id) $(focused.id)?.focus({ preventScroll: true });
@@ -1040,7 +1147,7 @@
   function updateGuide() {
     const touch=profile().touch;
     $("guide-title").textContent=profile().name+" · controls";
-    $("guide-screen").textContent=state.off?"Powered off. Press PWR to start again, or press RST to restart.":state.dark?"Display asleep to save power; scanning and alerts continue. Press the main button to wake it.":!touch?"This display has no touch. BOOT changes pages and MAIN is the added button; tapping the display does nothing.":state.fullscreen||state.fullGraph?"Full-screen view: tap the video/plot or swipe left to leave full screen.":state.page==="scan"?"Tap the video for full-screen landscape. Use the buttons below the video to scan or tune. Swipe left for Back.":state.page==="menu"?"Tap a signal card to open it, or swipe left to open the detected signal. Tap Settings for Display and Alerts. Swipe up/down to change pages.":state.page==="log"?"Chrono lists each detect interval; Signal keeps one card per Band/Channel/Type. Tap a card for Timeline details. Swipe left for Back.":"Tap a control to change it. Swipe left for Back; swipe up/down to change pages. Hold the display still for 1.5 s to mute/unmute without tapping a control.";
+    $("guide-screen").textContent=state.off?"Powered off. Press PWR to start again, or press RST to restart.":state.dark?"Display asleep to save power; scanning and alerts continue. Press the main button to wake it.":!touch?"This display has no touch. BOOT changes pages and MAIN is the added button; tapping the display does nothing.":state.fullscreen||state.fullGraph?"Full-screen view: tap the video/plot or swipe left to leave full screen.":state.page==="scan"?"Tap the video for full-screen landscape. Use the buttons below the video to scan or tune. Swipe left for Back.":state.page==="menu"?(settings.board==="watch"?"Apostle home: tap a signal lane. Hold ~0.7 s for Settings. Settings rows open Display, Alerts, Signals, Calibration, System.":"Tap a signal card to open it, or swipe left to open the detected signal. Tap Settings for Display and Alerts. Swipe up/down to change pages."):state.page==="log"?"Chrono lists each detect interval; Signal keeps one card per Band/Channel/Type. Tap a card for Timeline details. Swipe left for Back.":"Tap a control to change it. Swipe left for Back; swipe up/down to change pages. Hold the display still for 1.5 s to mute/unmute without tapping a control.";
     const actions=state.page==="menu"?["open Analog Video","rotate the display"]:state.page==="spectrum"?[state.hold?"resume the plot":"hold the plot","change 2.4 / 5.8 GHz band"]:state.page==="scan"?[state.mode==="auto"?"switch to Manual":"switch to Autoscan",state.mode==="manual"?"step to the next channel":state.lock?"continue scanning":"rescan"]:state.page==="log"?["save CSV","clear the log"]:["no action on this page","no action on this page"];
     $("guide-buttons").textContent=touch?"BOOT is the main button: tap = screen off/on; double press within 0.4 s = mute/unmute; hold 0.8 s = Zero (what is on air becomes friendly). A single tap waits for the double-press window.":`MAIN (the added button): tap = screen off/on; double press = mute/unmute; hold 0.8 s = Zero. BOOT: tap = next page; hold 0.7–2 s then release = ${actions[0]}; hold 2 s = ${actions[1]}.`;
     $("guide-power").textContent=settings.board==="watch"?"PWR: tap = display off/on; hold 3 s = power off (release early to cancel); press while powered off = restart. RST restarts and keeps saved settings.":"RST restarts the device and keeps saved settings. BOOT and RST are the physical controls; no power key on this board.";
@@ -1119,7 +1226,12 @@
     touchStart={x:event.clientX,y:event.clientY};
     const bounds=$("frame").getBoundingClientRect();$("touch-mark").style.left=(event.clientX-bounds.left)+"px";$("touch-mark").style.top=(event.clientY-bounds.top)+"px";$("touch-mark").hidden=false;
     event.target.closest("button")?.classList.add("touch-active");
-    holdTimer=setTimeout(()=>{state.swallowedClick=true;mute();},1500);
+    holdTimer=setTimeout(()=>{
+      state.swallowedClick=true;
+      if (settings.board === "watch" && state.page === "menu") { open("settings"); toast("HOLD → Settings"); }
+      else if (settings.board === "watch" && state.page === "settings") { open("menu"); toast("HOLD → Home"); }
+      else mute();
+    }, settings.board === "watch" && (state.page === "menu" || state.page === "settings") ? 700 : 1500);
   });
   screen.addEventListener("pointermove",event=>{if(touchStart&&Math.hypot(event.clientX-touchStart.x,event.clientY-touchStart.y)>20)clearTimeout(holdTimer);});
   screen.addEventListener("pointerup",event=>{
