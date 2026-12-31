@@ -2,6 +2,8 @@
 
 Actual 1.21.0 firmware UI rendered from its C drawing code with demo signals; not a live RF measurement. Screens are produced by the actual released drawing functions and font renderer with each board's published SDK configuration. No personal wallpapers are included.
 
+For how to design new glass (native resolution, Inter fonts, Apostle aesthetic without stretching art): **[UI design SOP](ui-design-sop.md)**.
+
 ## RockBase NM-CYD-C5 — 240 × 320
 
 | Main Menu | Settings | Display | Alerts |
