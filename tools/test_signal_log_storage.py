@@ -40,11 +40,11 @@ esp_err_t nvs_open(const char *name,int mode,nvs_handle_t *h){
 }
 void nvs_close(nvs_handle_t h){assert(h==1 || h==2);}
 esp_err_t nvs_set_blob(nvs_handle_t h,const char *key,const void *value,size_t len){
-    assert(h==1 && !strcmp(key,"signal_log_v1") && len==sizeof(pending));
+    assert(h==1 && !strcmp(key,"signal_log_v2") && len==sizeof(pending));
     memcpy(&pending,value,len);return ESP_OK;
 }
 esp_err_t nvs_get_blob(nvs_handle_t h,const char *key,void *value,size_t *len){
-    assert(h==1 && !strcmp(key,"signal_log_v1") && *len==sizeof(stored));
+    assert(h==1 && !strcmp(key,"signal_log_v2") && *len==sizeof(stored));
     if(!present)return ESP_FAIL;
     memcpy(value,&stored,*len);return ESP_OK;
 }
@@ -66,26 +66,26 @@ int main(void){
     scout_log_record(SCOUT_LOG_ANALOG,5769,45,2000000);
     scout_log_lost(SCOUT_LOG_ANALOG,5769,5000000);
     scout_log_checkpoint(5000000);
-    scout_log=(scout_log_t){.run=1};
+    scout_log=(scout_log_t){.run=1}; scout_log_intervals_ready=false;
     scout_log_load();
     clock_boot(&scout_clock,scout_log.run);
-    assert(scout_log.run==2 && scout_log.count==1);
-    assert(scout_log.entries[0].first_seconds==1 && scout_log.entries[0].seen_seconds==2);
-    assert(scout_log.entries[0].lost_seconds==5 && scout_log.entries[0].strength==45);
+    assert(scout_log.run==2 && scout_log.profile_count==1);
+    assert(scout_log.profiles[0].first.seconds==1 && scout_log.profiles[0].last_start.seconds==2);
+    assert(scout_log.profiles[0].last_end.seconds==5 && scout_log.profiles[0].strength==45);
     const scout_rid_entry_t rid={.packet={.transport=3,.report={.id="RID-SD-TEST"}},.first_seen=2000000,.seen=2000000,.packets=1};
     scout_rid_log_observe(&rid,scout_log.run,2000000);
     sd_ok=false;
     scout_log_save_to_sd(status,sizeof(status));
-    assert(strstr(status,"Save failed") && scout_log.count==1 && stored.count==1 && scout_rid_log_count==1);
+    assert(strstr(status,"Save failed") && scout_log.profile_count==1 && stored.profile_count==1 && scout_rid_log_count==1);
     sd_ok=true;
     FILE *file=fopen("SC000001.CSV","wb");assert(file);fputs("keep me",file);assert(!fclose(file));
     nvs_ok=false;
-    assert(!scout_log_clear() && scout_log.count==1);
+    assert(!scout_log_clear() && scout_log.profile_count==1);
     scout_log_save_to_sd(status,sizeof(status));
-    assert(strstr(status,"Export saved") && scout_log.count==1 && stored.count==1 && scout_rid_log_count==1);
+    assert(strstr(status,"Export saved") && scout_log.profile_count==1 && stored.profile_count==1 && scout_rid_log_count==1);
     nvs_ok=true;
     scout_log_save_to_sd(status,sizeof(status));
-    assert(!strcmp(status,"Saved SC000003.CSV + RID JSONL") && !scout_log.count && !stored.count && !scout_rid_log_count);
+    assert(!strcmp(status,"Saved SC000003.CSV + RID JSONL") && !scout_log.profile_count && !stored.profile_count && !scout_rid_log_count);
     char json[2048];
     file=fopen("RI000003.JSONL","rb");assert(file && fgets(json,sizeof(json),file));
     assert(strstr(json,"\"Aircraft identifier\":\"RID-SD-TEST\"") && fgetc(file)==EOF);fclose(file);
@@ -94,17 +94,22 @@ int main(void){
     assert(fgets(line,sizeof(line),file) && !strcmp(line,"Analog video,5.8 GHz,5769,45,dB above floor,1,1,1,2,1,5,2026-12-10T17:28:28-05:00,2026-12-10T17:28:29-05:00,2026-12-10T17:28:32-05:00\r\n"));
     assert(fgetc(file)==EOF);fclose(file);
     /* One transmitter seen on overlapping channels is one entry; a real second one is not. */
-    scout_log=(scout_log_t){.run=1};
+    scout_log=(scout_log_t){.run=1}; scout_log_intervals_ready=false; scout_log_ensure();
     const unsigned seen[]={5800,5805,5806,5809,5800,5809};
     for(unsigned i=0;i<6;i++)scout_log_record(SCOUT_LOG_ANALOG,seen[i],40+i,(20+i)*1000000LL);
-    assert(scout_log.count==1 && scout_log.entries[0].mhz==5800 && scout_log.entries[0].strength==45);
-    assert(scout_log.entries[0].first_seconds==20 && scout_log.entries[0].seen_seconds==25);
+    assert(scout_log.profile_count==1 && scout_log.profiles[0].mhz==5800 && scout_log.profiles[0].strength==45);
+    assert(scout_log.profiles[0].first.seconds==20 && scout_log.profiles[0].last_start.seconds==25);
     scout_log_lost(SCOUT_LOG_ANALOG,5809,30000000);
-    assert(scout_log.entries[0].lost_seconds==30);
+    assert(scout_log.profiles[0].last_end.seconds==30);
     scout_log_record(SCOUT_LOG_ANALOG,5819,40,31000000);
     scout_log_record(SCOUT_LOG_ANALOG,5780,40,32000000);
     scout_log_record(SCOUT_LOG_DIGITAL,5800,40,33000000);
-    assert(scout_log.count==4);
+    assert(scout_log.profile_count==4);
+    assert(scout_log_list_count()>=1);
+    scout_log_set_mode(SCOUT_LOG_MODE_CHRONO);
+    assert(scout_log_list_count()>=1);
+    scout_log_set_mode(SCOUT_LOG_MODE_SIGNAL);
+    assert(scout_log_list_count()==4);
     puts("PASS: reboot persistence, first/last/lost times, SD failure, archive collision, grouped analog channels, and clear only after verified export");
 }
 '''

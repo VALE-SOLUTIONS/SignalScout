@@ -17,6 +17,8 @@
 #include "scout_link_timing.h"
 #include "scout_drfsr.h"
 #include "scout_navigation.h"
+#define SCOUT_LOG_LIST_Y 76
+#define SCOUT_LOG_LIST_ROWS(height) (((height) - SCOUT_LOG_LIST_Y - ((height) < 200 ? 4 : 52)) / SCOUT_LOG_ROW_H)
 #include "scout_signal_log.h"
 #include "scout_indicator.h"
 #include "scout_remote_id.h"
@@ -123,6 +125,9 @@ static struct {
     bool tuner_open, tuner_direct;
     bool log_clear_confirm;
     int log_selection;
+    int log_detail_scroll;   /* timeline scroll in signal details */
+    scout_log_row_t log_rows[SCOUT_LOG_INTERVAL_CAP];
+    unsigned log_row_count;
     char log_status[40];
     int64_t rid_log_seen[3];
     scout_candidate_t candidates[SCOUT_CONTENDERS + 1];
@@ -469,6 +474,8 @@ static void scout_open_page(unsigned page) {
         if (page == SCOUT_SIGNAL_LOG) {
             scout.log_page = 0;
             scout.log_selection = -1;
+            scout.log_detail_scroll = 0;
+            scout.log_detail_scroll = 0;
             scout.log_clear_confirm = false;
             scout.log_status[0] = '\0';
             if (scout_log_dirty) scout_log_urgent = true;
@@ -822,328 +829,55 @@ static void scout_tuner_input(int x, int y) {
 static void scout_log_button(bool right) {
     if (!right) {
         if (scout.log_clear_confirm) scout.log_clear_confirm = false;
-        else if (scout_log.count || scout_rid_log_count) {
+        else if (scout_log_list_count() || scout_rid_log_count) {
             scout_log_save_to_sd(scout.log_status,sizeof(scout.log_status));
-            if (!scout_log.count) scout.log_page = 0;
+            if (!scout_log_list_count()) scout.log_page = 0;
         }
     } else if (scout.log_clear_confirm) {
         scout.log_clear_confirm = false;
         bool cleared = scout_rid_log_clear() && scout_log_clear();
         if (cleared) scout.log_page = 0;
         snprintf(scout.log_status,sizeof(scout.log_status),"%s",cleared ? "Log cleared" : "Clear failed. Log kept.");
-    } else if (scout_log.count || scout_rid_log_count) scout.log_clear_confirm = true;
+    } else if (scout_log_list_count() || scout_rid_log_count) scout.log_clear_confirm = true;
 }
 
 static void scout_log_input(int x, int y) {
-    if(scout_rid_history_open){scout_rid_history_input(x,y,esp_timer_get_time());return;}
-    if(x>=cyd_width()-62 && x<cyd_width()-8 && y>=6 && y<34){scout_rid_history_open=true;scout_rid_history_page=0;scout.dirty=true;return;}
-    const int width = cyd_width(), height = cyd_height();
+    scout_log_refresh_rows();
+    const int height = cyd_height(), width = cyd_width();
     const int action = scout_navigation(SCOUT_SIGNAL_LOG,x,y,cyd_landscape());
     if (action == SCOUT_NAV_MENU) {
         if (scout.log_selection >= 0 || scout.log_clear_confirm) {
             scout.log_selection = -1;
+            scout.log_detail_scroll = 0;
             scout.log_clear_confirm = false;
-        } else scout_open_page(SCOUT_MENU);
-    } else if (scout.log_selection >= 0) return;
-    else if (action == SCOUT_NAV_LEFT || action == SCOUT_NAV_RIGHT) scout_log_button(action == SCOUT_NAV_RIGHT);
-    else if (!scout.log_clear_confirm && y >= SCOUT_LOG_ROW_Y && x >= 12 && x < width - 12) {
-        const unsigned row = (y - SCOUT_LOG_ROW_Y) / SCOUT_LOG_ROW_H;
-        const unsigned index = scout.log_page + row;   /* log_page: the first entry shown */
-        if (row < SCOUT_LOG_ROWS(height) && index < scout_log.count &&
-            (y - SCOUT_LOG_ROW_Y) % SCOUT_LOG_ROW_H < 32) scout.log_selection = index;
-        else return;
-    } else return;
-    scout.dirty = true;
-}
-
-static void scout_toggle_fullscreen(void) {
-    scout_full_set(scout.video_full ? SCOUT_FULL_NONE : SCOUT_FULL_VIDEO);
-}
-
-static const char *const scout_cal_keys[] = {
-    "", "sigcal_ana_v1", "sigcal_dig_v1", "sigcal_ctl_v1", "sigcal_rid_v1",
-};
-
-static void scout_cal_select(unsigned tool) {
-    scout_cal_clear();
-    scout.cal.tool = tool;
-    nvs_handle_t nvs;
-    if (nvs_open("cyd", NVS_READONLY, &nvs) == ESP_OK) {
-        size_t size = sizeof(scout.cal.saved);
-        esp_err_t err = nvs_get_blob(nvs, scout_cal_keys[tool], &scout.cal.saved, &size);
-        nvs_close(nvs);
-        scout.cal.saved_valid = err == ESP_OK && size == sizeof(scout.cal.saved) &&
-                                scout.cal.saved.signal > 0 && scout.cal.saved.signal <= 3 &&
-                                scout.cal.saved.quality <= 100;
-    }
-    scout.dirty = true;
-}
-
-static void scout_cal_save(void) {
-    scout_signal_cal_t *cal = &scout.cal;
-    nvs_handle_t nvs;
-    esp_err_t err = nvs_open("cyd", NVS_READWRITE, &nvs);
-    if (err == ESP_OK) {
-        err = nvs_set_blob(nvs, scout_cal_keys[cal->tool], &cal->result, sizeof(cal->result));
-        if (err == ESP_OK) err = nvs_commit(nvs);
-        nvs_close(nvs);
-    }
-    cal->save_failed = err != ESP_OK;
-    if (!cal->save_failed) {
-        cal->saved = cal->result;
-        cal->saved_valid = true;
-        cal->stage = SCOUT_CAL_SAVED;
-    }
-    scout.dirty = true;
-}
-
-static void scout_cal_finish(bool passed) {
-    if (scout.cal.tool == SCOUT_CAL_RID) scout_rid_stop();
-    scout.cal.stage = passed ? SCOUT_CAL_REVIEW : SCOUT_CAL_FAILED;
-    scout.dirty = true;
-}
-
-static void scout_cal_begin(void) {
-    scout_signal_cal_t *cal = &scout.cal;
-    scout.spectrum_step = 0;
-    scout.spectrum_valid = false;
-    cal->baseline_error = false;
-    cal->save_failed = false;
-    cal->next_sample = 0;
-    cal->result = (scout_cal_reference_t){.floor=cal->baseline_ready ? cal->result.floor : 0};
-    const int64_t now = esp_timer_get_time();
-    if (cal->tool != SCOUT_CAL_RID && !cal->baseline_ready) {
-        if (cal->tool == SCOUT_CAL_DIGITAL) {
-            /* The LCD 1.47 has no PSRAM; this small baseline only needs byte-addressable RAM. */
-            if (!cal->quiet_plot)
-                cal->quiet_plot = heap_caps_malloc(sizeof(scout.spectrum_plot), MALLOC_CAP_8BIT);
-            if (!cal->quiet_plot) {
-                scout_cal_finish(false);
-                return;
-            }
-            for (unsigned i = 0; i < SCOUT_SPEC_W; ++i) cal->quiet_plot[i] = INT16_MIN;
-        }
-        cal->baseline_passes = 0;
-        cal->baseline_total = 0;
-        cal->stage = SCOUT_CAL_BASELINE;
-        cal->deadline = now + 3000000;
-    } else {
-        cal->stage = SCOUT_CAL_CHECK;
-        cal->deadline = now + (cal->tool == SCOUT_CAL_RID ? 24000000 : 12000000);
-        switch (cal->tool) {
-        case SCOUT_CAL_ANALOG: scout_start_auto(false); break;
-        case SCOUT_CAL_DIGITAL: scout.digital = (scout_rf_track_t){0}; break;
-        case SCOUT_CAL_CONTROL: scout.control = (scout_control_t){0}; break;
-        case SCOUT_CAL_RID:
-            scout_rid_start();
-            if (!scout_rid) scout_cal_finish(false);
-            break;
-        }
-    }
-    scout.dirty = true;
-}
-
-static void scout_cal_input(int x, int y) {
-    scout_signal_cal_t *cal = &scout.cal;
-    if (x >= 8 && x < 66 && y >= 6 && y < 34) {
-        if (cal->tool == SCOUT_CAL_MENU) scout_open_page(SCOUT_SETTINGS);
-        else {
-            if (cal->tool == SCOUT_CAL_RID) scout_rid_stop();
-            scout_cal_clear();
             scout.dirty = true;
+        } else scout_open_page(SCOUT_MENU);
+    } else if (scout.log_selection >= 0) {
+        /* detail: vertical drag/swipe handled in swipe path; taps ignored except back */
+        return;
+    } else if (y >= 40 && y < 68) {
+        const bool right = x >= width / 2;
+        scout_log_set_mode(right ? SCOUT_LOG_MODE_SIGNAL : SCOUT_LOG_MODE_CHRONO);
+        scout.log_page = 0;
+        scout.dirty = true;
+    } else if (action == SCOUT_NAV_LEFT || action == SCOUT_NAV_RIGHT) scout_log_button(action == SCOUT_NAV_RIGHT);
+    else if (x >= width - 62 && x < width - 8 && y >= 6 && y < 34) {
+        scout_rid_history_open = true; scout_rid_history_page = 0; scout.dirty = true;
+    } else {
+        const int list_top = 76;
+        if (y >= list_top) {
+            const unsigned row = (unsigned)((y - list_top) / SCOUT_LOG_ROW_H);
+            const unsigned index = scout.log_page + row;
+            if (row < SCOUT_LOG_LIST_ROWS(height) && index < scout.log_row_count &&
+                (y - list_top) % SCOUT_LOG_ROW_H < 32) {
+                scout.log_selection = (int)index;
+                scout.log_detail_scroll = 0;
+                scout.dirty = true;
+            }
         }
-        return;
-    }
-    if (x < 16 || x >= cyd_width() - 16) return;
-    if (cal->tool == SCOUT_CAL_MENU) {
-        const int row = y - SCOUT_CAL_ROW_Y;
-        if (row >= 0 && row < 4 * SCOUT_CAL_ROW_PITCH && row % SCOUT_CAL_ROW_PITCH < SCOUT_CAL_ROW_H)
-            scout_cal_select(SCOUT_CAL_ANALOG + row / SCOUT_CAL_ROW_PITCH);
-        return;
-    }
-    if (y < SCOUT_BUTTON_Y || y >= SCOUT_BUTTON_Y + SCOUT_BUTTON_H) return;
-    switch (cal->stage) {
-    case SCOUT_CAL_SETUP:
-    case SCOUT_CAL_READY:
-    case SCOUT_CAL_FAILED: scout_cal_begin(); break;
-    case SCOUT_CAL_CHECK:
-        if (cal->tool == SCOUT_CAL_RID && cal->result.signal) scout_cal_finish(true);
-        break;
-    case SCOUT_CAL_REVIEW: scout_cal_save(); break;
-    case SCOUT_CAL_SAVED: scout_cal_select(cal->tool); break;
     }
 }
 
-/* The page cycle: BOOT on boards without touch, up / down swipes on touch boards. Settings,
- * calibration and the composite bench need many touch targets and stay out of it. */
-static const struct { uint8_t page, action; } scout_boot_cycle[] = {
-    {SCOUT_MENU, SCOUT_NAV_MENU}, {SCOUT_SCAN_PAGE, SCOUT_NAV_SCAN}, {SCOUT_CONTROL, SCOUT_NAV_CONTROL},
-    {SCOUT_REMOTE_ID, SCOUT_NAV_REMOTE_ID}, {SCOUT_SPECTRUM, SCOUT_NAV_SPECTRUM},
-    {SCOUT_SIGNAL_LOG, SCOUT_NAV_SIGNAL_LOG},
-};
-#define SCOUT_BOOT_CYCLE_COUNT (sizeof(scout_boot_cycle) / sizeof(scout_boot_cycle[0]))
-
-/* forward: next page of the cycle, otherwise the previous one. */
-static void scout_cycle_page(bool forward) {
-    if (scout.video_full) { scout_toggle_fullscreen(); return; }
-    unsigned next = 0;   /* a page outside the cycle returns to the menu */
-    for (unsigned i = 0; i < SCOUT_BOOT_CYCLE_COUNT; ++i)
-        if (scout_boot_cycle[i].page == scout.page)
-            next = (i + (forward ? 1 : SCOUT_BOOT_CYCLE_COUNT - 1)) % SCOUT_BOOT_CYCLE_COUNT;
-    scout_navigation_action(scout_boot_cycle[next].action);
-    scout.dirty = true;
-}
-
-#if CYD_PIN_TP_IRQ < 0
-/* Boards without a touch panel: BOOT alone navigates. A short press opens the next page of
- * the cycle; a hold released after 0.7 s presses the page's left button, a 2 s hold its
- * right button. */
-#define SCOUT_BOOT_HOLD_US 700000LL
-#define SCOUT_BOOT_LONG_US 2000000LL
-#define SCOUT_BOOT_DEBOUNCE_US 30000LL
-static void scout_boot_next(void) { scout_cycle_page(true); }
-
-/* The page's bottom buttons: left (hold) or right (long hold). The menu has none: a hold opens
- * the analog result, a long hold turns the screen (no Settings page without touch). */
-static void scout_boot_action(bool right) {
-    switch (scout.page) {
-    case SCOUT_MENU:
-        if (right) scout_next_orientation();
-        else scout_navigation_action(SCOUT_NAV_HOME_ANALOG);
-        break;
-    case SCOUT_SIGNAL_LOG:
-        if (scout.log_selection < 0) { scout_log_button(right); scout.dirty = true; }
-        break;
-    case SCOUT_SCAN_PAGE:
-    case SCOUT_SPECTRUM: scout_navigation_action(right ? SCOUT_NAV_RIGHT : SCOUT_NAV_LEFT); break;
-    default: break;
-    }
-}
-
-#if CONFIG_CYD_C5_ENCODER
-/* Rotary wheel on the pulse counter: the hardware decodes the quadrature, so turns made
- * while a radio capture blocks this task are still counted. */
-#include "driver/pulse_cnt.h"
-#define SCOUT_WHEEL_LIMIT 1000
-static pcnt_unit_handle_t scout_wheel;
-static int scout_wheel_seen;   /* count already turned into steps */
-static int64_t scout_wheel_sw_at;
-static bool scout_wheel_sw_down;
-
-static void scout_wheel_init(void) {
-    const pcnt_unit_config_t unit = {.low_limit = -SCOUT_WHEEL_LIMIT, .high_limit = SCOUT_WHEEL_LIMIT,
-                                     .flags.accum_count = 1};
-    const pcnt_chan_config_t ca = {.edge_gpio_num = CONFIG_CYD_C5_ENCODER_A, .level_gpio_num = CONFIG_CYD_C5_ENCODER_B};
-    const pcnt_chan_config_t cb = {.edge_gpio_num = CONFIG_CYD_C5_ENCODER_B, .level_gpio_num = CONFIG_CYD_C5_ENCODER_A};
-    const pcnt_glitch_filter_config_t filter = {.max_glitch_ns = 1000};
-    pcnt_channel_handle_t a, b;
-    if (pcnt_new_unit(&unit, &scout_wheel) != ESP_OK) { scout_wheel = NULL; goto failed; }
-    /* Full quadrature (4 edges per cycle); the limit watch points let the count accumulate past them. */
-    if (pcnt_unit_set_glitch_filter(scout_wheel, &filter) ||
-        pcnt_new_channel(scout_wheel, &ca, &a) || pcnt_new_channel(scout_wheel, &cb, &b) ||
-        pcnt_channel_set_edge_action(a, PCNT_CHANNEL_EDGE_ACTION_DECREASE, PCNT_CHANNEL_EDGE_ACTION_INCREASE) ||
-        pcnt_channel_set_level_action(a, PCNT_CHANNEL_LEVEL_ACTION_KEEP, PCNT_CHANNEL_LEVEL_ACTION_INVERSE) ||
-        pcnt_channel_set_edge_action(b, PCNT_CHANNEL_EDGE_ACTION_INCREASE, PCNT_CHANNEL_EDGE_ACTION_DECREASE) ||
-        pcnt_channel_set_level_action(b, PCNT_CHANNEL_LEVEL_ACTION_KEEP, PCNT_CHANNEL_LEVEL_ACTION_INVERSE) ||
-        pcnt_unit_add_watch_point(scout_wheel, -SCOUT_WHEEL_LIMIT) ||
-        pcnt_unit_add_watch_point(scout_wheel, SCOUT_WHEEL_LIMIT) ||
-        pcnt_unit_enable(scout_wheel) || pcnt_unit_clear_count(scout_wheel) || pcnt_unit_start(scout_wheel)) {
-        scout_wheel = NULL;
-        goto failed;
-    }
-    /* A bare EC11 switches to GND; KY-040 modules have their own pull-ups as well. */
-    gpio_pullup_en(CONFIG_CYD_C5_ENCODER_A);
-    gpio_pullup_en(CONFIG_CYD_C5_ENCODER_B);
-    gpio_reset_pin(CONFIG_CYD_C5_ENCODER_SW);
-    gpio_set_direction(CONFIG_CYD_C5_ENCODER_SW, GPIO_MODE_INPUT);
-    gpio_set_pull_mode(CONFIG_CYD_C5_ENCODER_SW, GPIO_PULLUP_ONLY);
-    return;
-failed:
-    printf("SCOUT wheel init failed\n");
-}
-
-/* Whole clicks turned since the last call; positive = clockwise (A leads B). */
-static int scout_wheel_steps(void) {
-    int count;
-    if (!scout_wheel || pcnt_unit_get_count(scout_wheel, &count) != ESP_OK) return 0;
-    const int steps = (count - scout_wheel_seen) / CONFIG_CYD_C5_ENCODER_COUNTS;
-    scout_wheel_seen += steps * CONFIG_CYD_C5_ENCODER_COUNTS;   /* keep a partial click */
-    return steps;
-}
-
-static void scout_wheel_turn(bool forward) {
-    if (scout.page == SCOUT_SIGNAL_LOG && scout.log_selection < 0 && !scout.log_clear_confirm) {
-        /* Scroll the entries a screenful at a time (log_page is the first entry shown). */
-        const unsigned rows = SCOUT_LOG_ROWS(cyd_height());
-        if (forward && scout.log_page + rows < scout_log.count) scout.log_page += rows;
-        else if (!forward && scout.log_page) scout.log_page = scout.log_page > rows ? scout.log_page - rows : 0;
-        else return;
-        scout.dirty = true;
-        return;
-    }
-    scout_cycle_page(forward);
-}
-
-static void scout_wheel_press(void) {
-    if (scout.page != SCOUT_SIGNAL_LOG) { scout_boot_action(false); return; }
-    /* Signal Log: back out of a detail or a clear prompt first, then to the menu (its Menu button). */
-    if (scout.log_selection >= 0 || scout.log_clear_confirm) {
-        scout.log_selection = -1;
-        scout.log_clear_confirm = false;
-        scout.dirty = true;
-    } else scout_open_page(SCOUT_MENU);
-}
-
-static void scout_wheel_input(int64_t now) {
-    int steps = scout_wheel_steps();
-    if (steps && scout_wake()) steps = 0;
-    for (; steps; steps += steps > 0 ? -1 : 1) scout_wheel_turn(steps > 0);
-    const bool down = gpio_get_level(CONFIG_CYD_C5_ENCODER_SW) == 0;
-    if (down != scout_wheel_sw_down && now - scout_wheel_sw_at >= SCOUT_BOOT_DEBOUNCE_US) {
-        scout_wheel_sw_at = now;
-        scout_wheel_sw_down = down;
-        if (down && !scout_wake()) scout_wheel_press();
-    }
-}
-#endif
-#endif
-
-static void scout_alerts_input(int x, int y);   /* scout_alerts.h */
-static bool scout_fleet_view;
-static bool scout_remote_id_input(int x, int y, int64_t now);
-static void scout_toast(const char *, uint16_t, int64_t);
-static bool scout_dji_warning(void);
-static void scout_cycle_opacity(void);
-static void scout_settings_input(int x, int y);
-static bool scout_touch_gate(bool down, int *x, int *y);
-static void scout_main_button(bool down, int64_t now);
-static bool scout_wake(void);
-enum { SCOUT_SWIPE_NONE, SCOUT_SWIPE_LEFT, SCOUT_SWIPE_RIGHT, SCOUT_SWIPE_UP, SCOUT_SWIPE_DOWN };
-static uint8_t scout_swipe;   /* set by scout_touch_gate when a touch moved instead of tapping */
-static int scout_swipe_dy;    /* that swipe's vertical travel in px (negative = upward) */
-static int64_t scout_tap_held_us;   /* how long the last tap was held */
-#define SCOUT_FRIEND_HOLD_US 600000LL   /* a menu card held this long (under the 1.5 s slap): friend / unfriend */
-static void scout_friend_card(unsigned kind, int64_t now);   /* scout_alerts.h */
-#define SCOUT_DOUBLE_TAP_US 400000LL
-static int64_t scout_plot_tap_at;   /* a sweep-strip tap waiting to see if it is a double tap */
-/* The added Back button: press = previous page (known on release), hold 0.7 s = main menu. */
-static void scout_haptic(void);   /* scout_alerts.h */
-static void scout_back_button_input(int64_t now) {
-    static bool previous, held;
-    static int64_t down_at;
-    const bool down = cyd_back_button();
-    if (down && !previous) { down_at = now; held = scout_wake(); }
-    if (down && !held && now - down_at >= 700000) {
-        held = true;
-        scout_haptic();
-        if (scout.page != SCOUT_MENU) { scout_open_page(SCOUT_MENU); scout.dirty = true; }
-    }
-    if (!down && previous && !held && now - down_at >= 30000) { scout_haptic(); scout_cycle_page(false); }
-    previous = down;
-}
-/* SmartAudio log, Manual mode: a LOG button beside Auto on a locked scanner page sends that frequency
- * on the occupancy pin until LOG is pressed again, another channel locks, or the lock is gone 3 s. */
-static bool scout_manual_log_shown;   /* the LOG button is on screen */
 static unsigned scout_log_lock_mhz(int64_t now) {
     if (scout_smartaudio_auto() || scout.page != SCOUT_SCAN_PAGE || scout.host || SCOUT_SHORT || scout_full_view) return 0;
     if (scout.scan.mode == FPV_LOCK && scout_analog_live(scout.scan.last_sync, now) && !scout.rechecking && !scout.comparing)
@@ -1224,12 +958,18 @@ static void scout_input(void) {
             down = true;
             scout.touching = false;
         } else if ((swipe == SCOUT_SWIPE_UP || swipe == SCOUT_SWIPE_DOWN) && scout.page == SCOUT_SIGNAL_LOG &&
+                   scout.log_selection >= 0) {
+            const int delta = abs(scout_swipe_dy) / 18 > 0 ? abs(scout_swipe_dy) / 18 : 1;
+            if (swipe == SCOUT_SWIPE_UP) scout.log_detail_scroll += delta;
+            else scout.log_detail_scroll = scout.log_detail_scroll > delta ? scout.log_detail_scroll - delta : 0;
+            scout.dirty = true;
+        } else if ((swipe == SCOUT_SWIPE_UP || swipe == SCOUT_SWIPE_DOWN) && scout.page == SCOUT_SIGNAL_LOG &&
                    scout.log_selection < 0 && !scout.log_clear_confirm &&
-                   scout_log_scroll((int)scout.log_page, (int)scout_log.count, SCOUT_LOG_ROWS(cyd_height()),
+                   scout_log_scroll((int)scout.log_page, (int)scout.log_row_count, SCOUT_LOG_LIST_ROWS(cyd_height()),
                                     abs(scout_swipe_dy) / SCOUT_LOG_ROW_H > 0 ? abs(scout_swipe_dy) / SCOUT_LOG_ROW_H : 1,
                                     swipe == SCOUT_SWIPE_UP) != (int)scout.log_page) {
             /* Signal Log: a drag scrolls the entries with the finger (up = later entries); at an end it changes page. */
-            scout.log_page = (unsigned)scout_log_scroll((int)scout.log_page, (int)scout_log.count, SCOUT_LOG_ROWS(cyd_height()),
+            scout.log_page = (unsigned)scout_log_scroll((int)scout.log_page, (int)scout.log_row_count, SCOUT_LOG_LIST_ROWS(cyd_height()),
                                     abs(scout_swipe_dy) / SCOUT_LOG_ROW_H > 0 ? abs(scout_swipe_dy) / SCOUT_LOG_ROW_H : 1,
                                     swipe == SCOUT_SWIPE_UP);
             scout.dirty = true;
@@ -2044,13 +1784,67 @@ static void scout_log_time(char text[32], uint32_t boot, uint32_t seconds) {
              (unsigned long)(seconds % 60));
 }
 
+
+static uint16_t scout_log_kind_accent(unsigned kind) {
+    if (kind == SCOUT_LOG_ANALOG) return CYD_RGB(255,210,0);
+    if (scout_log_video_digital(kind)) return CYD_RGB(255,120,0);
+    if (kind == SCOUT_LOG_ELRS || kind == SCOUT_LOG_DJI_CONTROL) return CYD_RGB(0,230,90);
+    if (scout_log_remote_id(kind)) return CYD_RGB(40,110,255);
+    return CYD_RGB(64,218,190);
+}
+
+static void scout_log_title(char *out, size_t n, unsigned kind, unsigned mhz) {
+    const char *band = scout_log_band(kind, mhz);
+    const char *ch = NULL;
+    for (unsigned i = 0; i < SCOUT_COUNT; i++)
+        if (scout_channels[i].mhz == mhz) { ch = scout_channels[i].name; break; }
+    if (ch && mhz) snprintf(out, n, "%s · %s", ch, band);
+    else if (mhz) snprintf(out, n, "%u MHz · %s", mhz, band);
+    else snprintf(out, n, "%s", band);
+}
+
+static void scout_log_datetime(char *out, size_t n, scout_log_stamp_t stamp) {
+    out[0] = '\0';
+    if (!scout_log_stamp_set(stamp)) { snprintf(out, n, "—"); return; }
+    const uint32_t utc = clock_at(&scout_clock, stamp.run, stamp.seconds);
+    if (utc) {
+        const clock_date_t d = clock_date(clock_local(&scout_clock, utc));
+        snprintf(out, n, "%04u-%02u-%02u %02u:%02u:%02u",
+                 (unsigned)d.year % 10000, (unsigned)d.month % 100, (unsigned)d.day % 100,
+                 (unsigned)d.hour % 100, (unsigned)d.minute % 100, (unsigned)d.second % 100);
+        return;
+    }
+    snprintf(out, n, "Boot %lu / %02lu:%02lu:%02lu", (unsigned long)stamp.run,
+             (unsigned long)(stamp.seconds / 3600), (unsigned long)(stamp.seconds / 60 % 60),
+             (unsigned long)(stamp.seconds % 60));
+}
+
+static void scout_log_refresh_rows(void) {
+    scout.log_row_count = scout_log_build_rows(scout.log_rows, SCOUT_LOG_INTERVAL_CAP);
+    if (scout.log_page >= scout.log_row_count && scout.log_row_count)
+        scout.log_page = scout.log_row_count - 1;
+    if (!scout.log_row_count) scout.log_page = 0;
+}
+
+static void scout_draw_scrollbar(int x, int y, int h, unsigned first, unsigned visible, unsigned total) {
+    if (total <= visible || h < 8) return;
+    const uint16_t track = CYD_RGB(27,38,54), thumb = CYD_RGB(64,218,190);
+    cyd_fill(x, y, 4, h, track);
+    const unsigned travel = total - visible;
+    const int thumb_h = (int)((uint32_t)h * visible / total);
+    const int th = thumb_h < 8 ? 8 : thumb_h;
+    const int thumb_y = y + (int)((uint32_t)(h - th) * first / (travel ? travel : 1));
+    cyd_fill(x, thumb_y, 4, th, thumb);
+}
+
 static void scout_draw_signal_log(int64_t now) {
     if(scout_rid_detail_open){scout_draw_rid_detail(now);return;}
     if(scout_rid_history_open){scout_draw_rid_history(now);return;}
+    scout_log_refresh_rows();
     const int width = cyd_width(), height = cyd_height();
-    const unsigned rows = SCOUT_LOG_ROWS(height), start = scout.log_page;   /* log_page: first entry shown */
+    const unsigned rows = SCOUT_LOG_LIST_ROWS(height), start = scout.log_page;
     const uint16_t bg = CYD_RGB(10,14,20), card = CYD_RGB(17,24,35), button = CYD_RGB(27,38,54);
-    const uint16_t white = CYD_RGB(238,243,250), muted = CYD_RGB(145,161,182);
+    const uint16_t white = CYD_RGB(238,243,250), muted = CYD_RGB(145,161,182), teal = CYD_RGB(64,218,190);
     const bool detail = scout.log_selection >= 0;
     const bool buffered = cyd_frame_begin();
     const scout_bg_label_t title = {SCOUT_TITLE_X,8,detail?"Signal Details":"Signal Log",white,CYD_FONT_TITLE};
@@ -2058,79 +1852,143 @@ static void scout_draw_signal_log(int64_t now) {
     scout_back_button(button,white);
     scout_round(width-62,6,54,28,6,button);
     cyd_label(width-53,14,"RID",white,button,CYD_FONT_SMALL);
+
     if (detail) {
-        const scout_log_entry_t *e = &scout_log.entries[scout.log_selection];
-        char frequency[36], strength[32], logged[32], seen[32], lost[32];
-        const char *band = scout_log_band(e->kind,e->mhz);
-        if (e->mhz) snprintf(frequency,sizeof(frequency),"%u MHz / %s",e->mhz,band);
-        else snprintf(frequency,sizeof(frequency),"%s",band);
-        if (e->strength == SCOUT_LOG_NO_LEVEL) strcpy(strength,"Unavailable");
-        else snprintf(strength,sizeof(strength),"%+ld %s",(long)e->strength,scout_log_strength_unit(e->kind));
-        scout_log_time(logged,e->first_run,e->first_seconds);
-        scout_log_time(seen,e->seen_run,e->seen_seconds);
-        scout_log_time(lost,e->lost_run,e->lost_seconds);
-        const char *const labels[] = {"Frequency", "Strength", "Logged", "Last seen", "Last lost"};
-        const char *const values[] = {frequency,strength,logged,seen,lost};
-        cyd_label(16,SCOUT_SHORT ? 38 : 47,scout_log_names[e->kind],white,bg,CYD_FONT_UI);
-        for (unsigned i=0; i<5; ++i) {
-            /* Narrow: each value under its label instead of beside it. Short: tighter rows. */
-            const int y = SCOUT_NARROW ? 76 + i * 38 : SCOUT_SHORT ? 60 + i * 22 : 82 + i * 27;
-            cyd_label(16,y,labels[i],muted,bg,CYD_FONT_SMALL);
-            if (SCOUT_NARROW) cyd_label(16,y+16,values[i],white,bg,CYD_FONT_SMALL);
-            else cyd_label(SCOUT_SHORT ? 96 : 84,y-1,values[i],white,bg,CYD_FONT_SMALL);
+        if ((unsigned)scout.log_selection >= scout.log_row_count) {
+            scout.log_selection = -1;
+            scout.log_detail_scroll = 0;
+        } else {
+            const scout_log_row_t *row = &scout.log_rows[scout.log_selection];
+            const scout_log_profile_t *e = &scout_log.profiles[row->profile];
+            char heading[40], strength[32], logged[36], seen[36], lost[36], type_line[40];
+            scout_log_title(heading, sizeof(heading), e->kind, e->mhz);
+            if (e->strength == SCOUT_LOG_NO_LEVEL) strcpy(strength, "Unavailable");
+            else snprintf(strength, sizeof(strength), "%+ld %s", (long)e->strength, scout_log_strength_unit(e->kind));
+            scout_log_datetime(logged, sizeof(logged), e->first);
+            scout_log_datetime(seen, sizeof(seen), e->last_start);
+            scout_log_datetime(lost, sizeof(lost), e->last_end);
+            snprintf(type_line, sizeof(type_line), "%s", scout_log_names[e->kind]);
+            const uint16_t accent = scout_log_kind_accent(e->kind);
+            const char *const labels[] = {"Signal type", "Strength", "Logged", "Last Detect Start", "Last Detect End"};
+            const char *const values[] = {type_line, strength, logged, seen, lost};
+            cyd_label(16, SCOUT_SHORT ? 38 : 44, heading, white, bg, scout_fit_font(heading, width - 32));
+            const int info_top = SCOUT_SHORT ? 58 : 70;
+            const int info_pitch = SCOUT_NARROW ? 34 : SCOUT_SHORT ? 20 : 24;
+            for (unsigned i = 0; i < 5; ++i) {
+                const int y = info_top + (int)i * info_pitch;
+                cyd_label(16, y, labels[i], muted, bg, CYD_FONT_SMALL);
+                const uint16_t value_fg = i == 0 ? accent : white;
+                if (SCOUT_NARROW) cyd_label(16, y + 14, values[i], value_fg, bg, CYD_FONT_SMALL);
+                else cyd_label(SCOUT_SHORT ? 110 : 132, y - 1, values[i], value_fg, bg, CYD_FONT_SMALL);
+            }
+            const int sep_y = info_top + 5 * info_pitch + 4;
+            cyd_fill(16, sep_y, width - 32, 2, button);
+            cyd_label(16, sep_y + 8, "Timeline", teal, bg, CYD_FONT_UI);
+            uint8_t ivs[SCOUT_LOG_INTERVAL_CAP];
+            const unsigned iv_count = scout_log_profile_intervals(row->profile, ivs, SCOUT_LOG_INTERVAL_CAP);
+            const int timeline_top = sep_y + 28;
+            const int timeline_bottom = SCOUT_SHORT ? height - 8 : height - 44;
+            const int line_h = 18;
+            const int visible = timeline_bottom > timeline_top ? (timeline_bottom - timeline_top) / line_h : 0;
+            const unsigned need = iv_count * 2; /* Start + End rows */
+            if (scout.log_detail_scroll < 0) scout.log_detail_scroll = 0;
+            if (visible && (unsigned)scout.log_detail_scroll + (unsigned)visible > need && need > (unsigned)visible)
+                scout.log_detail_scroll = (int)(need - (unsigned)visible);
+            if (need <= (unsigned)visible) scout.log_detail_scroll = 0;
+            const bool scrollable = need > (unsigned)visible && visible > 0;
+            const int content_w = scrollable ? width - 40 : width - 32;
+            unsigned drawn = 0;
+            for (unsigned i = 0; i < iv_count && drawn / 2 < 64; i++) {
+                const scout_log_interval_t *iv = &scout_log.intervals[ivs[i]];
+                char start_t[36], end_t[36];
+                scout_log_datetime(start_t, sizeof(start_t), iv->start);
+                scout_log_datetime(end_t, sizeof(end_t), iv->end);
+                for (unsigned part = 0; part < 2; part++) {
+                    const int idx = (int)drawn;
+                    drawn++;
+                    if (idx < scout.log_detail_scroll) continue;
+                    if (idx >= scout.log_detail_scroll + visible) continue;
+                    const int y = timeline_top + (idx - scout.log_detail_scroll) * line_h;
+                    const char *lab = part ? "End" : "Start";
+                    const char *val = part ? end_t : start_t;
+                    cyd_label(16, y, lab, muted, bg, CYD_FONT_SMALL);
+                    cyd_label(16 + content_w - cyd_label_width(val, CYD_FONT_SMALL), y, val, white, bg, CYD_FONT_SMALL);
+                }
+            }
+            if (scrollable)
+                scout_draw_scrollbar(width - 10, timeline_top, visible * line_h,
+                                     (unsigned)scout.log_detail_scroll, (unsigned)visible, need);
         }
     } else {
+        /* Chrono / Signal mode header */
+        const int mode_y = 40, mode_h = 28, mode_w = (width - 36) / 2;
+        const bool chrono = scout_log.mode == SCOUT_LOG_MODE_CHRONO;
+        const uint16_t chrono_bg = chrono ? CYD_RGB(17,58,53) : button;
+        const uint16_t signal_bg = !chrono ? CYD_RGB(17,58,53) : button;
+        scout_round(12, mode_y, mode_w, mode_h, 8, chrono_bg);
+        scout_round(width / 2 + 6, mode_y, mode_w, mode_h, 8, signal_bg);
+        scout_center(12, mode_y + 7, mode_w, "Chrono", chrono ? teal : white, chrono_bg);
+        scout_center(width / 2 + 6, mode_y + 7, mode_w, "Signal", !chrono ? teal : white, signal_bg);
+
         if (scout.log_clear_confirm) {
-            cyd_label(16,74,"Clear the active log?",white,bg,CYD_FONT_UI);
-        } else if (!scout_log.count) {
-            cyd_label(16,70,"No signals recorded",white,bg,CYD_FONT_UI);
-            cyd_label(16,96,SCOUT_NARROW ? "Run a scanner first" : "Run a scanner to fill the log",muted,bg,CYD_FONT_SMALL);
+            cyd_label(16, 84, "Clear the active log?", white, bg, CYD_FONT_UI);
+        } else if (!scout.log_row_count) {
+            cyd_label(16, 84, "No signals recorded", white, bg, CYD_FONT_UI);
+            cyd_label(16, 110, SCOUT_NARROW ? "Run a scanner first" : "Run a scanner to fill the log", muted, bg, CYD_FONT_SMALL);
         } else {
-            if (scout_log.count > rows) {   /* where the view is; drag up / down to scroll */
+            const int list_top = 76;
+            const bool scrollable = scout.log_row_count > rows;
+            const int row_w = scrollable ? width - 34 : width - 24;
+            if (scrollable) {
                 char where[40];
-                const unsigned last = start + rows < scout_log.count ? start + rows : scout_log.count;
-                snprintf(where,sizeof(where),SCOUT_TOUCH ? "%u-%u of %u  (drag to scroll)" : "%u-%u of %u",
-                         start + 1,last,(unsigned)scout_log.count);
-                cyd_label(16,42,where,muted,bg,CYD_FONT_SMALL);
+                const unsigned last = start + rows < scout.log_row_count ? start + rows : scout.log_row_count;
+                snprintf(where, sizeof(where), "%u-%u of %u", start + 1, last, scout.log_row_count);
+                cyd_label(16, 70, where, muted, bg, CYD_FONT_SMALL);
             }
-            for (unsigned i = 0; i < rows && start + i < scout_log.count; ++i) {
-                const scout_log_entry_t *e = &scout_log.entries[start + i];
-                const int y = SCOUT_LOG_ROW_Y + i * SCOUT_LOG_ROW_H;
-                const unsigned age = (uint32_t)(now / 1000000) - e->seen_seconds;
-                char frequency[24], last_seen[24];
-                if (e->mhz) snprintf(frequency,sizeof(frequency),"%u MHz",e->mhz);
-                else snprintf(frequency,sizeof(frequency),"%s",scout_log_band(e->kind,0));
-                const uint32_t seen_utc = clock_at(&scout_clock,e->seen_run,e->seen_seconds);
-                if (seen_utc) clock_short_text(&scout_clock,seen_utc,scout_clock_now(now),last_seen);
-                else if (e->seen_run != scout_log.run) snprintf(last_seen,sizeof(last_seen),"Boot %lu",(unsigned long)e->seen_run);
-                else if (age < 2) strcpy(last_seen,"Just now");
-                else if (age < 60) snprintf(last_seen,sizeof(last_seen),"%u s ago",age);
-                else if (age < 3600) snprintf(last_seen,sizeof(last_seen),"%u min ago",age / 60);
-                else snprintf(last_seen,sizeof(last_seen),"%u h ago",age / 3600);
-                scout_round(12,y,width-24,32,6,card);
-                cyd_label(20,y+1,scout_log_names[e->kind],white,card,scout_fit_font(scout_log_names[e->kind],width-40));
-                cyd_label(20,y+17,frequency,muted,card,CYD_FONT_SMALL);
-                cyd_label(width-20-cyd_label_width(last_seen,CYD_FONT_SMALL),y+17,last_seen,muted,card,CYD_FONT_SMALL);
+            for (unsigned i = 0; i < rows && start + i < scout.log_row_count; ++i) {
+                const scout_log_row_t *e = &scout.log_rows[start + i];
+                const int y = list_top + (int)i * SCOUT_LOG_ROW_H;
+                const uint16_t accent = scout_log_kind_accent(e->kind);
+                char heading[36], start_t[36], end_t[36];
+                scout_log_title(heading, sizeof(heading), e->kind, e->mhz);
+                scout_log_datetime(start_t, sizeof(start_t), e->start);
+                scout_log_datetime(end_t, sizeof(end_t), e->end);
+                scout_round(12, y, row_w, 32, 6, card);
+                cyd_fill(12, y + 4, 5, 24, accent);
+                cyd_label(24, y + 1, heading, white, card, scout_fit_font(heading, row_w / 2 - 20));
+                char start_lbl[44];
+                snprintf(start_lbl, sizeof(start_lbl), "Start: %s", start_t);
+                cyd_label(row_w + 12 - 8 - cyd_label_width(start_lbl, CYD_FONT_SMALL), y + 1, start_lbl, muted, card, CYD_FONT_SMALL);
+                cyd_label(24, y + 17, scout_log_names[e->kind], accent, card,
+                          scout_fit_font(scout_log_names[e->kind], row_w / 2 - 20));
+                char end_lbl[44];
+                snprintf(end_lbl, sizeof(end_lbl), "End: %s", end_t);
+                cyd_label(row_w + 12 - 8 - cyd_label_width(end_lbl, CYD_FONT_SMALL), y + 17, end_lbl, muted, card, CYD_FONT_SMALL);
             }
+            if (scrollable)
+                scout_draw_scrollbar(width - 10, list_top, (int)rows * SCOUT_LOG_ROW_H, start, rows, scout.log_row_count);
         }
         const char *status = scout.log_status[0] ? scout.log_status :
             scout_log_fault ? "Log storage unavailable" :
-            scout_log.count == SCOUT_LOG_CAPACITY ? "Log full. Save or clear." : "";
-        if (!scout.log_clear_confirm && status[0] && !SCOUT_SHORT) cyd_label(16,height-54,status,muted,bg,CYD_FONT_SMALL);
-        const int button_w = width / 2 - 18, right = width / 2 + 6;
-        /* Short screens use the button rows for entries (SCOUT_LOG_ROWS); BOOT holds still press them. */
+            scout_log_overflow ? "Oldest history dropped." :
+            scout_log_list_count() >= SCOUT_LOG_CAPACITY ? "Log full. Save or clear." : "";
+        if (!scout.log_clear_confirm && status[0] && !SCOUT_SHORT) cyd_label(16, height - 54, status, muted, bg, CYD_FONT_SMALL);
+        const bool list_scroll = scout.log_row_count > rows;
+        const int button_w = list_scroll ? width / 2 - 24 : width / 2 - 18;
+        const int right = list_scroll ? width / 2 + 2 : width / 2 + 6;
         if (SCOUT_SHORT) goto buttons_done;
-        scout_round(12,SCOUT_BUTTON_Y,button_w,SCOUT_BUTTON_H,8,button);
-        scout_round(right,SCOUT_BUTTON_Y,button_w,SCOUT_BUTTON_H,8,button);
-        const uint16_t button_fg = scout_log.count ? white : muted;
-        scout_center(12,SCOUT_BUTTON_Y+7,button_w,scout.log_clear_confirm?"Cancel":SCOUT_NARROW?"Save":"Save to SD",button_fg,button);
-        scout_center(right,SCOUT_BUTTON_Y+7,button_w,scout.log_clear_confirm?"Clear log":"Clear",button_fg,button);
+        scout_round(12, SCOUT_BUTTON_Y, button_w, SCOUT_BUTTON_H, 8, button);
+        scout_round(right, SCOUT_BUTTON_Y, button_w, SCOUT_BUTTON_H, 8, button);
+        const uint16_t button_fg = scout_log_list_count() ? white : muted;
+        scout_center(12, SCOUT_BUTTON_Y + 7, button_w, scout.log_clear_confirm ? "Cancel" : SCOUT_NARROW ? "Save" : "Save to SD", button_fg, button);
+        scout_center(right, SCOUT_BUTTON_Y + 7, button_w, scout.log_clear_confirm ? "Clear log" : "Clear", button_fg, button);
     }
 buttons_done:
     if (buffered) cyd_frame_end(0,0);
     scout.last_draw = now;
     scout.dirty = false;
 }
+
 static void scout_draw_settings(void) {
     const bool landscape = cyd_landscape();
     const int width = cyd_width(), card_w = width - 32;
@@ -3390,8 +3248,8 @@ static bool cyd_ui_command(const char *line) {
     if (scout.page == SCOUT_SIGNAL_LOG) {
         char status[92];
         snprintf(status,sizeof(status),"FPV_SCOUT " SCOUT_BUILD_VERSION " ready=%u mode=LOG entries=%u run=%lu first_run=%lu\n",
-                 scout.up,(unsigned)scout_log.count,(unsigned long)scout_log.run,
-                 (unsigned long)(scout_log.count ? scout_log.entries[0].first_run : 0));
+                 scout.up,(unsigned)scout_log_list_count(),(unsigned long)scout_log.run,
+                 (unsigned long)(scout_log.profile_count ? scout_log.profiles[0].first.run : 0));
         reply(status);
         return true;
     }
