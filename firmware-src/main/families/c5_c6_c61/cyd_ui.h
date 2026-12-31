@@ -456,7 +456,7 @@ static void scout_rid_history_input(int x,int y,int64_t now);
 static void scout_draw_rid_detail(int64_t now);
 static void scout_open_page(unsigned page) {
 #if CONFIG_CYD_C5_BOARD_LILYGO_T_DONGLE
-    page = SCOUT_MENU;   /* The 160x80 panel uses the all-signal dashboard. */
+    page = SCOUT_SPECTRUM;   /* 80x160 panel is spectrum-only. */
 #endif
     if (scout.page == SCOUT_BENCH && !scout_bench_close()) {
         scout.dirty = true;
@@ -3475,6 +3475,51 @@ static void scout_draw_control(bool waterfall_changed) {
 static void scout_draw_spectrum_page(int64_t now) {
 #if SCOUT_APOSTLE_UI
     apostle_spectrum();
+    scout.last_draw = now;
+    scout.dirty = false;
+    return;
+#endif
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DONGLE
+    /* 160x80 landscape: spectrum plot only (band toggle via Next/Hold chrome). */
+    const bool band24 = scout.spectrum_24;
+    const int width = cyd_width(), height = cyd_height();
+    const int plot_y = 14, plot_h = height - plot_y - 16;
+    const uint16_t bg = CYD_RGB(10,14,20), white = CYD_RGB(238,243,250);
+    const uint16_t muted = CYD_RGB(145,161,182), teal = CYD_RGB(64,218,190);
+    char title[28];
+    snprintf(title, sizeof(title), "%s %s",
+             scout.spectrum_held ? "HOLD" : "LIVE",
+             band24 ? "2.4" : "5.8");
+    const bool refresh = scout.dirty || !scout.last_draw;
+    const bool buffered = refresh && cyd_frame_begin();
+    if (refresh) {
+        cyd_fill(0, 0, width, height, bg);
+        cyd_label(4, 2, "Spectrum", white, bg, CYD_FONT_SMALL);
+        cyd_label(width - 4 - cyd_label_width(title, CYD_FONT_SMALL), 2, title, teal, bg, CYD_FONT_SMALL);
+        cyd_label(4, height - 12, band24 ? "2.40" : "5.36", muted, bg, CYD_FONT_SMALL);
+        cyd_label(width - 4 - cyd_label_width(band24 ? "2.49" : "5.95", CYD_FONT_SMALL),
+                  height - 12, band24 ? "2.49" : "5.95", muted, bg, CYD_FONT_SMALL);
+    }
+    {
+        int previous = -1;
+        const int plot_x = 4, plot_w = width - 8;
+        cyd_fill(plot_x, plot_y, plot_w, plot_h, CYD_RGB(8,12,16));
+        if (scout.spectrum_valid) {
+            for (int x = 0; x < plot_w; ++x) {
+                const int bin = x * (int)SCOUT_SPEC_W / plot_w;
+                const int level = scout.spectrum_plot[bin];
+                if (level == INT16_MIN) { previous = -1; continue; }
+                int y = plot_y + plot_h - 1 - (level - scout.floor_est) * (plot_h - 2) / 5000;
+                if (y < plot_y) y = plot_y;
+                if (y >= plot_y + plot_h) y = plot_y + plot_h - 1;
+                const int first = previous >= 0 && previous < y ? previous : y;
+                const int last = previous > y ? previous : y;
+                cyd_vline(plot_x + x, first, last - first + 1, CYD_RGB(255,184,46));
+                previous = y;
+            }
+        }
+    }
+    if (buffered) cyd_frame_end(0, 0);
     scout.last_draw = now;
     scout.dirty = false;
     return;
