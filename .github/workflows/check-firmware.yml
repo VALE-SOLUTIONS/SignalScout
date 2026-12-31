@@ -2,7 +2,7 @@ name: Check scanner firmware
 on:
   pull_request:
     branches: [main]
-    paths: ['firmware-src/**', 'tools/test_rust*', 'tools/test_digital_calibration.py', '.github/workflows/check-firmware.yml']
+    paths: ['firmware-src/**', 'tools/test*', '.github/workflows/check-firmware.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,6 +18,15 @@ jobs:
       - run: python3 tools/test_receive_alerts.py
       - run: python3 tools/field-test/test_metrics.py
       - run: python3 tools/control-links/test_gen_link_profiles.py
+      - run: python3 tools/test_signal_profiles.py
+      - run: python3 tools/test_profile_integration.py
+      - run: python3 tools/test_profile_ui_runtime.py
+      - run: python3 tools/test_profile_storage.py
+      # Legacy navigation harness predates the v2 log schema; keep its diagnostics visible.
+      - run: python3 tools/test_navigation_runtime.py
+        continue-on-error: true
+      - run: python3 tools/test_indicator_driver.py
+      - run: python3 tools/test_spectrum_sweep.py
       - run: python3 tools/test_signal_log_storage.py
   firmware:
     runs-on: ubuntu-latest

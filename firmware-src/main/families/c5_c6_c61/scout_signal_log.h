@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "scout_digital.h"
+#include "scout_profile_config.h"
 #include "../../common/wall_clock.h"
 
 /* Profiles = unique kind + band/channel. Intervals = detect start→end (Chrono rows). */
@@ -40,12 +41,15 @@ typedef struct {
     scout_log_stamp_t end;
 } scout_log_interval_t;
 
+/* Append-only preferences keep the existing v2 profile/interval layout migratable. */
+typedef struct { char name[25]; uint8_t muted; } scout_log_preferences_t;
 typedef struct {
     uint32_t run;
     uint8_t profile_count;
     uint8_t mode;
     scout_log_profile_t profiles[SCOUT_LOG_PROFILE_CAP];
     scout_log_interval_t intervals[SCOUT_LOG_INTERVAL_CAP];
+    scout_log_preferences_t preferences[SCOUT_LOG_PROFILE_CAP];
 } scout_log_t;
 
 typedef struct {
@@ -65,6 +69,8 @@ typedef struct {
 #define SCOUT_LOG_RAM
 #endif
 static SCOUT_LOG_RAM scout_log_t scout_log = { .run = 1, .mode = SCOUT_LOG_MODE_CHRONO };
+typedef struct { int32_t strength; int64_t seen; bool active; } scout_log_live_t;
+static scout_log_live_t scout_log_live[SCOUT_LOG_PROFILE_CAP];
 static bool scout_log_dirty, scout_log_urgent;
 static bool scout_log_overflow;
 static bool scout_log_intervals_ready;
@@ -124,10 +130,6 @@ static unsigned scout_log_find_profile(unsigned kind, unsigned mhz) {
     for (unsigned index = 0; index < scout_log.profile_count; index++) {
         const scout_log_profile_t *entry = &scout_log.profiles[index];
         if (entry->kind == kind && entry->mhz == mhz) return index;
-        if (scout_log_remote_id(kind) && entry->kind == kind) return index;
-        if (kind == SCOUT_LOG_ANALOG && entry->kind == kind && abs((int)entry->mhz - (int)mhz) <= 10) return index;
-        if (scout_log_video_digital(kind) && scout_log_video_digital(entry->kind) &&
-            abs((int)entry->mhz - (int)mhz) <= 5) return index;
     }
     return scout_log.profile_count;
 }
@@ -175,6 +177,49 @@ static unsigned scout_log_alloc_interval(void) {
     return victim;
 }
 
+static bool scout_log_set_name(unsigned index, const char *name) {
+    if (index >= scout_log.profile_count || !name || strlen(name) >= sizeof(scout_log.preferences[0].name)) return false;
+    for (const char *c = name; *c; c++) if ((unsigned char)*c < 32 || (unsigned char)*c > 126) return false;
+    strcpy(scout_log.preferences[index].name, name);
+    scout_log_dirty = scout_log_urgent = true;
+    return true;
+}
+static bool scout_log_set_alarm(unsigned index, bool enabled) {
+    if (index >= scout_log.profile_count) return false;
+    scout_log.preferences[index].muted = !enabled;
+    scout_log_dirty = scout_log_urgent = true;
+    return true;
+}
+static bool scout_log_alarm(unsigned kind, unsigned mhz) {
+    const unsigned i = scout_log_find_profile(kind, mhz);
+    return i >= scout_log.profile_count || !scout_log.preferences[i].muted;
+}
+static void scout_log_wipe_names(void) {
+    for (unsigned i = 0; i < scout_log.profile_count; i++) memset(scout_log.preferences[i].name,0,sizeof(scout_log.preferences[i].name));
+    scout_log_dirty = scout_log_urgent = true;
+}
+static void scout_log_wipe_timelines(void) {
+    scout_log_reset_intervals();
+    for (unsigned i = 0; i < scout_log.profile_count; i++) scout_log.profiles[i].open_interval = SCOUT_LOG_NONE;
+    scout_log_dirty = scout_log_urgent = true;
+}
+static bool scout_log_forget(unsigned victim) {
+    if (victim >= scout_log.profile_count) return false;
+    for (unsigned i = 0; i < SCOUT_LOG_INTERVAL_CAP; i++) {
+        if (scout_log.intervals[i].profile == victim) scout_log.intervals[i].profile = SCOUT_LOG_NONE;
+        else if (scout_log.intervals[i].profile != SCOUT_LOG_NONE && scout_log.intervals[i].profile > victim)
+            scout_log.intervals[i].profile--;
+    }
+    const unsigned tail = scout_log.profile_count - victim - 1;
+    memmove(&scout_log.profiles[victim], &scout_log.profiles[victim+1], tail*sizeof(scout_log.profiles[0]));
+    memmove(&scout_log_live[victim], &scout_log_live[victim+1], tail*sizeof(scout_log_live[0]));
+    memmove(&scout_log.preferences[victim], &scout_log.preferences[victim+1], tail*sizeof(scout_log.preferences[0]));
+    scout_log.profile_count--;
+    scout_log.preferences[scout_log.profile_count] = (scout_log_preferences_t){0};
+    scout_log_live[scout_log.profile_count] = (scout_log_live_t){0};
+    scout_log_dirty = scout_log_urgent = true;
+    return true;
+}
 static void scout_log_drop_oldest_profile(void) {
     if (!scout_log.profile_count) return;
     unsigned victim = 0;
@@ -183,23 +228,20 @@ static void scout_log_drop_oldest_profile(void) {
         const int64_t key = scout_log_stamp_key(scout_log.profiles[i].last_start);
         if (key < oldest) { oldest = key; victim = i; }
     }
-    for (unsigned i = 0; i < SCOUT_LOG_INTERVAL_CAP; i++) {
-        if (scout_log.intervals[i].profile == victim) scout_log.intervals[i].profile = SCOUT_LOG_NONE;
-        else if (scout_log.intervals[i].profile != SCOUT_LOG_NONE && scout_log.intervals[i].profile > victim)
-            scout_log.intervals[i].profile--;
-    }
-    memmove(&scout_log.profiles[victim], &scout_log.profiles[victim + 1],
-            (scout_log.profile_count - victim - 1) * sizeof(scout_log.profiles[0]));
-    scout_log.profile_count--;
+    scout_log_forget(victim);
     scout_log_overflow = true;
 }
 
 static void scout_log_record(unsigned kind, unsigned mhz, int32_t strength, int64_t now) {
     scout_log_ensure();
+    const unsigned group = kind == SCOUT_LOG_ANALOG ? 0 : scout_log_video_digital(kind) ? 1 : scout_log_remote_id(kind) ? 3 : 2;
+    if (!(scout_profile_config.enabled_types & (1u << group))) return;
+    if (mhz >= 5000 && (!(scout_profile_config.bands & 1) || mhz < scout_profile_config.min_mhz || mhz > scout_profile_config.max_mhz)) return;
+    if (mhz < 5000 && !(scout_profile_config.bands & 2)) return;
     unsigned index = scout_log_find_profile(kind, mhz);
     const scout_log_stamp_t stamp = { scout_log.run, (uint32_t)(now / 1000000) };
     if (index == scout_log.profile_count) {
-        if (scout_log.profile_count == SCOUT_LOG_PROFILE_CAP) scout_log_drop_oldest_profile();
+        if (scout_log.profile_count >= scout_profile_config.profile_limit) scout_log_drop_oldest_profile();
         if (scout_log.profile_count == SCOUT_LOG_PROFILE_CAP) return;
         index = scout_log.profile_count++;
         scout_log.profiles[index] = (scout_log_profile_t){
@@ -213,6 +255,7 @@ static void scout_log_record(unsigned kind, unsigned mhz, int32_t strength, int6
     } else if (kind == SCOUT_LOG_ANALOG) {
         mhz = scout_log.profiles[index].mhz;
     }
+    scout_log_live[index] = (scout_log_live_t){strength, now, true};
     scout_log_profile_t *profile = &scout_log.profiles[index];
     if (profile->open_interval != SCOUT_LOG_NONE &&
         profile->last_start.run == stamp.run && profile->last_start.seconds == stamp.seconds &&
@@ -220,11 +263,22 @@ static void scout_log_record(unsigned kind, unsigned mhz, int32_t strength, int6
 
     profile->kind = (uint8_t)kind;
     profile->mhz = (uint16_t)mhz;
-    if (strength != SCOUT_LOG_NO_LEVEL) profile->strength = strength;
-    profile->last_start = stamp;
+    if (strength != SCOUT_LOG_NO_LEVEL && strength > profile->strength) profile->strength = strength;
     if (!scout_log_stamp_set(profile->first)) profile->first = stamp;
 
     if (profile->open_interval == SCOUT_LOG_NONE) {
+        unsigned count=0, oldest=SCOUT_LOG_INTERVAL_CAP;
+        for (unsigned i=0;i<SCOUT_LOG_INTERVAL_CAP;i++) if (scout_log.intervals[i].profile==index) {
+            count++;
+            if (oldest==SCOUT_LOG_INTERVAL_CAP || scout_log_stamp_key(scout_log.intervals[i].start)<scout_log_stamp_key(scout_log.intervals[oldest].start)) oldest=i;
+        }
+        while (count>=scout_profile_config.timeline_limit && oldest<SCOUT_LOG_INTERVAL_CAP) {
+            scout_log.intervals[oldest].profile=SCOUT_LOG_NONE;count--;
+            oldest=SCOUT_LOG_INTERVAL_CAP;
+            for (unsigned i=0;i<SCOUT_LOG_INTERVAL_CAP;i++) if(scout_log.intervals[i].profile==index &&
+                (oldest==SCOUT_LOG_INTERVAL_CAP || scout_log_stamp_key(scout_log.intervals[i].start)<scout_log_stamp_key(scout_log.intervals[oldest].start)))oldest=i;
+        }
+        profile->last_start = stamp;
         const unsigned slot = scout_log_alloc_interval();
         if (slot < SCOUT_LOG_INTERVAL_CAP) {
             scout_log.intervals[slot] = (scout_log_interval_t){ .profile = (uint8_t)index, .start = stamp };
@@ -237,11 +291,11 @@ static void scout_log_record(unsigned kind, unsigned mhz, int32_t strength, int6
 static void scout_log_lost(unsigned kind, unsigned mhz, int64_t now) {
     const unsigned index = scout_log_find_profile(kind, mhz);
     if (index == scout_log.profile_count) return;
+    scout_log_live[index].active = false;
     scout_log_profile_t *profile = &scout_log.profiles[index];
     const scout_log_stamp_t stamp = { scout_log.run, (uint32_t)(now / 1000000) };
     if (profile->last_start.run != scout_log.run) return;
-    if (scout_log_stamp_set(profile->last_end) && profile->last_end.run == stamp.run &&
-        profile->last_end.seconds >= profile->last_start.seconds) return;
+    if (profile->open_interval == SCOUT_LOG_NONE) return;
     profile->last_end = stamp;
     if (profile->open_interval != SCOUT_LOG_NONE) {
         scout_log.intervals[profile->open_interval].end = stamp;
@@ -250,6 +304,38 @@ static void scout_log_lost(unsigned kind, unsigned mhz, int64_t now) {
     scout_log_dirty = scout_log_urgent = true;
 }
 
+/* Normalized receiver display scale, not a calibrated cross-radio power measurement. */
+static unsigned scout_log_strength_percent(unsigned kind, int32_t strength) {
+    if (strength==SCOUT_LOG_NO_LEVEL) return 0;
+    int value = scout_log_remote_id(kind) || kind==SCOUT_LOG_ELRS || kind==SCOUT_LOG_DJI_CONTROL ?
+        (strength+100)*100/65 : strength*100/40;
+    return value<1 ? 1 : value>100 ? 100 : (unsigned)value;
+}
+typedef struct { uint8_t kind, percent; bool active; int32_t strength; uint16_t mhz; } scout_type_reading_t;
+static void scout_log_type_readings(int64_t now, scout_type_reading_t out[10]) {
+    for (unsigned k=0;k<10;k++) out[k]=(scout_type_reading_t){.kind=k};
+    for (unsigned i=0;i<scout_log.profile_count;i++) {
+        const scout_log_profile_t *p=&scout_log.profiles[i];
+        const scout_log_live_t *live=&scout_log_live[i];
+        if (!live->active || now<live->seen || now-live->seen >= (int64_t)scout_profile_config.detection_timeout_s*1000000) continue;
+        const unsigned percent=scout_log_strength_percent(p->kind,live->strength);
+        if (!out[p->kind].active || live->strength>out[p->kind].strength)
+            out[p->kind]=(scout_type_reading_t){p->kind,percent,true,live->strength,p->mhz};
+    }
+    /* Insertion sort: inactive rows retain deterministic kind order, ties are stable. */
+    for (unsigned i=1;i<10;i++) {
+        const scout_type_reading_t row=out[i]; unsigned j=i;
+        while(j && (row.active>out[j-1].active || (row.active && out[j-1].active && row.percent>out[j-1].percent))) {out[j]=out[j-1];j--;}
+        out[j]=row;
+    }
+}
+static void scout_log_expire(int64_t now) {
+    for (unsigned i=0;i<scout_log.profile_count;i++) {
+        const scout_log_live_t live=scout_log_live[i];
+        if (live.active && now-live.seen >= (int64_t)scout_profile_config.detection_timeout_s*1000000)
+            scout_log_lost(scout_log.profiles[i].kind,scout_log.profiles[i].mhz,live.seen+(int64_t)scout_profile_config.detection_timeout_s*1000000);
+    }
+}
 static int scout_log_row_cmp(const void *a, const void *b) {
     const scout_log_row_t *ra = a, *rb = b;
     const int64_t ka = scout_log_stamp_key(ra->start), kb = scout_log_stamp_key(rb->start);

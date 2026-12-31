@@ -1,0 +1,89 @@
+# Signal profiles and revised firmware UI
+
+This change is firmware source, not a replacement web mockup. It keeps the existing
+analog/video, spectrum, control-link, Remote ID, calibration and alert engines.
+No release images are regenerated and the firmware version is unchanged.
+
+## Profiles and live readings
+
+Profiles use exact signal type and MHz; the band is derived from that frequency and
+receiver type. Nearby frequencies and different digital classifications no longer
+merge. Names default blank and alarms default enabled. Historical peak strength,
+first detection, most recent detection interval and timeline are retained separately
+from volatile current strength. Repeated observations do not restart an interval.
+
+Home and Signals use current, expiring readings, not historical peak values. The
+Wi-Fi-shaped icon is a normalized receiver display scale, not a calibrated comparison
+of power between different radios. Signals is sorted active/strongest first; inactive
+types remain accessible and grey. Taps activate the type that was last drawn, not an
+index re-sorted after the tap. Existing dedicated scanners are reused.
+
+The existing `signal_log_v2` NVS layout is retained as a prefix, with append-only
+preferences. Legacy records migrate with blank names and enabled alarms. Export to
+SD is non-destructive: summary CSV and RID JSONL are exported without forgetting
+profiles, alarm settings or timelines. The CSV is not a complete profile backup.
+Clear/Forget are separate confirmation actions.
+
+## Settings and safety
+
+- Display retains existing controls and adds full/dim brightness using the board's
+  actual backlight API, plus Dark/Amber/Graphite rendering for the shared UI.
+- Detection includes existing alert/calibration options, frequency presets, enabled
+  receiver groups, bands, timeout and per-type colors. LTE frequency muting is still
+  available through Advanced Alerts.
+- Storage limits stay within the firmware's bounded pools: up to 24 profiles and
+  a shared pool of 48 timeline intervals. The per-profile limit is an upper bound,
+  not a reservation of that many intervals for every profile. The NVS usage readout
+  describes onboard NVS entries, not the entire flash chip or an inserted SD card.
+- With no eligible profile config, free heap and NVS capacity select conservative
+  defaults. Existing legacy settings are not erased. A config read I/O failure uses
+  temporary defaults without overwriting the unreadable config.
+- Retention never guesses unknown dates. Automatic deletion additionally requires
+  local clock approval each boot: tap the Clock page's current-time row, or adjust
+  it locally. USB `TIME` invalidates that approval. This prevents an unauthenticated
+  serial time change from immediately causing retention deletion.
+
+### Export authorization and unauthorized-device policies
+
+There is **no authenticated host/export transport** in this firmware. Ordinary USB
+attachment cannot identify or authorize a host. Therefore remote `SCOUT LOG SAVE`
+is rejected, authorized-device management is marked unavailable, and automatic
+unauthorized-connection policies are explicitly shown as inactive. SD export remains
+an intentional local UI action. Live serial diagnostics are not an authenticated
+channel; this change does not claim to make physical USB access secure.
+
+The independent saved policy toggles are Wipe Timelines, Wipe Names, Unauthorized
+connection alarm, and Wipe Everything. All default OFF. Enabling a destructive
+policy requires confirmation; saving it never executes it. Wipe Everything overrides
+narrower wipe choices in the policy decision function. No USB-attach handler pretends
+to enforce these policies. Name clearing zeros complete in-memory name buffers; it
+is not a claim of forensic erasure of older flash/NVS copies.
+
+Factory WIPE erases onboard NVS settings, profiles, RID history and calibration and
+restarts. It does not erase firmware or removable SD archives. It has a separate
+confirmation from configuring an automatic policy.
+
+## Verification
+
+Required host tests added to `check-firmware.yml`:
+
+```
+python tools/test_signal_profiles.py
+python tools/test_profile_ui_runtime.py
+python tools/test_profile_storage.py
+python tools/test_profile_integration.py
+python tools/test_signal_log_storage.py
+```
+
+The first three compile the actual firmware model/UI/persistence against platform
+stubs and execute their C assertions. `--compile-only` is available when execution of
+new native binaries is prohibited. A compile-only result is not a behavioral pass.
+The Python integration checks are source contracts, not substitutes for C execution.
+The legacy `test_navigation_runtime.py` predates the current log schema and currently
+fails to compile; CI keeps that diagnostic visible as non-blocking. Existing required
+Rust, alert, spectrum and indicator checks remain in the workflow.
+
+Hardware acceptance remains necessary: touch/BOOT navigation, names and confirmation
+screens, live RF strength and timeout behavior, settings across reboot, storage-full
+behavior, SD failure handling, and three display-board layouts. Full ESP-IDF matrix
+builds and executable host assertions must be green before calling this complete.

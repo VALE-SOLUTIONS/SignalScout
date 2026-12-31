@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run the actual Signal Log storage code with a fake NVS and a temporary SD directory."""
 import os
+import sys
 from pathlib import Path
 import shutil
 import subprocess
@@ -58,6 +59,7 @@ esp_err_t cyd_sd_access(esp_err_t (*action)(const char *,void *),void *ctx){retu
 int main(void){
     char status[40], line[280];
     scout_log_record(SCOUT_LOG_ANALOG,5769,44,1000000);
+    scout_log_set_name(0,"Camera");scout_log_set_alarm(0,false);
     scout_log_checkpoint(1000000);
     /* The clock is set after the detection: its real time still comes out. */
     clock_boot(&scout_clock,scout_log.run);
@@ -70,7 +72,7 @@ int main(void){
     scout_log_load();
     clock_boot(&scout_clock,scout_log.run);
     assert(scout_log.run==2 && scout_log.profile_count==1);
-    assert(scout_log.profiles[0].first.seconds==1 && scout_log.profiles[0].last_start.seconds==2);
+    assert(scout_log.profiles[0].first.seconds==1 && scout_log.profiles[0].last_start.seconds==1);
     assert(scout_log.profiles[0].last_end.seconds==5 && scout_log.profiles[0].strength==45);
     const scout_rid_entry_t rid={.packet={.transport=3,.report={.id="RID-SD-TEST"}},.first_seen=2000000,.seen=2000000,.packets=1};
     scout_rid_log_observe(&rid,scout_log.run,2000000);
@@ -82,35 +84,37 @@ int main(void){
     nvs_ok=false;
     assert(!scout_log_clear() && scout_log.profile_count==1);
     scout_log_save_to_sd(status,sizeof(status));
-    assert(strstr(status,"Export saved") && scout_log.profile_count==1 && stored.profile_count==1 && scout_rid_log_count==1);
+    assert(strstr(status,"Saved SC000002.CSV") && scout_log.profile_count==1 && stored.profile_count==1 && scout_rid_log_count==1);
     nvs_ok=true;
     scout_log_save_to_sd(status,sizeof(status));
-    assert(!strcmp(status,"Saved SC000003.CSV + RID JSONL") && !scout_log.profile_count && !stored.profile_count && !scout_rid_log_count);
+    assert(!strcmp(status,"Saved SC000003.CSV + RID JSONL") && scout_log.profile_count==1 && stored.profile_count==1 && scout_rid_log_count==1);
+    assert(!strcmp(scout_log.preferences[0].name,"Camera") && scout_log.preferences[0].muted);
+    assert(scout_log_profile_intervals(0,(uint8_t[SCOUT_LOG_INTERVAL_CAP]){0},SCOUT_LOG_INTERVAL_CAP)==1);
     char json[2048];
     file=fopen("RI000003.JSONL","rb");assert(file && fgets(json,sizeof(json),file));
     assert(strstr(json,"\"Aircraft identifier\":\"RID-SD-TEST\"") && fgetc(file)==EOF);fclose(file);
     file=fopen("SC000001.CSV","rb");assert(file && fgets(line,sizeof(line),file) && !strcmp(line,"keep me"));fclose(file);
     file=fopen("SC000003.CSV","rb");assert(file && fgets(line,sizeof(line),file));
-    assert(fgets(line,sizeof(line),file) && !strcmp(line,"Analog video,5.8 GHz,5769,45,dB above floor,1,1,1,2,1,5,2026-12-10T17:28:28-05:00,2026-12-10T17:28:29-05:00,2026-12-10T17:28:32-05:00\r\n"));
+    assert(fgets(line,sizeof(line),file) && !strcmp(line,"Analog video,5.8 GHz,5769,45,dB above floor,1,1,1,1,1,5,2026-12-10T17:28:28-05:00,2026-12-10T17:28:28-05:00,2026-12-10T17:28:32-05:00\r\n"));
     assert(fgetc(file)==EOF);fclose(file);
-    /* One transmitter seen on overlapping channels is one entry; a real second one is not. */
+    /* Profile identities are exact: adjacent frequencies never merge. */
     scout_log=(scout_log_t){.run=1}; scout_log_intervals_ready=false; scout_log_ensure();
     const unsigned seen[]={5800,5805,5806,5809,5800,5809};
     for(unsigned i=0;i<6;i++)scout_log_record(SCOUT_LOG_ANALOG,seen[i],40+i,(20+i)*1000000LL);
-    assert(scout_log.profile_count==1 && scout_log.profiles[0].mhz==5800 && scout_log.profiles[0].strength==45);
-    assert(scout_log.profiles[0].first.seconds==20 && scout_log.profiles[0].last_start.seconds==25);
+    assert(scout_log.profile_count==4 && scout_log.profiles[0].mhz==5800 && scout_log.profiles[0].strength==44);
+    assert(scout_log.profiles[0].first.seconds==20 && scout_log.profiles[0].last_start.seconds==20);
     scout_log_lost(SCOUT_LOG_ANALOG,5809,30000000);
-    assert(scout_log.profiles[0].last_end.seconds==30);
+    assert(scout_log.profiles[3].last_end.seconds==30);
     scout_log_record(SCOUT_LOG_ANALOG,5819,40,31000000);
     scout_log_record(SCOUT_LOG_ANALOG,5780,40,32000000);
     scout_log_record(SCOUT_LOG_DIGITAL,5800,40,33000000);
-    assert(scout_log.profile_count==4);
+    assert(scout_log.profile_count==7);
     assert(scout_log_list_count()>=1);
     scout_log_set_mode(SCOUT_LOG_MODE_CHRONO);
     assert(scout_log_list_count()>=1);
     scout_log_set_mode(SCOUT_LOG_MODE_SIGNAL);
-    assert(scout_log_list_count()==4);
-    puts("PASS: reboot persistence, first/last/lost times, SD failure, archive collision, grouped analog channels, and clear only after verified export");
+    assert(scout_log_list_count()==7);
+    puts("PASS: reboot persistence, first/last/lost times, SD failure, archive collision, exact frequency/type identities, and non-destructive verified export");
 }
 '''
 
@@ -143,4 +147,7 @@ esp_err_t nvs_erase_all(nvs_handle_t);
             raise SystemExit('Activate a host C compiler')
         command = [cc, '-std=gnu11', '-O2', *['-I' + str(p) for p in includes], 'test.c', '-o', str(exe)]
     subprocess.run(command, cwd=folder, check=True)
-    subprocess.run([str(exe)], cwd=folder, check=True)
+    if '--compile-only' not in sys.argv:
+        subprocess.run([str(exe)], cwd=folder, check=True)
+    else:
+        print('PASS: signal log storage C harness compiled (execution not attempted)')
