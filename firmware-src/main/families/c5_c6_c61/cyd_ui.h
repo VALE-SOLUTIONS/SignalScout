@@ -1630,7 +1630,35 @@ static void scout_input(void) {
 #endif
     }
 #else
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DONGLE
+    /* Spectrum-only dongle: short BOOT = screen/mute/Zero; ~0.7 s hold = 2.4/5.8 band. */
+    {
+        static int64_t dongle_boot_at;
+        static bool dongle_band_armed;
+        const int64_t now_boot = esp_timer_get_time();
+        if (boot && !scout.boot_down) {
+            dongle_boot_at = now_boot;
+            dongle_band_armed = false;
+            (void)scout_wake();
+        }
+        if (boot && !dongle_band_armed && now_boot - dongle_boot_at >= 700000LL) {
+            dongle_band_armed = true;
+            scout.spectrum_24 = !scout.spectrum_24;
+            scout.spectrum_valid = false;
+            scout.spectrum_held = false;
+            scout.spectrum_ever = (scout_peak_t){0};
+            scout.spectrum_pick = -1;
+            scout.dirty = true;
+        }
+        if (!dongle_band_armed)
+            scout_main_button(boot || cyd_alert_button(), now_boot);
+        else
+            scout_main_button(cyd_alert_button(), now_boot);
+        if (!boot) dongle_band_armed = false;
+    }
+#else
     scout_main_button(boot || cyd_alert_button(), esp_timer_get_time());
+#endif
 #endif
     scout_back_button_input(esp_timer_get_time());
     scout.boot_down = boot;
@@ -3480,10 +3508,10 @@ static void scout_draw_spectrum_page(int64_t now) {
     return;
 #endif
 #if CONFIG_CYD_C5_BOARD_LILYGO_T_DONGLE
-    /* 160x80 landscape: spectrum plot only (band toggle via Next/Hold chrome). */
+    /* 160x80 landscape: filled wave plot; BOOT hold toggles 2.4/5.8 (5.8 default). */
     const bool band24 = scout.spectrum_24;
     const int width = cyd_width(), height = cyd_height();
-    const int plot_y = 14, plot_h = height - plot_y - 16;
+    const int plot_x = 4, plot_y = 14, plot_w = width - 8, plot_h = height - plot_y - 16;
     const uint16_t bg = CYD_RGB(10,14,20), white = CYD_RGB(238,243,250);
     const uint16_t muted = CYD_RGB(145,161,182), teal = CYD_RGB(64,218,190);
     char title[28];
@@ -3497,28 +3525,12 @@ static void scout_draw_spectrum_page(int64_t now) {
         cyd_label(4, 2, "Spectrum", white, bg, CYD_FONT_SMALL);
         cyd_label(width - 4 - cyd_label_width(title, CYD_FONT_SMALL), 2, title, teal, bg, CYD_FONT_SMALL);
         cyd_label(4, height - 12, band24 ? "2.40" : "5.36", muted, bg, CYD_FONT_SMALL);
-        cyd_label(width - 4 - cyd_label_width(band24 ? "2.49" : "5.95", CYD_FONT_SMALL),
-                  height - 12, band24 ? "2.49" : "5.95", muted, bg, CYD_FONT_SMALL);
+        const char *hi = band24 ? "2.49" : "5.95";
+        cyd_label(width - 4 - cyd_label_width(hi, CYD_FONT_SMALL), height - 12, hi, muted, bg, CYD_FONT_SMALL);
+        const char *mid = band24 ? "2.4 GHz" : "5.8 GHz";
+        cyd_label((width - cyd_label_width(mid, CYD_FONT_SMALL)) / 2, height - 12, mid, white, bg, CYD_FONT_SMALL);
     }
-    {
-        int previous = -1;
-        const int plot_x = 4, plot_w = width - 8;
-        cyd_fill(plot_x, plot_y, plot_w, plot_h, CYD_RGB(8,12,16));
-        if (scout.spectrum_valid) {
-            for (int x = 0; x < plot_w; ++x) {
-                const int bin = x * (int)SCOUT_SPEC_W / plot_w;
-                const int level = scout.spectrum_plot[bin];
-                if (level == INT16_MIN) { previous = -1; continue; }
-                int y = plot_y + plot_h - 1 - (level - scout.floor_est) * (plot_h - 2) / 5000;
-                if (y < plot_y) y = plot_y;
-                if (y >= plot_y + plot_h) y = plot_y + plot_h - 1;
-                const int first = previous >= 0 && previous < y ? previous : y;
-                const int last = previous > y ? previous : y;
-                cyd_vline(plot_x + x, first, last - first + 1, CYD_RGB(255,184,46));
-                previous = y;
-            }
-        }
-    }
+    scout_spectrum_draw_at(plot_x, plot_y, plot_w, plot_h, NULL);
     if (buffered) cyd_frame_end(0, 0);
     scout.last_draw = now;
     scout.dirty = false;
@@ -3701,6 +3713,10 @@ static void cyd_ui_init(void) {
     scout_load_log_mode();
     scout_load_start_page();
     scout_reopen_page(scout_start_pages[scout.start_page].page);
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DONGLE
+    scout.spectrum_24 = false;   /* 5.8 GHz default; ~0.7 s BOOT hold toggles 2.4 */
+    scout.dirty = true;
+#endif
     scout.up = true;
 }
 static void cyd_ui_host_command(const char *line) {
