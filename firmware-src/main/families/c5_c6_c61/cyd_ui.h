@@ -1940,7 +1940,7 @@ static void scout_spectrum_step(int64_t now) {
             const scout_rf_hit_t shown = track->shown;
             if (observed.kind && track->seen >= 2 && shown.kind)
                 scout_log_record(scout_log_rf_kind(shown.kind), shown.mhz, observed.contrast / 100, now);
-            if (!observed.kind && !shown.kind && before.kind)
+            if (before.kind && (shown.kind != before.kind || shown.mhz != before.mhz))
                 scout_log_lost(scout_log_rf_kind(before.kind), before.mhz, now);
         }
     }

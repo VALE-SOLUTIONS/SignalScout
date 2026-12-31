@@ -23,6 +23,9 @@ class Integration(unittest.TestCase):
         s=header.read_text()
         for token in ['Wipe Timelines','Wipe Names','Wipe Everything','Unauthorized connection alarm','Forget','Timeline','Highest Strength','Last Detect Lost','WIPE','scout_log_type_readings','scout_wifi_icon']:
             self.assertTrue(token in s,token)
+    def test_refined_signal_closes_previous_type(self):
+        s=(F/'cyd_ui.h').read_text()
+        self.assertTrue('shown.kind != before.kind || shown.mhz != before.mhz' in s)
     def test_live_type_ranking(self):
         s=(F/'scout_signal_log.h').read_text()
         for token in ['scout_log_live_t','scout_log_type_readings','scout_log_expire','scout_log_strength_percent']:

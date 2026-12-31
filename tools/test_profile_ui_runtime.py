@@ -131,6 +131,6 @@ with tempfile.TemporaryDirectory(prefix='scout-ui-') as temp:
     cc=shutil.which('cc') or shutil.which('gcc') or shutil.which('clang')
     if not cc:raise SystemExit('Activate a host C compiler')
     exe=t/('test.exe' if os.name=='nt' else 'test')
-    subprocess.run([cc,'-std=c11','-UNDEBUG','-O1','-I'+str(t),'-I'+str(F),str(t/'test.c'),'-lm','-o',str(exe)],check=True)
+    subprocess.run([cc,'-std=c11','-UNDEBUG','-O1','-Wall','-Werror=misleading-indentation','-I'+str(t),'-I'+str(F),str(t/'test.c'),'-lm','-o',str(exe)],check=True)
     if '--compile-only' not in sys.argv:subprocess.run([str(exe)],check=True)
     else:print('PASS: firmware UI C harness compiled (execution not attempted)')

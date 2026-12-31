@@ -14,20 +14,31 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup default 1.100.0
       - run: sh tools/test_rust.sh
+        if: always()
       - run: python3 tools/test_digital_calibration.py
+        if: always()
       - run: python3 tools/test_receive_alerts.py
+        if: always()
       - run: python3 tools/field-test/test_metrics.py
+        if: always()
       - run: python3 tools/control-links/test_gen_link_profiles.py
+        if: always()
       - run: python3 tools/test_signal_profiles.py
+        if: always()
       - run: python3 tools/test_profile_integration.py
+        if: always()
       - run: python3 tools/test_profile_ui_runtime.py
+        if: always()
       - run: python3 tools/test_profile_storage.py
-      # Legacy navigation harness predates the v2 log schema; keep its diagnostics visible.
+        if: always()
       - run: python3 tools/test_navigation_runtime.py
-        continue-on-error: true
+        if: always()
       - run: python3 tools/test_indicator_driver.py
+        if: always()
       - run: python3 tools/test_spectrum_sweep.py
+        if: always()
       - run: python3 tools/test_signal_log_storage.py
+        if: always()
   firmware:
     runs-on: ubuntu-latest
     timeout-minutes: 25

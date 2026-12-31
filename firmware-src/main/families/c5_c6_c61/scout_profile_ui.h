@@ -122,7 +122,9 @@ static void scout_draw_home(int64_t now) {
     const unsigned low=scout.spectrum_24?2400:SCOUT_BAND_LOW,high=scout.spectrum_24?2490:SCOUT_BAND_HIGH;
     for(unsigned i=0;i<scout_mute_ranges.count;i++) {
         unsigned a=scout_mute_ranges.range[i].start_mhz,b=scout_mute_ranges.range[i].stop_mhz;
-        if(b<low || a>high)continue;if(a<low)a=low;if(b>high)b=high;
+        if(b<low || a>high)continue;
+        if(a<low)a=low;
+        if(b>high)b=high;
         int x=8+(a-low)*(width-16)/(high-low),end=8+(b-low)*(width-16)/(high-low);
         for(int y=top;y<top+spectrum_h;y+=3)cyd_fill(x,y,end-x+1,1,dim);
         cyd_fill(x,top,1,spectrum_h,dim);cyd_fill(end,top,1,spectrum_h,dim);
@@ -155,7 +157,9 @@ static void scout_draw_home(int64_t now) {
         cyd_fill(x,y,scout.ui_focus==0?width-16:width/2-12,2,white);
     }
     scout_title_painted=true;
-    if(buffered)cyd_frame_end(0,0);scout.last_draw=now;scout.dirty=false;
+    if(buffered)cyd_frame_end(0,0);
+    scout.last_draw=now;
+    scout.dirty=false;
 }
 static unsigned scout_selected_profile(void) {return scout_log_find_profile(scout.profile_kind,scout.profile_mhz);}
 static uint8_t scout_profile_actions[16];
@@ -210,7 +214,8 @@ static void scout_draw_profile(int64_t now) {
             rows[2*i]=(scout_row_t){"Start",stamps[2*i],false};rows[2*i+1]=(scout_row_t){"Lost",stamps[2*i+1],false};
         }
         if(!n){rows[0]=(scout_row_t){"No timeline entries",NULL,false};n=1;scout_profile_rows(rows,n);}
-        else scout_profile_rows(rows,n*2);return;
+        else scout_profile_rows(rows,n*2);
+        return;
     }
     scout_row_t rows[16];char text[8][40];unsigned n=scout_profile_detail_rows(rows,text);scout_profile_rows(rows,n);
     (void)now;
@@ -299,11 +304,13 @@ static unsigned scout_profile_settings_rows(scout_row_t rows[16],char text[8][48
     }
     if(scout.ui_section==5) {
         static const char *const colours[]={"Default","Yellow","Orange","Green","Blue","Magenta"};
-        for(unsigned i=0;i<10;i++)rows[i]=(scout_row_t){scout_log_names[i],colours[c->colours[i]%6],true};return 10;
+        for(unsigned i=0;i<10;i++)rows[i]=(scout_row_t){scout_log_names[i],colours[c->colours[i]%6],true};
+        return 10;
     }
     if(scout.ui_section==6) {
         const char *names[]={"Analog Video","Digital Video","Control Links","Remote ID"};
-        for(unsigned i=0;i<4;i++)rows[i]=(scout_row_t){names[i],c->enabled_types&(1u<<i)?"On":"Off",(c->enabled_types&(1u<<i))!=0};return 4;
+        for(unsigned i=0;i<4;i++)rows[i]=(scout_row_t){names[i],c->enabled_types&(1u<<i)?"On":"Off",(c->enabled_types&(1u<<i))!=0};
+        return 4;
     }
     return 0;
 }

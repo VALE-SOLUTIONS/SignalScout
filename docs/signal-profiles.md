@@ -79,9 +79,13 @@ The first three compile the actual firmware model/UI/persistence against platfor
 stubs and execute their C assertions. `--compile-only` is available when execution of
 new native binaries is prohibited. A compile-only result is not a behavioral pass.
 The Python integration checks are source contracts, not substitutes for C execution.
-The legacy `test_navigation_runtime.py` predates the current log schema and currently
-fails to compile; CI keeps that diagnostic visible as non-blocking. Existing required
-Rust, alert, spectrum and indicator checks remain in the workflow.
+`test_navigation_runtime.py` now directly compiles the current navigation header and
+checks the CYD, LCD 1.47, Touch 1.69 and T-Display geometries. Its former aggregate
+harness copied obsolete v1 log fields and platform stubs; stateful profile/UI actions
+are covered by `test_profile_ui_runtime.py`, and the existing required Rust/C suite
+continues to cover RF algorithms. The old aggregate RF/UI handoff scenarios have not
+all been ported one-for-one. All current host tests are required gates, and independent
+Python tests run even when the Rust/C suite fails.
 
 Hardware acceptance remains necessary: touch/BOOT navigation, names and confirmation
 screens, live RF strength and timeout behavior, settings across reboot, storage-full

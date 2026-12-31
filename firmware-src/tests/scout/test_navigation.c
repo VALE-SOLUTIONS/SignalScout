@@ -17,11 +17,11 @@ static void test_log_scroll(void) {
 
 int main(void) {
     test_log_scroll();
-    assert(portrait(SCOUT_MENU,120,60)==SCOUT_NAV_HOME_ANALOG);
-    assert(portrait(SCOUT_MENU,120,105)==SCOUT_NAV_NONE);
-    assert(portrait(SCOUT_MENU,120,120)==SCOUT_NAV_HOME_DIGITAL);
-    assert(portrait(SCOUT_MENU,120,165)==SCOUT_NAV_CONTROL);
-    assert(portrait(SCOUT_MENU,180,270)==SCOUT_NAV_SETTINGS);
+    assert(portrait(SCOUT_MENU,120,60)==SCOUT_NAV_SPECTRUM);
+    assert(portrait(SCOUT_MENU,120,105)==SCOUT_NAV_SPECTRUM);
+    assert(portrait(SCOUT_MENU,120,120)==SCOUT_NAV_SPECTRUM);
+    assert(portrait(SCOUT_MENU,120,165)==SCOUT_NAV_SPECTRUM);
+    assert(portrait(SCOUT_MENU,180,270)==SCOUT_NAV_SIGNALS);
     assert(portrait(SCOUT_SCAN_PAGE,30,20)==SCOUT_NAV_MENU);
     assert(portrait(SCOUT_SETTINGS,30,20)==SCOUT_NAV_MENU);
     assert(portrait(SCOUT_SETTINGS,120,44)==SCOUT_NAV_AUTO_RESCAN);
@@ -45,10 +45,10 @@ int main(void) {
     assert(portrait(SCOUT_SETTINGS,120,117)==SCOUT_NAV_NONE);
     assert(portrait(SCOUT_SETTINGS,120,128)==SCOUT_NAV_SIGNAL_CAL);
     assert(portrait(SCOUT_SETTINGS,120,150)==SCOUT_NAV_NONE);
-    assert(portrait(SCOUT_MENU,60,270)==SCOUT_NAV_SPECTRUM);
-    assert(portrait(SCOUT_MENU,180,302)==SCOUT_NAV_BENCH);
-    assert(portrait(SCOUT_MENU,120,298)==SCOUT_NAV_NONE);
-    assert(portrait(SCOUT_MENU,120,240)==SCOUT_NAV_REMOTE_ID);
+    assert(portrait(SCOUT_MENU,60,270)==SCOUT_NAV_SIGNALS);
+    assert(portrait(SCOUT_MENU,180,302)==SCOUT_NAV_SETTINGS);
+    assert(portrait(SCOUT_MENU,180,298)==SCOUT_NAV_SETTINGS);
+    assert(portrait(SCOUT_MENU,120,240)==SCOUT_NAV_SPECTRUM);
     assert(portrait(SCOUT_MENU,60,298)==SCOUT_NAV_SIGNAL_LOG);
     assert(portrait(SCOUT_MENU,228,20)==SCOUT_NAV_NONE);
     assert(portrait(SCOUT_SIGNAL_LOG,30,20)==SCOUT_NAV_MENU);
@@ -65,16 +65,16 @@ int main(void) {
     assert(portrait(SCOUT_SCAN_PAGE,120,90)==SCOUT_NAV_NONE);
     assert(portrait(SCOUT_SCAN_PAGE,120,SCOUT_BUTTON_Y+10)==SCOUT_NAV_NONE);
     assert(portrait(SCOUT_SETTINGS,CYD_W,320)==SCOUT_NAV_NONE);
-    assert(landscape(SCOUT_MENU,280,65)==SCOUT_NAV_HOME_ANALOG);
-    assert(landscape(SCOUT_MENU,280,96)==SCOUT_NAV_HOME_DIGITAL);
-    assert(landscape(SCOUT_MENU,280,129)==SCOUT_NAV_CONTROL);
+    assert(landscape(SCOUT_MENU,280,65)==SCOUT_NAV_SPECTRUM);
+    assert(landscape(SCOUT_MENU,280,96)==SCOUT_NAV_SPECTRUM);
+    assert(landscape(SCOUT_MENU,280,129)==SCOUT_NAV_SPECTRUM);
     assert(landscape(SCOUT_CONTROL,30,20)==SCOUT_NAV_MENU);
-    assert(landscape(SCOUT_MENU,100,198)==SCOUT_NAV_SPECTRUM);
+    assert(landscape(SCOUT_MENU,100,198)==SCOUT_NAV_NONE);
     assert(landscape(SCOUT_SPECTRUM,280,220)==SCOUT_NAV_RIGHT);
     assert(portrait(SCOUT_SPECTRUM,30,20)==SCOUT_NAV_MENU);
-    assert(landscape(SCOUT_MENU,280,198)==SCOUT_NAV_SETTINGS);
-    assert(landscape(SCOUT_MENU,280,176)==SCOUT_NAV_REMOTE_ID);
-    assert(landscape(SCOUT_MENU,280,224)==SCOUT_NAV_BENCH);
+    assert(landscape(SCOUT_MENU,280,198)==SCOUT_NAV_NONE);
+    assert(landscape(SCOUT_MENU,280,176)==SCOUT_NAV_SIGNALS);
+    assert(landscape(SCOUT_MENU,280,224)==SCOUT_NAV_SETTINGS);
     assert(landscape(SCOUT_MENU,100,224)==SCOUT_NAV_SIGNAL_LOG);
     assert(landscape(SCOUT_SIGNAL_LOG,80,220)==SCOUT_NAV_LEFT);
     assert(landscape(SCOUT_SETTINGS,100,57)==SCOUT_NAV_AUTO_RESCAN);
