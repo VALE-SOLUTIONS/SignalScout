@@ -214,12 +214,24 @@
     .screen .bar h2 button.title-btn { background:none;border:0;padding:0;margin:0;color:inherit;font:inherit;text-align:left;cursor:pointer; }
     .row.info { cursor:default;color:inherit; }
     .bar .fw-version { color:#91a1b6;font-size:.8em; }
+    /* Back arrow + smaller page title: the whole top-left area is the tap target (>= 24 px tall). */
+    .screen .bar h2 button.title-btn { display:inline-flex;align-items:center;gap:.45em;min-height:24px;min-width:48px; }
+    .screen .bar h2 .back-arrow { width:1.25em;height:1.25em;flex:none;stroke:currentColor;fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round; }
+    .screen .bar h2 .title-small { font-size:.78em;font-weight:600; }
     .wifi { width:2em;height:1.8em;flex-shrink:0; }
     .signal-type { border-left:4px solid var(--signal) !important;min-height:3.2em !important;flex-shrink:0; }
-    .current-summary { position:relative;display:flex;align-items:center;flex:1;min-height:3.6em;overflow:hidden; }
+    .current-summary { position:relative;display:flex;align-items:center;flex:1;min-height:5.4em;overflow:hidden; }
     .current-summary>.wifi { position:absolute;left:50%;top:50%;width:3.6em;height:3.2em;margin:-1.6em 0 0 -1.8em;transform:rotate(90deg);color:#fff; }
+    .current-summary>.wifi { top:40%; }
     .current-summary .bullets { display:flex;gap:.3em;align-items:center;justify-content:flex-start;white-space:nowrap;padding-left:.2em; }
     .current-summary .bullets i { font-style:normal;font-size:1.25em;line-height:1; }
+    .current-summary .bullets { position:absolute;inset:0;display:block;padding:0; }
+    .current-summary .bullets i { position:absolute;display:flex;align-items:center;gap:.3em;font-size:.8em;line-height:1.3;white-space:nowrap; }
+    .current-summary .bullets i b { font-weight:400;font-size:1.1em; }
+    .home-level { position:absolute;left:0;right:0;bottom:.2em;text-align:center;font-size:.75em;color:#fff;white-space:nowrap; }
+    .signal-type .sig-text { display:flex;flex-direction:column;align-items:flex-start;gap:.1em;min-width:0; }
+    .signal-type .level { font-size:.72em;font-weight:400;opacity:.9; }
+    .auth-note { color:#91a1b6; }
     /* Signals button: inverted-trapezoid notch, wide (about 4.5x the old one) and 50% deeper. */
     .home-signals { --n1:12%;--n2:15%;--n3:85%;--n4:88%;--nd:15%;width:100%;min-height:3em !important;padding-top:.7em;clip-path:polygon(0 0,var(--n1) 0,var(--n2) var(--nd),var(--n3) var(--nd),var(--n4) 0,100% 0,100% 100%,0 100%); }
     @container (max-width:240px) { .home-signals { --n1:5%;--n2:8%;--n3:92%;--n4:95%; } }
@@ -278,6 +290,7 @@
       <div id="battery-controls" hidden><label>Demo battery <output id="battery-value">76%</output><input id="battery" type="range" min="0" max="100" value="76"></label><label><input id="charging" type="checkbox"> Charging</label><label><input id="gauge" type="checkbox" checked> Battery gauge fitted <small>(off: header shows USB)</small></label></div>
       <button id="sim-back" type="button" title="Same as swiping left on the display">Back (swipe left)</button>
       <button id="restart" type="button">Restart simulated board</button>
+      <button id="sim-pair" type="button" title="Demo only: the firmware has no pairing mechanism">Simulate pairing (demo only)</button>
       <p class="device-note">Signal levels and timing are illustrative.</p>
     </aside>
   </div>
@@ -369,6 +382,34 @@
       &&typeof c.dim==='boolean'&&[0,1,2].includes(c.scheme);
   }
   settings.profile=validProfile(saved.profile)?{...profileDefaults(),...saved.profile}:profileDefaults();
+  /* Authorized-device registry (demo data only): up to 8 entries with opaque 8-hex ids; a stored list that is not valid reads as empty. */
+  const AUTH_CAP=8;
+  const validAuth=a=>Array.isArray(a)&&a.length<=AUTH_CAP&&a.every(d=>d&&/^[0-9A-F]{8}$/.test(d.id)&&typeof d.label==='string'&&d.label.length<=15&&Number.isFinite(d.added)&&Number.isFinite(d.seen))&&new Set(a.map(d=>d.id)).size===a.length;
+  settings.auth=validAuth(saved.auth)?saved.auth.map(d=>({id:d.id,label:d.label,added:d.added,seen:d.seen})):[];
+  function authAdd(id,label){
+    if(!/^[0-9A-F]{8}$/.test(id)||id==='00000000')return 'invalid';
+    if(settings.auth.some(d=>d.id===id))return 'duplicate';
+    if(settings.auth.length>=AUTH_CAP)return 'full';
+    settings.auth.push({id,label:String(label||'').slice(0,15),added:Date.now(),seen:0});return 'added';
+  }
+  const authRemove=i=>{if(i<0||i>=settings.auth.length)return false;settings.auth.splice(i,1);return true;};
+  const authRemoveAll=()=>{settings.auth.length=0;};
+  const demoDevices=[['Field laptop','1A2B3C4D'],['Tablet','00AA5501'],['Phone','00C0FFEE'],['Ground station','5EC0DE01'],['Spare laptop','0BADF00D'],['Test rig','7E57C0DE'],['Lab PC','1CEB00DA'],['Workshop tablet','D15EA5ED'],['Extra phone','FEEDFACE']];
+  function simulatePairing(){
+    const next=demoDevices.find(([,id])=>!settings.auth.some(d=>d.id===id));
+    const result=next?authAdd(next[1],next[0]):'duplicate';
+    persist();render();
+    toast(result==='added'?'SIMULATED pairing: '+next[0]:result==='full'?'Registry full (8)':'Demo device already added');
+  }
+  /* Type labels on Home: full name -> each word cut to 3 letters -> first letter of each word; the longest that fits wins. */
+  const labelCanvas=document.createElement('canvas').getContext('2d');
+  const labelWidth=(text,font)=>{labelCanvas.font=font||'12px sans-serif';return labelCanvas.measureText(text).width;};
+  function typeLadder(name){
+    const words=name.split(/[ /-]+/).filter(Boolean),up=w=>w[0].toUpperCase()+w.slice(1);
+    return [name,words.map(w=>up(w.slice(0,3))).join(' '),words.map(w=>w[0].toUpperCase()).join('')];
+  }
+  function typeLabel(name,maxPx,font){const rungs=typeLadder(name);return rungs.find(r=>labelWidth(r,font)<=maxPx)||rungs[2];}
+  const strengthText=(level,unit)=>level==null?'Null':level+' '+unit;   /* the Highest Strength format of the profile view */
   const palette=['Default','#ffd200','#ff7800','#00e65a','#286eff','#e85fff'];
   function typeColor(id,kind) {return palette[settings.profile.colours[id]]||colors[kind];}
   function storagePage() {
@@ -381,9 +422,29 @@
   function securityPage() {
     const c=settings.profile;
     return row('Delete old profiles after',c.retention?c.retention+' days':'Off','cfg-retention')
-      +'<p class="reading">No authenticated host/export transport in firmware. USB cannot identify its host; authorized device management unavailable. Remote export blocked. Policies inactive on hardware.</p>'
+      +row('Authorized Devices',settings.auth.length+' / '+AUTH_CAP,'open-auth')
+      +'<p class="reading">No authenticated host/export transport in firmware. USB cannot identify its host. Remote export blocked. Policies inactive on hardware.</p>'
       +[[1,'Wipe Timelines'],[2,'Wipe Names'],[4,'Unauthorized Connection Alarm'],[8,'Wipe Everything']].map(([bit,label])=>row(label,c.policy&bit?'On (demo only)':'Off','policy-'+bit)).join('')
       +'<p class="reading">Saving policies never executes them. Use the explicitly simulated unauthorized event on the bench. Wipe Everything overrides selective wipes.</p>';
+  }
+  function authConfirmPage(){
+    const d=settings.auth[state.authIndex];
+    const q=state.authConfirm==='all'?`Remove all ${settings.auth.length} devices?`:`Remove ${escapeHTML(d?.label||'this device')}?`;
+    return `<p class="reading" id="auth-confirm-text" role="alertdialog">${q}</p><div class="pair">${button('Cancel','auth-cancel')}${button('Remove','auth-confirm','class="primary"')}</div>`;
+  }
+  const authNote='<p class="reading auth-note" id="auth-note">Exports stay blocked until an authenticated transport exists. This list is a registry only: nothing identifies or enforces a host.</p>';
+  function authPage(){
+    if(state.authConfirm)return authConfirmPage();
+    const a=settings.auth;
+    return (a.length?a.map((d,i)=>button(escapeHTML(d.label||'Device')+'  #'+d.id.slice(4),'auth-dev-'+i,'class="row auth-device"')).join('')+button('Remove All Devices','auth-remove-all','class="row"')
+      :'<p class="reading" id="auth-empty">Null</p><p class="reading">No authorized devices</p>')+authNote;
+  }
+  function authDevPage(){
+    const d=settings.auth[state.authIndex];
+    if(!d)return authPage();
+    if(state.authConfirm)return authConfirmPage();
+    return `<p class="profile-title">${escapeHTML(d.label||'Unnamed device')}</p>`+row('Device ID',d.id,'none')+row('Added',nullable(d.added),'none')+row('Last Seen',nullable(d.seen),'none')
+      +'<hr class="timeline-rule">'+button('Remove','auth-remove','class="row"')+authNote;
   }
   function detectionPage() {
     const c=settings.profile;
@@ -483,7 +544,7 @@
     calibration: null, logItem: null, notice: "", pattern: 0, format: "NTSC", ledUntil: 0,
     seen: {}, analogId: "r4", analogQuality: 96, on: { analog: true, digital: false, control: false, rid: false },
     signalKind: "analog", alertPage: 0, toastUntil: 0, friendly: new Set(), zeroUntil: 0, said: {},
-    dark: false, off: false, battery: 76, charging: false, lastBattery: 0, lastClick: 0, audio: false, wallpaper: 0
+    authIndex: 0, authConfirm: "", dark: false, off: false, battery: 76, charging: false, lastBattery: 0, lastClick: 0, audio: false, wallpaper: 0
   };
   const sourceId = kind => kind==='analog'?state.analogId:(state.classification?.[kind]||kind);
   const enabledSource = id => {
@@ -666,7 +727,7 @@
     });
   }
   function open(page, kind = "") {
-    Object.assign(state, { page, formError:"", focusAction:"", fullscreen: false, fullGraph: "", editor: "", notice: "", logItem: null, hold: false });
+    Object.assign(state, { page, formError:"", authConfirm:"", focusAction:"", fullscreen: false, fullGraph: "", editor: "", notice: "", logItem: null, hold: false });
     if (page === "scan") {
       startScan();
       if (kind === "digital" && state.on.digital) {
@@ -696,6 +757,23 @@
       metrics: ""
     };
   }
+  /* Type names beside their dots: left column first, overflow right of the icon; each label takes the longest ladder rung that fits. */
+  function layoutBullets() {
+    const sum=screen.querySelector('.current-summary');if(!sum)return;
+    const icon=sum.querySelector('.home-strength'),items=[...sum.querySelectorAll('.bullets i')];
+    const sr=sum.getBoundingClientRect(),ir=icon.getBoundingClientRect();
+    if(!sr.width||!items.length)return;
+    const cs=getComputedStyle(sum),fs=parseFloat(cs.fontSize)*.8,font=fs+'px '+cs.fontFamily,line=fs*1.45;
+    const rows=Math.max(1,Math.floor((sr.height-4)/line)),dot=fs*1.4;
+    const leftRoom=ir.left-sr.left-8-4-dot,rightRoom=sr.right-ir.right-8-4-dot,rightX=ir.right-sr.left+8;
+    items.forEach((el,i)=>{
+      const right=i>=rows,row=right?i-rows:i;
+      el.style.display=row>=rows?'none':'';
+      el.style.left=(right?rightX:8)+'px';el.style.top=(2+row*line)+'px';
+      el.querySelector('.lbl').textContent=typeLabel(el.dataset.label,right?rightRoom:leftRoom,font);
+    });
+  }
+  window.addEventListener('resize',()=>{if(state.page==='menu')layoutBullets();});
   function updateMenuReadings() {
     for (const card of screen.querySelectorAll("[data-menu-card]")) {
       const reading = menuReadings(card.dataset.menuCard);
@@ -711,7 +789,7 @@
     return signalTypes.map(([id,label,kind],order) => {
       const sample=activeId(kind), active=Boolean(sample && typeFor(sample)===id);
       const percent=active ? Math.max(1,Math.min(100,Math.round((examples[sample].dbm+100)*2))) : 0;
-      return {id,label,kind,active,percent,order,color:active?typeColor(id,kind):'#646c74'};
+      return {id,label,kind,active,percent,order,color:active?typeColor(id,kind):'#646c74',text:active?strengthText(examples[sample].level,examples[sample].unit):'Null'};
     }).sort((a,b)=>b.percent-a.percent || a.order-b.order);
   }
   function wifi(percent,color) {
@@ -720,11 +798,11 @@
   /* Home: white strength icon, rotated 90° clockwise (CSS) and centred; coloured bullets run left to right. */
   const homeStrength = percent => wifi(percent,'#ffffff').replace('class="wifi"','class="wifi home-strength"');
   function signalsPage() {
-    return currentTypes().map(t=>button(`<strong>${t.label}</strong>${wifi(t.percent,t.color)}`, 'type-'+t.id,`class="row signal-type" data-type="${t.id}" data-active="${t.active}" style="--signal:${t.color};color:${t.color}"`)).join('');
+    return currentTypes().map(t=>button(`<span class="sig-text"><strong>${t.label}</strong><span class="level" data-null="${!t.active}">${t.text}</span></span>${wifi(t.percent,t.color)}`, 'type-'+t.id,`class="row signal-type" data-type="${t.id}" data-active="${t.active}" style="--signal:${t.color};color:${t.color}"`)).join('');
   }
   function menu() {
     const types=currentTypes(),top=types[0];
-    return graph('sweep',false,'open-spectrum')+bandAxis(false)+`<div class="current-summary">${homeStrength(top.percent)}<div class="bullets" aria-label="Current signals">${types.filter(t=>t.active).map(t=>`<i style="color:${t.color}" title="${t.label}" aria-label="${t.label}">●</i>`).join('')}</div></div>`
+    return graph('sweep',false,'open-spectrum')+bandAxis(false)+`<div class="current-summary">${homeStrength(top.percent)}<div class="bullets" aria-label="Current signals">${types.filter(t=>t.active).map(t=>`<i style="color:${t.color}" title="${t.label}" aria-label="${t.label}" data-label="${t.label}"><b>●</b><span class="lbl">${t.label}</span></i>`).join('')}</div>${top.active?`<div class="home-level" id="home-level">${top.text}</div>`:''}</div>`
       +button('Signals','open-signals','class="home-signals"')+`<div class="pair home-bottom">${button('Logs','open-log')}${button('Settings','open-settings')}</div>`;
   }
   function video() {
@@ -847,7 +925,7 @@
         const info=(label,value)=>row(label,value??'Null','none');
         return heading+info('Signal Type',sample.label)+info('First Detected',nullable(entry.first))
           +info('Last Detect Start',nullable(start))+info('Last Detect Lost',nullable(entry.lost))
-          +info('Highest Strength',entry.peak==null&&sample.level==null?null:(entry.peak??sample.level)+' '+sample.unit)+'<hr class="timeline-rule">'
+          +info('Highest Strength',entry.peak==null&&sample.level==null?null:strengthText(entry.peak??sample.level,sample.unit))+'<hr class="timeline-rule">'
           +row('Alarm',entry.alarm===false?'Muted':'Enabled','profile-alarm')+row('Name',escapeHTML(entry.name||'(blank)'),'profile-name')
           +button('Timeline','profile-timeline','class="row"')+button('Forget','profile-forget','class="row"');
       }
@@ -905,7 +983,7 @@
     } else if (page === "scan" && state.fullscreen && state.lock) {
       screen.innerHTML = `<div class="full">${video()}</div>`;
     } else {
-      const title = ({detection:"Detection",storage:"Storage",security:"Security",types:"Signal Types",colours:"Signal Type Colors",ignored:"Ignore Ranges",bands:"Bands",range:"Freq Range",timeout:"Timeout Duration",log:"Logs"})[page==="log"&&state.logItem?"":page] || (page === "log" && state.logItem ? (state.profileView==="timeline"?"Timeline":state.profileView==="name"?"Edit name":"Signal Profile") : page === "calibration" && state.calibration ? tools[state.calibration.kind] : page==="signal"?tools[state.signalKind]:titles[page]);
+      const title = ({detection:"Detection",storage:"Storage",security:"Security",types:"Signal Types",colours:"Signal Type Colors",ignored:"Ignore Ranges",bands:"Bands",range:"Freq Range",timeout:"Timeout Duration",log:"Logs",auth:"Authorized Devices",authdev:"Device"})[page==="log"&&state.logItem?"":page] || (page === "log" && state.logItem ? (state.profileView==="timeline"?"Timeline":state.profileView==="name"?"Edit name":"Signal Profile") : page === "calibration" && state.calibration ? tools[state.calibration.kind] : page==="signal"?tools[state.signalKind]:titles[page]);
       const badge = page === "scan" && !state.editor ? `<span class="badge">${state.status}</span>`
         : page === "alerts" && settings.muted ? '<span class="badge">MUTED</span>' : "";
       const gauge = settings.gauge;
@@ -918,10 +996,10 @@
       const batteryEl = settings.board==="watch" && page==="menu"
         ? button(batteryIcon, "open-battery", `class="device-battery" aria-label="${batteryLabel}" data-gauge="${gauge}"`)
         : `<span class="device-battery" role="img" aria-label="${batteryLabel}" data-gauge="${gauge}">${batteryIcon}</span>`;
-      const heading = page === "menu" ? `<span class="fw-version">${FW_LABEL}</span>` : `<h2>${button(title, "back", `class="title-btn" aria-label="Back from ${title}"`)}</h2>`;
+      const heading = page === "menu" ? `<span class="fw-version">${FW_LABEL}</span>` : `<h2>${button(`<svg class="back-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5M11 5l-7 7 7 7"/></svg><span class="title-small">${title}</span>`, "back", `class="title-btn" aria-label="Back from ${title}"`)}</h2>`;
       const header = `<div class="screen-header"><div class="device-status"><span class="device-clock">${stamp(Date.now())}</span>${batteryEl}</div><div class="bar">${heading}${badge}</div></div>`;
       const pages = {
-        menu, signals: signalsPage, detection:detectionPage, storage:storagePage, security:securityPage,
+        menu, signals: signalsPage, detection:detectionPage, storage:storagePage, security:securityPage, auth:authPage, authdev:authDevPage,
         bands:bandsPage, range:rangePage, timeout:timeoutPage,
         types:()=>phases.map((kind,i)=>row(tools[kind],settings.profile.enabled&(1<<i)?'On':'Off','enable-'+kind)).join(''),
         colours:()=>signalTypes.map(([id,label,kind])=>row(label,palette[settings.profile.colours[id]||0],'colour-'+id)).join(''),
@@ -946,7 +1024,7 @@
     if (focused?.action) screen.querySelector(`[data-action="${focused.action}"]`)?.focus({ preventScroll: true });
     else if (focused?.id) $(focused.id)?.focus({ preventScroll: true });
     if(!profile().touch&&rowPages.includes(page))focusRows();
-    if (page === "menu") updateMenuReadings();
+    if (page === "menu") { updateMenuReadings(); layoutBullets(); }
     audioControls();
     paint();
   }
@@ -1123,15 +1201,27 @@
       if(action==='profile-forget'&&confirm('Forget this simulated profile and its timeline?')){log.splice(log.indexOf(entry),1);state.logItem=null;}
       persist();render();return;
     }
+    if(action.startsWith('auth-')){
+      if(action.startsWith('auth-dev-')){state.authIndex=Number(action.slice(9));open('authdev');return;}
+      if(action==='auth-remove')state.authConfirm='one';
+      else if(action==='auth-remove-all'&&settings.auth.length)state.authConfirm='all';
+      else if(action==='auth-cancel')state.authConfirm='';
+      else if(action==='auth-confirm'){
+        if(state.authConfirm==='all')authRemoveAll();else authRemove(state.authIndex);
+        state.authConfirm='';persist();open('auth');return;
+      }
+      render();return;
+    }
     switch (action) {
       case "back":
-        if(state.fullscreen || state.fullGraph){state.fullscreen=false;state.fullGraph="";}
+        if(state.authConfirm){state.authConfirm="";}
+        else if(state.fullscreen || state.fullGraph){state.fullscreen=false;state.fullGraph="";}
         else if (state.editor) { state.editor = ""; tune(state.tune); }
         else if(state.returnSignals && ["scan","control","rid"].includes(state.page)){state.returnSignals=false;open("signals");return;}
         else if (state.logItem && state.profileView) state.profileView="";
         else if (state.logItem) state.logItem = null;
         else if (state.page === "calibration" && state.calibration) state.calibration = null;
-        else {const parent={display:'settings',detection:'settings',storage:'settings',security:'settings',types:'detection',colours:'detection',ignored:'detection',bands:'detection',range:'detection',timeout:'detection',calibration:'detection',alerts:'detection',signal:'detection',battery:'display'};open(parent[state.page]||'menu');return;}
+        else {const parent={display:'settings',detection:'settings',storage:'settings',security:'settings',auth:'security',authdev:'auth',types:'detection',colours:'detection',ignored:'detection',bands:'detection',range:'detection',timeout:'detection',calibration:'detection',alerts:'detection',signal:'detection',battery:'display'};open(parent[state.page]||'menu');return;}
         state.notice = "";
         break;
       case "fullscreen": state.fullscreen = !state.fullscreen; break;
@@ -1271,6 +1361,7 @@
   function restartDevice() {cancelHardware();stopAudio();Object.assign(state,{dark:false,off:false,zeroUntil:0,friendly:new Set(),said:{},fullscreen:false,fullGraph:"",editor:"",logItem:null});$("toast").textContent="";open(profile().touch?settings.startup:"menu");$("button-feedback").textContent="Device restarted · saved settings kept";}
   const demoEvent=document.createElement('button');demoEvent.id='demo-unauthorized';demoEvent.textContent='Simulate unauthorized connection';
   $('restart').after(demoEvent);demoEvent.addEventListener('click',simulatedUnauthorized);
+  $('sim-pair').addEventListener('click',simulatePairing);
   $("restart").addEventListener("click",restartDevice);
   $("reset-press").addEventListener("click",restartDevice);
   $("board").addEventListener("change",event=>{cancelHardware();stopAudio();settings.board=event.target.value;state.said={};persist();state.alertPage=0;state.dark=state.off=false;state.fullscreen=false;state.fullGraph="";open("menu");});
@@ -1306,7 +1397,7 @@
     for(const [id,press] of hardwarePresses){clearInterval(press.timer);$(id).dataset.pressed="false";}
     hardwarePresses.clear();$("power-countdown").hidden=true;$("button-feedback").textContent="Ready";
   }
-  const rowPages=['menu','signals','settings','detection','bands','range','timeout','storage','security','types','colours','ignored','display','alerts','calibration','signal','log','battery','clock'];
+  const rowPages=['menu','signals','settings','detection','bands','range','timeout','storage','security','auth','authdev','types','colours','ignored','display','alerts','calibration','signal','log','battery','clock'];
   function focusRows(next=false) {
     const items=[...screen.querySelectorAll('button[data-action]:not([data-action="back"]):not([data-action="open-spectrum"])')];
     if(!items.length)return;

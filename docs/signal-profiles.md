@@ -42,13 +42,46 @@ Clear/Forget are separate confirmation actions.
   any other saved value is kept.
 - Shared header: dark grey, date and time (`MM-DD HH:MM`, separated by a space), battery
   icon (outline, level, percent, bolt while charging) or `USB` text when the board has no
-  fuel gauge (the NM-CYD-C5 has none), and the page title under the date. Pages draw no
-  title bar or Back arrow; a tap in the header's top-left corner still goes back.
+  fuel gauge (the NM-CYD-C5 has none), and on its second line the page title. Home shows
+  the version number there. Every other page shows a **back arrow** (shaft and chevron)
+  at the left with the page or menu title beside it in the **small font**. The arrow's
+  tap area is the top-left corner of the header (x < 66 px, y < 34 px, 34 px tall) and
+  uses each page's existing Back logic: scanners go back to Signals, sub-pages to their
+  parent, Settings to Home. Pages draw no title bar or Back button of their own. BOOT-only
+  boards navigate by button and are unchanged. The simulator draws the same arrow with the
+  smaller title; its tap area is at least 24 px tall and the bench **Back (swipe left)**
+  button still works.
 - Signal Profile shows read-only rows (type, first/last detect, strength) as plain text and
   `Null` for unset values; Timeline is a plain list of `Spotted <time>` and ` Lost <time>`.
   Label/value rows draw their divider between the label and the value.
-- Home shows the signal icon in white, centred and rotated 90 degrees clockwise, type bullets
-  left of it (overflowing to its right) and nothing when no signal is present.
+- Home shows the signal icon in white, centred and rotated 90 degrees clockwise, a coloured
+  bullet **and type name** for each detected type left of it (overflowing to its right), and
+  under the icon the raw strength of the strongest current signal, formatted exactly like
+  Signal Profile's Highest Strength (`+30 dB above floor`, `-50 dBm`, `Null` without a
+  level). Nothing is drawn when no signal is present. Narrow screens shorten each name
+  down a ladder and use the longest rung that fits beside the icon (never overlapping it
+  or the screen edge). Signals lists each type's current raw strength in the same format
+  next to its strength icon (under the name on narrow screens); inactive types show a
+  grey `Null`.
+
+  | Type (firmware name) | Full | 3-letter words | Initials |
+  | --- | --- | --- | --- |
+  | Analog video | Analog video | Ana Vid | AV |
+  | Digital signal | Digital signal | Dig Sig | DS |
+  | Likely DJI O4 | Likely DJI O4 | Lik DJI O4 | LDO |
+  | Likely Avatar | Likely Avatar | Lik Ava | LA |
+  | Likely ExpressLRS | Likely ExpressLRS | Lik Exp | LE |
+  | Likely DJI control | Likely DJI control | Lik DJI Con | LDC |
+  | Remote ID / Wi-Fi | Remote ID / Wi-Fi | Rem ID Wi Fi | RIWF |
+  | Remote ID / Bluetooth | Remote ID / Bluetooth | Rem ID Blu | RIB |
+  | DJI-like link | DJI-like link | DJI Lik Lin | DLL |
+  | Drone name match | Drone name match | Dro Nam Mat | DNM |
+
+  Words split at spaces, `/` and `-`; a single-word name goes name, first three letters,
+  first letter (`Digital`, `Dig`, `D`). All ten forms are unique at every rung (no
+  collisions, so no disambiguation is needed; a test checks this). The simulator's own
+  type names use the same ladder (`Analog Video`, `Ana Vid`, `AV`). The firmware builds each
+  rung on the stack from `scout_log_names`, with no table and no static storage.
 - Large UI state (profile live readings, the signal-list rows, the selected Remote ID
   contact) is heap-allocated on first use, not static, to keep BSS below the RF-dump guard.
 - Storage limits stay within the firmware's bounded pools: up to 24 profiles and
@@ -83,9 +116,49 @@ narrower wipe choices in the policy decision function. No USB-attach handler pre
 to enforce these policies. Name clearing zeros complete in-memory name buffers; it
 is not a claim of forensic erasure of older flash/NVS copies.
 
-Factory WIPE erases onboard NVS settings, profiles, RID history and calibration and
-restarts. It does not erase firmware or removable SD archives. It has a separate
-confirmation from configuring an automatic policy.
+Factory WIPE erases onboard NVS settings, profiles, RID history, calibration and the
+authorized-device registry (it erases the whole NVS partition) and restarts. It does not
+erase firmware or removable SD archives. It has a separate confirmation from configuring
+an automatic policy. The Wipe Everything policy is unchanged: still inactive, still not
+enforced.
+
+### Authorized Devices (Settings > Security)
+
+Security's **Authorized Devices** row (value `n / 8`) opens a list of the registered
+devices, each as `label  #XXXX` (the last 16 bits of the device id). Tap one for its page:
+label, full 8-hex device id, Added, Last Seen (`Null` until a device has been seen) and
+**Remove**, which asks `Remove <label>?` with Cancel/Remove. **Remove All Devices**
+asks `Remove all N devices?`. An empty registry shows `Null` / `No authorized devices`.
+The list scrolls and pages like the other lists and works with the button-only boards
+(next-row, select, Back), and the page states that exports stay blocked until an
+authenticated transport exists.
+
+**This is a registry and its management UI only. There is no pairing and no enforcement.**
+The firmware still has no authenticated transport (`scout_authenticated_export_available()`
+is false) and USB attach cannot identify a host, so nothing adds devices outside tests
+and nothing is allowed or denied on the basis of this list. A real mechanism would need
+at least: an authenticated, encrypted host link (for example a challenge-response
+over BLE/Wi-Fi/USB with a per-device key created at pairing and never stored in this
+registry), a local on-device pairing confirmation, replay protection and key revocation
+on Remove, a host-side identity to hash into the opaque id, and a decision on what an
+unrecognised host triggers (the unauthorized-connection policies).
+
+Data model (`scout_auth_devices.h`, no static storage): 8 entries x 28 bytes (opaque
+non-zero 32-bit id, added and last-seen UTC seconds, 16-byte label) plus a 4-byte header
+(magic, version 1, count) = 228 bytes, kept as one NVS blob `auth_dev_v1` in the `cyd`
+namespace. APIs: `scout_auth_init`, `scout_auth_hash` (FNV-1a of a public identifier;
+an opaque id, never a secret), `scout_auth_add` (added / duplicate / full / invalid),
+`scout_auth_find`, `scout_auth_remove`, `scout_auth_remove_all`, `scout_auth_touch`,
+`scout_auth_valid`; `scout_auth_load` / `scout_auth_save` in `scout_profile_storage.h`.
+A missing key is an empty registry; a blob with the wrong size, magic, version, count,
+unterminated label or duplicate id also reads as empty (reported as bad) and is replaced
+only when the user changes the list. No config blob changed, so no migration of existing
+data is needed; a future registry version would read as empty rather than be misparsed.
+**BSS: 0 bytes added.** The registry is copied from NVS onto the caller's stack
+(228 bytes, plus about 230 bytes of stack in the settings row builder) on each draw or
+tap, never held statically, so the RF-dump guard margin is unchanged. The simulator keeps
+the same registry (max 8) in its saved settings and adds a clearly labelled **Simulate
+pairing (demo only)** bench button that adds demo devices so the page can be exercised.
 
 ## Verification
 
@@ -96,8 +169,14 @@ python tools/test_signal_profiles.py
 python tools/test_profile_ui_runtime.py
 python tools/test_profile_storage.py
 python tools/test_profile_integration.py
+python tools/test_auth_devices.py
 python tools/test_signal_log_storage.py
 ```
+
+`test_profile_integration.py` also checks that `scout_row_t` has exactly one typedef in
+the firmware tree and that it includes the `plain` field: the host harnesses stub this
+type, so a second, older copy in another header compiled locally but failed in the real
+build. The generated C harness is compiled with `-Wall -Werror=misleading-indentation`.
 
 The first three compile the actual firmware model/UI/persistence against platform
 stubs and execute their C assertions. `--compile-only` is available when execution of

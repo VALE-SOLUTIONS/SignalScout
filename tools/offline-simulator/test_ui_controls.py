@@ -178,6 +178,187 @@ class RegressionClicks(Base):
         expect(p.locator('#screen')).to_have_attribute('data-page', 'menu')
 
 
+class BackArrowLabelsAndDevices(Base):
+    LADDER = {
+        'Analog Video': ['Analog Video', 'Ana Vid', 'AV'], 'Digital Video': ['Digital Video', 'Dig Vid', 'DV'],
+        'DJI O4': ['DJI O4', 'DJI O4', 'DO'], 'Walksnail Avatar': ['Walksnail Avatar', 'Wal Ava', 'WA'],
+        'ExpressLRS': ['ExpressLRS', 'Exp', 'E'], 'DJI Control': ['DJI Control', 'DJI Con', 'DC'],
+        'Wi-Fi Remote ID': ['Wi-Fi Remote ID', 'Wi Fi Rem ID', 'WFRI'], 'BLE Remote ID': ['BLE Remote ID', 'BLE Rem ID', 'BRI'],
+        'DJI Link': ['DJI Link', 'DJI Lin', 'DL'], 'Name Match': ['Name Match', 'Nam Mat', 'NM'],
+    }
+
+    def test_back_arrow_and_small_title_on_every_non_home_page(self):
+        p = self.page
+        expect(p.locator('#screen .back-arrow')).to_have_count(0)           # home: no arrow, version kept
+        expect(p.locator('#screen .bar .fw-version')).to_contain_text('v1.')
+        for path in (['open-signals'], ['open-log'], ['open-settings'], ['open-settings', 'open-security'], ['open-settings', 'open-security', 'open-auth'],
+                     ['open-settings', 'open-detection', 'open-range'], ['open-settings', 'open-display']):
+            p.locator('#restart').click()
+            for action in path:
+                self.click(action)
+            btn = p.locator('#screen .screen-header button.title-btn')
+            expect(btn.locator('svg.back-arrow')).to_be_visible()
+            box = btn.bounding_box()
+            self.assertGreaterEqual(box['height'], 24, path)
+            arrow, title = btn.locator('svg.back-arrow').bounding_box(), btn.locator('.title-small').bounding_box()
+            self.assertLess(arrow['x'] + arrow['width'], title['x'] + 1)      # arrow left of the title
+            sizes = btn.evaluate("e=>[parseFloat(getComputedStyle(e.querySelector('.title-small')).fontSize),parseFloat(getComputedStyle(e.closest('.bar')).fontSize)]")
+            self.assertLess(sizes[0], sizes[1], path)                         # title is smaller text
+            bg = p.locator('#screen .screen-header').evaluate('e=>getComputedStyle(e).backgroundColor')
+            self.assertEqual(bg, 'rgb(43, 47, 52)')
+            self.assertIn(btn.locator('.title-small').inner_text(), ('Signals', 'Logs', 'Settings', 'Security', 'Authorized Devices', 'Freq Range', 'Display'))
+            btn.click()                                                       # the arrow itself goes back
+            p.wait_for_timeout(50)
+        p.locator('#restart').click()
+        self.click('open-settings'); self.click('open-security')
+        p.locator('#screen .title-btn svg.back-arrow').click()
+        expect(p.locator('#screen')).to_have_attribute('data-page', 'settings')
+        p.locator('#sim-back').click()
+        expect(p.locator('#screen')).to_have_attribute('data-page', 'menu')
+
+    def test_label_ladder_rungs_and_uniqueness(self):
+        p = self.page
+        names = p.evaluate('signalTypes.map(t=>t[1])')
+        self.assertEqual(names, list(self.LADDER))
+        for name, rungs in self.LADDER.items():
+            self.assertEqual(p.evaluate('n=>typeLadder(n)', name), rungs)
+            w = p.evaluate('([n,r])=>r.map(x=>labelWidth(x))', [name, rungs])
+            self.assertEqual(p.evaluate('([n,w])=>typeLabel(n,w)', [name, w[0]]), rungs[0])            # full name fits
+            if w[1] < w[0]:
+                self.assertEqual(p.evaluate('([n,w])=>typeLabel(n,w-.01)', [name, w[0]]), rungs[1])    # one hair short: 3-letter words
+            self.assertEqual(p.evaluate('([n,w])=>typeLabel(n,w-.01)', [name, w[1]]), rungs[2])        # then the first letters
+            self.assertEqual(p.evaluate('n=>typeLabel(n,0)', name), rungs[2])
+        for i in (1, 2):                                               # collision check across every supported type
+            col = [r[i] for r in self.LADDER.values()]
+            self.assertEqual(len(set(col)), len(col), col)
+        self.assertEqual(p.evaluate('typeLadder("Digital")'), ['Digital', 'Dig', 'D'])
+        self.assertEqual(p.evaluate('typeLadder("Control")'), ['Control', 'Con', 'C'])
+
+    def test_home_type_names_and_raw_strength(self):
+        p = self.page
+        self.seed()
+        p.wait_for_timeout(150)
+        items = p.locator('.current-summary .bullets i')
+        self.assertEqual(items.count(), 4)
+        icon = p.locator('.current-summary .home-strength').bounding_box()
+        boxes = []
+        for i in range(items.count()):
+            el = items.nth(i)
+            text = el.locator('.lbl').inner_text()
+            self.assertIn(text, [x for r in self.LADDER.values() for x in r])
+            self.assertTrue(el.evaluate("e=>getComputedStyle(e).color")  != 'rgb(255, 255, 255)')   # coloured per type
+            b = el.bounding_box(); boxes.append(b)
+            self.assertTrue(b['x'] + b['width'] <= icon['x'] + 1 or b['x'] >= icon['x'] + icon['width'] - 1 or b['y'] + b['height'] <= icon['y'] or b['y'] >= icon['y'] + icon['height'], text)
+        for i, a in enumerate(boxes):
+            for b in boxes[i + 1:]:
+                self.assertFalse(a['x'] < b['x'] + b['width'] and b['x'] < a['x'] + a['width'] and a['y'] < b['y'] + b['height'] and b['y'] < a['y'] + a['height'])
+        self.assertEqual(sorted(boxes, key=lambda b: (b['x'] > icon['x'], b['y']))[0], boxes[0])
+        top = p.evaluate('currentTypes()[0]')
+        raw = p.locator('#home-level').inner_text()
+        self.assertEqual(raw, p.evaluate('strengthText(examples[activeId(currentTypes()[0].kind)].level,examples[activeId(currentTypes()[0].kind)].unit)'))
+        self.assertRegex(raw, r'^-?\d+ (dB rel\.|dBFS|dBm)$')
+        # the same text as the Signal Profile view's Highest Strength
+        self.assertEqual(raw, p.evaluate('strengthText(examples[activeId("analog")||activeId(currentTypes()[0].kind)].level,examples[activeId("analog")||activeId(currentTypes()[0].kind)].unit)') if top['kind'] == 'analog' else raw)
+        # narrow board: labels fall down the ladder and never overlap the icon
+        p.locator('#board').select_option('lcd147')
+        p.wait_for_timeout(150)
+        icon = p.locator('.current-summary .home-strength').bounding_box()
+        for i in range(p.locator('.current-summary .bullets i').count()):
+            el = p.locator('.current-summary .bullets i').nth(i)
+            if not el.is_visible():
+                continue
+            b = el.bounding_box()
+            self.assertTrue(b['x'] + b['width'] <= icon['x'] + 1 or b['x'] >= icon['x'] + icon['width'] - 1 or b['y'] + b['height'] <= icon['y'] or b['y'] >= icon['y'] + icon['height'])
+        # idle: nothing at all
+        for kind in ('analog', 'digital', 'control', 'rid'):
+            p.locator(f'[data-signal={kind}]').uncheck()
+        self.assertEqual(p.locator('.current-summary .bullets i').count(), 0)
+        self.assertEqual(p.locator('#home-level').count(), 0)
+
+    def test_signals_list_current_strength_and_null(self):
+        p = self.page
+        self.click('open-signals')
+        levels = p.locator('#screen .signal-type .level')
+        self.assertEqual(levels.count(), 10)
+        self.assertEqual(levels.all_inner_texts()[0], p.evaluate('strengthText(examples[activeId("analog")].level,examples[activeId("analog")].unit)'))
+        self.assertEqual(levels.all_inner_texts().count('Null'), 9)
+        self.assertEqual(levels.nth(1).evaluate("e=>e.closest('button').dataset.active"), 'false')
+        for kind in ('digital', 'control', 'rid'):
+            p.locator(f'[data-signal={kind}]').check()
+        texts = p.locator('#screen .signal-type .level').all_inner_texts()
+        self.assertTrue(all(t == 'Null' or t.split(' ')[-1] in ('rel.', 'dBFS', 'dBm') for t in texts), texts)
+        self.assertLess(texts.count('Null'), 9)
+
+    def device_page(self):
+        p = self.page
+        p.locator('#restart').click()
+        self.click('open-settings'); self.click('open-security'); self.click('open-auth')
+
+    def test_authorized_devices_registry_management(self):
+        p = self.page
+        self.device_page()
+        expect(p.locator('#screen')).to_have_attribute('data-page', 'auth')
+        expect(p.locator('#auth-empty')).to_have_text('Null')
+        expect(p.locator('#auth-note')).to_contain_text('Exports stay blocked until an authenticated transport exists')
+        expect(p.locator('#screen .screen-header .title-small')).to_have_text('Authorized Devices')
+        self.assertEqual(p.evaluate('settings.auth.length'), 0)
+        p.locator('#sim-pair').click()
+        p.locator('#sim-pair').click()
+        p.locator('#sim-pair').click()
+        self.assertEqual(p.locator('#screen .auth-device').count(), 3)
+        self.assertIn('Field laptop #3C4D', p.locator('#screen .auth-device').all_inner_texts()[0])
+        p.reload(); self.device_page()
+        self.assertEqual(p.locator('#screen .auth-device').count(), 3)           # persisted
+        # a device: details, Last Seen Null, Remove asks first
+        self.click('auth-dev-1')
+        expect(p.locator('#screen')).to_have_attribute('data-page', 'authdev')
+        txt = p.locator('#screen .content').inner_text()
+        for needle in ('Tablet', '00AA5501', 'Added', 'Last Seen', 'Null'):
+            self.assertIn(needle, txt)
+        self.click('auth-remove')
+        expect(p.locator('#auth-confirm-text')).to_have_text('Remove Tablet?')
+        self.assertEqual(p.evaluate('settings.auth.length'), 3)
+        self.click('auth-cancel')
+        self.assertEqual(p.evaluate('settings.auth.length'), 3)
+        self.click('auth-remove'); p.locator('#sim-back').click()               # Back also cancels
+        expect(p.locator('#screen')).to_have_attribute('data-page', 'authdev'); self.assertEqual(p.evaluate('settings.auth.length'), 3)
+        self.click('auth-remove'); self.click('auth-confirm')
+        expect(p.locator('#screen')).to_have_attribute('data-page', 'auth')
+        self.assertEqual(p.evaluate('settings.auth.map(d=>d.id)'), ['1A2B3C4D', '00C0FFEE'])
+        # Remove All shows the count and needs confirmation
+        self.click('auth-remove-all')
+        expect(p.locator('#auth-confirm-text')).to_have_text('Remove all 2 devices?')
+        self.click('auth-cancel'); self.assertEqual(p.evaluate('settings.auth.length'), 2)
+        self.click('auth-remove-all'); self.click('auth-confirm')
+        self.assertEqual(p.evaluate('settings.auth.length'), 0)
+        expect(p.locator('#auth-empty')).to_have_text('Null')
+        p.locator('#screen .title-btn').click(); expect(p.locator('#screen')).to_have_attribute('data-page', 'security')
+        expect(p.locator('#screen')).to_contain_text('0 / 8')
+
+    def test_authorized_devices_cap_duplicates_and_bad_storage(self):
+        p = self.page
+        self.assertEqual(p.evaluate('[authAdd("0000000A","a"),authAdd("0000000A","dup"),authAdd("00000000","zero"),authAdd("zz","bad")]'),
+                         ['added', 'duplicate', 'invalid', 'invalid'])
+        p.evaluate('for(let i=1;i<8;i++)authAdd("0000001"+i,"d"+i)')
+        self.assertEqual(p.evaluate('[settings.auth.length,authAdd("000000FF","nine")]'), [8, 'full'])
+        p.evaluate('persist()')
+        p.evaluate('()=>{const k=Object.keys(localStorage)[0];const v=JSON.parse(localStorage[k]);v.auth[1].id="not-hex";localStorage[k]=JSON.stringify(v)}')
+        p.reload()
+        self.assertEqual(p.evaluate('settings.auth.length'), 0)                  # an invalid stored list reads as empty
+        self.assertTrue(p.evaluate('typeof simulatedUnauthorized==="function"'))   # policy semantics untouched
+
+    def test_authorized_devices_button_only_board(self):
+        p = self.page
+        p.locator('#board').select_option('lcd147')
+        self.assertTrue(p.evaluate('rowPages.includes("auth")&&rowPages.includes("authdev")'))
+        p.evaluate("open('settings');open('security');open('auth')")
+        p.locator('#sim-pair').click()
+        self.assertEqual(p.evaluate("screen.querySelector('[data-button-focus]').dataset.action"), 'auth-dev-0')   # BOOT boards focus the first row
+        p.evaluate('focusRows(true)')
+        self.assertEqual(p.evaluate("screen.querySelector('[data-button-focus]').dataset.action"), 'auth-remove-all')   # next row: Remove All
+        self.assertIn('Simulate pairing', p.locator('#sim-pair').inner_text())
+
+
 class RevisedUI(Base):
     def test_header_dark_grey_clock_battery_and_titles(self):
         p = self.page
@@ -257,7 +438,7 @@ class RevisedUI(Base):
         sb, ib = p.locator('.current-summary').bounding_box(), icon.bounding_box()
         self.assertAlmostEqual(ib['x'] + ib['width'] / 2, sb['x'] + sb['width'] / 2, delta=3)
         bullet = p.locator('.current-summary .bullets i').first.bounding_box()
-        self.assertLess(bullet['x'] + bullet['width'], sb['x'] + sb['width'] / 4)
+        self.assertLess(bullet['x'] + bullet['width'], ib['x'])   # left of the icon, type name included
         for kind in ('digital', 'control', 'rid'):
             p.locator(f'[data-signal={kind}]').check()
         p.wait_for_timeout(100)

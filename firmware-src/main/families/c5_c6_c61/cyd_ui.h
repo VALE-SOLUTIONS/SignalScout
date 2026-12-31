@@ -150,6 +150,8 @@ static struct {
     fpv_scan_t scan;
 } scout;
 static void scout_draw_home(int64_t now);
+/* The one list-row type shared by cyd_ui.h, scout_alerts.h and scout_profile_ui.h (plain: text only, no button box). */
+typedef struct { const char *name, *value; bool on, plain; } scout_row_t;
 static void scout_profile_banner(int64_t now);
 static void scout_draw_profile(int64_t now);
 static bool scout_profiles_input(int x,int y);
@@ -2498,10 +2500,6 @@ static void scout_cal_result_lines(unsigned tool, const scout_cal_reference_t *r
 }
 
 #if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
-#ifndef SCOUT_ROW_T_DEFINED
-#define SCOUT_ROW_T_DEFINED
-typedef struct { const char *name, *value; bool on, plain; } scout_row_t;   /* plain: text only, no button box */
-#endif
 static void scout_draw_rows(const char *title, const scout_row_t *rows, unsigned count);
 static void scout_apostle_setup_chrome(const char *banner, const char *title);
 static void scout_apostle_box(int x, int y, int w, int h, uint16_t colour);

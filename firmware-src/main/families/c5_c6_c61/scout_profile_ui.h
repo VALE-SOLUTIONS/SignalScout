@@ -4,7 +4,6 @@
 #pragma once
 static uint16_t scout_profile_scheme_bg(void) {return scout_profile_config.colour_scheme==1?CYD_RGB(28,19,9):scout_profile_config.colour_scheme==2?CYD_RGB(21,21,21):CYD_RGB(9,13,19);}
 static uint16_t scout_profile_scheme_card(void) {return scout_profile_config.colour_scheme==1?CYD_RGB(62,43,19):scout_profile_config.colour_scheme==2?CYD_RGB(48,48,48):CYD_RGB(26,37,53);}
-static const char *const scout_type_short[]={"Analog","Digital","DJI O4","Avatar","ELRS","DJI ctl","Wi-Fi RID","BLE RID","DJI link","Name match"};
 static int scout_profile_top(void) {return cyd_height()<120?26:44;}
 static int scout_profile_pitch(void) {return cyd_width()<300?38:30;}
 static unsigned scout_profile_visible(void) {int n=(cyd_height()-scout_profile_top()-32)/scout_profile_pitch();return n>0?(unsigned)n:1;}
@@ -47,12 +46,43 @@ static void scout_wifi_icon_cw(int x,int y,int radius,unsigned percent,uint16_t 
 static const char *scout_profile_page_name(void) {
     if(scout.tuner_open)return "Tune channel";
     if(scout.page==SCOUT_SETTINGS) {
-        static const char *const names[]={"Settings","Detection","Storage","Security","Signals","Signal Type Colors","Signal Types","Bands","Freq Range","Timeout Duration"};
-        return names[scout.ui_section<10?scout.ui_section:0];
+        static const char *const names[]={"Settings","Detection","Storage","Security","Signals","Signal Type Colors","Signal Types","Bands","Freq Range","Timeout Duration","Authorized Devices","Device"};
+        return names[scout.ui_section<12?scout.ui_section:0];
     }
     if(scout.page==SCOUT_SIGNAL_LOG && scout.log_selection>=0) return scout.profile_view==1?"Timeline":scout.profile_view==2?"Edit name":"Signal Profile";
     static const char *const names[]={SCOUT_VERSION_LABEL,"Video Scan","Settings","Composite","Spectrum","Control Links","Remote ID","Logs","Signal Calibration","Alerts","Display","Signal Settings","Battery","Clock"};
     return scout.page<sizeof(names)/sizeof(names[0])?names[scout.page]:"SignalScout";
+}
+/* One raw-strength format shared by the profile view, the home readout and the Signals list. */
+static void scout_profile_strength_text(char *out,size_t n,unsigned kind,int32_t strength) {
+    if(strength==SCOUT_LOG_NO_LEVEL)snprintf(out,n,"Null");
+    else snprintf(out,n,"%+ld %s",(long)strength,scout_log_strength_unit(kind));
+}
+/* Type label ladder, built on the stack from scout_log_names: the full name; each word cut to 3 letters
+ * ("Analog video" -> "Ana Vid"); the first letter of each word ("AV"). The longest rung that fits max_px wins;
+ * words split at space, '/' and '-'. All ten initials/3-letter forms are unique (checked by test and docs). */
+static const char *scout_type_label(char out[24],unsigned kind,int max_px) {
+    const char *name=scout_log_names[kind];
+    if(cyd_label_width(name,CYD_FONT_SMALL)<=max_px){snprintf(out,24,"%s",name);return out;}
+    for(int rung=2;rung<=3;rung++) {
+        size_t n=0;const char *p=name;
+        while(*p && n<16) {
+            while(*p==' ' || *p=='/' || *p=='-')p++;
+            if(!*p)break;
+            const char *e=p;while(*e && *e!=' ' && *e!='/' && *e!='-')e++;
+            if(rung==2 && n)out[n++]=' ';
+            for(const char *c=p;c<e && (rung==2?c-p<3:c==p);c++)out[n++]=(c==p && *c>='a' && *c<='z')?(char)(*c-32):*c;
+            p=e;
+        }
+        out[n]=0;
+        if(rung==3 || cyd_label_width(out,CYD_FONT_SMALL)<=max_px)return out;
+    }
+    return out;
+}
+/* Back arrow: a shaft and chevron head, 12 px wide and 13 tall, centred on cy. */
+static void scout_back_arrow(int x,int cy,uint16_t fg) {
+    cyd_fill(x,cy,12,2,fg);
+    for(int d=-5;d<=5;d++)cyd_fill(x+(d<0?-d:d),cy+d,2,1,fg);
 }
 /* Battery: outline + fill level + percent, with a bolt while charging. Boards without a fuel gauge
  * (scout_battery() false, e.g. NM-CYD-C5) show a small "USB" text instead. Returns the icon's left edge. */
@@ -74,7 +104,8 @@ static int scout_battery_icon(int right,int y,int percent,bool charging,uint16_t
     return tx;
 }
 /* The shared header: date and time, battery, and under them the page/menu title (the version on the
- * main menu). Pages draw no title bar or Back arrow of their own; a tap in its top-left corner still goes back. */
+ * main menu). Every other page shows a back arrow with the title in the small font; pages draw no title bar or
+ * Back button of their own. The arrow's hit area is the top-left corner (x<66, y<34), handled by each page. */
 static void scout_profile_banner(int64_t now) {
     static int64_t second=-1; static unsigned old_page=UINT32_MAX, old_section=UINT32_MAX;
     if(scout_dark || scout_full_view || scout.video_full)return;
@@ -93,7 +124,12 @@ static void scout_profile_banner(int64_t now) {
     if(scout_battery(&percent,&charging))scout_battery_icon(width-8,2,percent,charging,fg,bg);
     else cyd_label(width-8-cyd_label_width("USB",CYD_FONT_SMALL),2,"USB",fg,bg,CYD_FONT_SMALL);
     const char *name=scout_profile_page_name();
-    cyd_label(8,h<30?14:22,name,fg,bg,scout_fit_font(name,width-16));
+    if(scout.page==SCOUT_MENU && !scout.tuner_open)cyd_label(8,h<30?14:22,name,fg,bg,scout_fit_font(name,width-16));
+    else {   /* every other page: a visible back arrow, then the title in the small font */
+        const int ty=h<30?12:22;
+        scout_back_arrow(10,ty+5,fg);
+        cyd_label(30,ty,name,fg,bg,CYD_FONT_SMALL);
+    }
 }
 static void scout_profile_footer(void) {
     const uint16_t bg=scout_profile_scheme_card(),fg=CYD_RGB(238,243,250);
@@ -171,11 +207,18 @@ static void scout_draw_home(int64_t now) {
         cyd_fill(x,top,end-x+1,2,dim);cyd_fill(x,top+spectrum_h-2,end-x+1,2,dim);
     }
     scout_type_reading_t types[10];scout_log_type_readings(now,types);
-    const int center_y=(top+spectrum_h+menu_y)/2+8;
+    int center_y=(top+spectrum_h+menu_y)/2+8;
     int radius=(menu_y-top-spectrum_h)/2-8;if(radius>26)radius=26;if(radius<5)radius=5;
     /* White, centred, turned 90 degrees clockwise; the arcs reach right of the dot, so shift left by half. */
     const int icon_x=width/2-radius/2;
+    /* Room under the icon for the raw strength of the strongest current signal (idle: nothing). */
+    int over=center_y+radius+3+10-(menu_y-2);
+    if(over>0){radius-=(over+1)/2;if(radius<5)radius=5;center_y-=over/2;}
     scout_wifi_icon_cw(icon_x,center_y,radius,types[0].active?types[0].percent:0,white);
+    if(types[0].active && center_y+radius+3+10<=menu_y) {
+        char level[24];scout_profile_strength_text(level,sizeof(level),types[0].kind,types[0].strength);
+        cyd_label(width/2-cyd_label_width(level,CYD_FONT_SMALL)/2,center_y+radius+3,level,white,bg,CYD_FONT_SMALL);
+    }
     /* Type bullets go left of the icon; when that column is full they continue to its right. Nothing detected: nothing drawn. */
     const int row0=top+spectrum_h+8,avail=menu_y-row0-12,rows_per=avail>0?(avail+13)/14:0;
     const int right_x=icon_x+radius+8;
@@ -187,7 +230,9 @@ static void scout_draw_home(int64_t now) {
         if(row>=rows_per)break;
         const int x=overflow?right_x:8,y=row0+row*14;
         const uint16_t c=scout_log_kind_accent(k);
-        scout_round(x,y+3,4,4,2,c);cyd_label(x+7,y,scout_type_short[k],c,bg,CYD_FONT_SMALL);shown++;
+        /* The type name beside its dot, cut to the room left before the icon (left) or the screen edge (right). */
+        char name[24];const int room=overflow?width-8-(x+7):icon_x-4-(x+7);
+        scout_round(x,y+3,4,4,2,c);cyd_label(x+7,y,scout_type_label(name,k,room),c,bg,CYD_FONT_SMALL);shown++;
     }
     scout_round(8,menu_y,width-16,button_h,6,button);
     /* Upside-down trapezoid cut from the top of the Signals button: 11 px deep (was 7) and 75 px wide at
@@ -225,8 +270,7 @@ static unsigned scout_profile_detail_rows(scout_row_t rows[16],char text[8][40])
     rows[n++]=(scout_row_t){"----------------",NULL,false,true};
     scout_log_datetime(text[1],40,p->last_start);scout_log_datetime(text[2],40,p->last_end);
     scout_log_datetime(text[3],40,p->first);
-    snprintf(text[4],40,"%+ld %s",(long)p->strength,scout_log_strength_unit(p->kind));
-    if(p->strength==SCOUT_LOG_NO_LEVEL)strcpy(text[4],"Null");
+    scout_profile_strength_text(text[4],40,p->kind,p->strength);
     /* Read-only values: plain text, no button box. Unset values read "Null". */
     rows[n++]=(scout_row_t){"Signal Type",scout_log_names[p->kind],false,true};
     rows[n++]=(scout_row_t){"First Detected",text[3],false,true};
@@ -326,8 +370,47 @@ static bool scout_profiles_input(int x,int y) {
     if(scout_profile_actions[row]>1)scout.ui_scroll=scout.ui_focus=0;
     scout.dirty=true;return true;
 }
+/* A UTC time as the header formats it; Null when the clock was not set / the event never happened. */
+static void scout_profile_utc_text(char *out,size_t n,uint32_t utc) {
+    if(!utc){snprintf(out,n,"Null");return;}
+    char compact[24];clock_short_text(&scout_clock,utc,scout_clock_now(esp_timer_get_time()),compact);
+    snprintf(out,n,"%s",compact);
+}
+/* Settings > Security > Authorized Devices (section 10) and one device (section 11). The registry is read
+ * from NVS into a stack copy on every draw/tap: no static storage. Nothing here pairs or enforces anything. */
+static unsigned scout_profile_auth_rows(scout_row_t rows[16],char text[8][48]) {
+    scout_auth_t reg;scout_auth_load(&reg);
+    if(scout.ui_section==11 && scout.profile_kind>=reg.count){scout.ui_section=10;scout.ui_confirm=0;}   /* it was removed */
+    const bool one=scout.ui_section==11;
+    const scout_auth_entry_t *e=one?&reg.entries[scout.profile_kind]:NULL;
+    if(scout.ui_confirm) {
+        if(scout.ui_confirm==31)snprintf(text[0],48,"Remove all %u devices?",(unsigned)reg.count);
+        else snprintf(text[0],48,"Remove %s?",e && e->label[0]?e->label:"this device");
+        rows[0]=(scout_row_t){text[0],NULL,false,true};rows[1]=(scout_row_t){"Cancel",NULL,false};rows[2]=(scout_row_t){"Remove",NULL,false};return 3;
+    }
+    unsigned n=0;
+    if(one) {
+        snprintf(text[0],48,"%s",e->label[0]?e->label:"Unnamed device");snprintf(text[1],48,"%08X",(unsigned)e->id);
+        scout_profile_utc_text(text[2],48,e->added);scout_profile_utc_text(text[3],48,e->last_seen);
+        rows[n++]=(scout_row_t){text[0],NULL,true,true};rows[n++]=(scout_row_t){"Device ID",text[1],false,true};
+        rows[n++]=(scout_row_t){"Added",text[2],false,true};rows[n++]=(scout_row_t){"Last Seen",text[3],false,true};
+        rows[n++]=(scout_row_t){"----------------",NULL,false,true};rows[n++]=(scout_row_t){"Remove",NULL,false};   /* row 5 */
+        return n;
+    }
+    for(unsigned i=0;i<reg.count;i++) {
+        snprintf(text[i],48,"%s  #%04X",reg.entries[i].label[0]?reg.entries[i].label:"Device",(unsigned)(reg.entries[i].id&0xFFFFu));
+        rows[n++]=(scout_row_t){text[i],NULL,false};
+    }
+    if(reg.count)rows[n++]=(scout_row_t){"Remove All Devices",NULL,false};
+    else {rows[n++]=(scout_row_t){"Null",NULL,false,true};rows[n++]=(scout_row_t){"No authorized devices",NULL,false,true};}
+    rows[n++]=(scout_row_t){"----------------",NULL,false,true};
+    rows[n++]=(scout_row_t){"Exports stay blocked",NULL,false,true};rows[n++]=(scout_row_t){"until an authenticated",NULL,false,true};
+    rows[n++]=(scout_row_t){"transport exists.",NULL,false,true};
+    return n;
+}
 static unsigned scout_profile_settings_rows(scout_row_t rows[16],char text[8][48]) {
     const scout_profile_config_t *c=&scout_profile_config;
+    if(scout.ui_section>=10)return scout_profile_auth_rows(rows,text);
     if(scout.ui_confirm) {
         rows[0]=(scout_row_t){scout.ui_confirm==2?"Reset ALL onboard data?":"Enable destructive policy?",NULL,false};
         rows[1]=(scout_row_t){"Cancel",NULL,false};rows[2]=(scout_row_t){"Confirm",NULL,false};return 3;
@@ -361,7 +444,8 @@ static unsigned scout_profile_settings_rows(scout_row_t rows[16],char text[8][48
     if(scout.ui_section==3) {
         snprintf(text[0],48,c->retention_days?"%u days":"Off",c->retention_days);
         rows[0]=(scout_row_t){"Delete old profiles after",text[0],c->retention_days!=0};
-        rows[1]=(scout_row_t){"Authorized export devices","Unavailable",false};
+        scout_auth_t reg;scout_auth_load(&reg);snprintf(text[1],48,"%u / %u",(unsigned)reg.count,SCOUT_AUTH_CAP);
+        rows[1]=(scout_row_t){"Authorized Devices",text[1],true};
         rows[2]=(scout_row_t){"USB cannot identify its host",NULL,false};
         rows[3]=(scout_row_t){"Remote export blocked",NULL,false};
         const char *names[]={"Wipe Timelines","Wipe Names","Unauthorized connection alarm","Wipe Everything"};
@@ -467,8 +551,13 @@ static void scout_profile_signals_draw(int64_t now) {
         const int y=scout_profile_top()+r*scout_profile_pitch();
         const uint16_t c=types[i].active?scout_log_kind_accent(k):grey;
         scout_round(8,y,cyd_width()-20,scout_profile_pitch()-4,5,card);cyd_fill(8,y+3,4,scout_profile_pitch()-10,c);
-        const char *name=cyd_width()<210?scout_type_short[k]:scout_log_names[k];
-        cyd_label(18,y+7,name,c,card,scout_fit_font(name,cyd_width()-70));
+        char level[24];scout_profile_strength_text(level,sizeof(level),k,types[i].active?types[i].strength:SCOUT_LOG_NO_LEVEL);
+        /* The current raw strength: under the name on tall rows, left of the icon on short ones. */
+        const bool tall=scout_profile_pitch()>=38;
+        const int vx=tall?18:cyd_width()-48-cyd_label_width(level,CYD_FONT_SMALL),avail=tall?cyd_width()-70:vx-6-18;
+        char cut[24];const char *name=scout_type_label(cut,k,avail);
+        cyd_label(vx,tall?y+19:y+(scout_profile_pitch()-14)/2,level,c,card,CYD_FONT_SMALL);
+        cyd_label(18,tall?y+3:y+7,name,c,card,scout_fit_font(name,avail));
         scout_wifi_icon(cyd_width()-32,y+23,11,types[i].active?types[i].percent:0,c,card);
         if(!SCOUT_TOUCH && scout.ui_focus==i)cyd_fill(14,y+scout_profile_pitch()-6,cyd_width()-32,2,grey);
     }
@@ -477,7 +566,7 @@ static void scout_profile_signals_draw(int64_t now) {
 }
 static void scout_profile_settings_draw(void) {
     if(scout.ui_section==4){scout_profile_signals_draw(esp_timer_get_time());return;}
-    if(scout.ui_section>=8){scout_num_draw();return;}
+    if(scout.ui_section==8 || scout.ui_section==9){scout_num_draw();return;}
     scout_row_t rows[16];char text[8][48];const unsigned n=scout_profile_settings_rows(rows,text);scout_profile_rows(rows,n);
 }
 static void scout_profile_open_signals(void) {scout.ui_section=4;scout.ui_scroll=scout.ui_focus=0;scout_open_page(SCOUT_SETTINGS);scout.dirty=true;}
@@ -485,11 +574,13 @@ static void scout_profile_settings_input(int x,int y) {
     if(x<66 && y<34) {
         if(scout.ui_confirm)scout.ui_confirm=0;
         else if(scout.ui_section==4 || !scout.ui_section){scout.ui_section=0;scout_open_page(SCOUT_MENU);}
+        else if(scout.ui_section==11)scout.ui_section=10;   /* device -> list -> Security */
+        else if(scout.ui_section==10)scout.ui_section=3;
         else if(scout.ui_section>=7){scout.ui_section=1;scout.profile_view=0;}
         else scout.ui_section=0;
         scout.ui_scroll=scout.ui_focus=0;scout.dirty=true;return;
     }
-    if(scout.ui_section>=8){scout_num_input(x,y);return;}
+    if(scout.ui_section==8 || scout.ui_section==9){scout_num_input(x,y);return;}
     if(scout.ui_section==4) {
         if(scout_profile_paging(x,y,10))return;
         const int row=scout_profile_hit(x,y,10);if(row<0)return;
@@ -505,13 +596,25 @@ static void scout_profile_settings_input(int x,int y) {
     const int row=scout_profile_hit(x,y,n);if(row<0)return;
     if(scout.ui_confirm) {
         const unsigned confirm=scout.ui_confirm;scout.ui_confirm=0;
-        if(row==2) {
+        if(row==2 && confirm>=30) {   /* remove one device / all devices */
+            scout_auth_t reg;scout_auth_load(&reg);
+            if(confirm==31)scout_auth_remove_all(&reg);else scout_auth_remove(&reg,scout.profile_kind);
+            if(!scout_auth_save(&reg))scout_toast("Save failed",CYD_RED,esp_timer_get_time());
+            scout.ui_section=10;
+        } else if(row==2) {
             if(confirm==2) {if(!scout_profile_factory_reset())scout_toast("Factory reset failed",CYD_RED,esp_timer_get_time());}
             else {scout_profile_config.policy|=(confirm-10);scout_profile_config_save();}
         }
         scout.ui_scroll=scout.ui_focus=0;scout.dirty=true;return;
     }
     scout_profile_config_t *c=&scout_profile_config;
+    if(scout.ui_section==10) {   /* a device -> its page; Remove All -> confirmation */
+        scout_auth_t reg;scout_auth_load(&reg);
+        if((unsigned)row<reg.count){scout.profile_kind=row;scout.ui_section=11;}
+        else if(reg.count && (unsigned)row==reg.count)scout.ui_confirm=31;
+        scout.ui_scroll=scout.ui_focus=0;scout.dirty=true;return;
+    }
+    if(scout.ui_section==11) {if(row==5){scout.ui_confirm=30;scout.ui_scroll=scout.ui_focus=0;}scout.dirty=true;return;}
     if(!scout.ui_section) {
         if(row==0)scout_open_page(SCOUT_DISPLAY);
         else if(row==4)scout.ui_confirm=2;
@@ -540,7 +643,7 @@ static void scout_profile_settings_input(int x,int y) {
             if(c->policy&bit)c->policy&=~bit;
             else if(bit==SCOUT_POLICY_ALARM)c->policy|=bit;
             else {scout.ui_confirm=10+bit;scout.ui_scroll=scout.ui_focus=0;}}
-        if(row==1)scout_toast("No authenticated export transport",CYD_RGB(255,192,96),esp_timer_get_time());
+        if(row==1){scout.ui_section=10;scout.ui_scroll=scout.ui_focus=0;scout.dirty=true;return;}
     } else if(scout.ui_section==7) {if(row<2)c->bands^=1u<<row;}
     else if(scout.ui_section==5) {c->colours[row]=(c->colours[row]+1)%6;}
     else if(scout.ui_section==6)c->enabled_types^=1u<<row;
@@ -556,7 +659,7 @@ static bool scout_new_button(bool next,bool right) {
         scout.dirty=true;return true;
     }
     if(scout.page==SCOUT_SETTINGS) {
-        if(scout.ui_section>=8) {   /* numeric popup: digits, Del/Save/Cancel, field select */
+        if(scout.ui_section==8 || scout.ui_section==9) {   /* numeric popup: digits, Del/Save/Cancel, field select */
             if(next)scout.ui_focus=(scout.ui_focus+1)%scout_num_items();
             else if(right)scout_profile_settings_input(20,20);
             else {int px,py;if(scout_num_point(scout.ui_focus,&px,&py))scout_profile_settings_input(px,py);}

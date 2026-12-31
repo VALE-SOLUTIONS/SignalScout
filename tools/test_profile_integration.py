@@ -3,6 +3,28 @@ from pathlib import Path
 import unittest
 F=Path(__file__).resolve().parents[1]/'firmware-src/main/families/c5_c6_c61'
 class Integration(unittest.TestCase):
+    def test_scout_row_t_has_one_definition_with_plain(self):
+        # Host harnesses stub scout_row_t; the real headers must define it exactly once, with the plain field,
+        # or whichever typedef is included first wins and the rest fail to compile.
+        import re
+        found=[]
+        for path in (F.parent.parent.parent).rglob('*'):
+            if path.suffix in ('.h','.c','.cpp','.inc') and path.is_file():
+                for m in re.finditer(r'typedef\s+struct\s*(?:\w+\s*)?\{([^}]*)\}\s*scout_row_t\s*;',path.read_text(errors='replace')):
+                    found.append((path.name,m.group(1)))
+        self.assertEqual(1,len(found),found)
+        self.assertRegex(found[0][1],r'bool\s+on\s*,\s*plain\s*;')
+        self.assertNotIn('SCOUT_ROW_T_DEFINED',''.join(p.read_text(errors='replace') for p in F.glob('*.h')))
+    def test_auth_registry_has_no_static_ram(self):
+        # The link is at the RF-dump BSS limit: the registry lives on the caller's stack, never in static storage.
+        import re
+        for name in ('scout_auth_devices.h',):
+            for line in (F/name).read_text().splitlines():
+                if re.match(r'\s*static\b',line) and '(' not in line.split('=')[0]:self.fail(name+': static data: '+line)
+        ui=(F/'scout_profile_ui.h').read_text();st=(F/'scout_profile_storage.h').read_text()
+        self.assertNotRegex(ui,r'static\s+scout_auth_t')
+        self.assertNotRegex(st,r'static\s+scout_auth_t')
+        self.assertIn('auth_dev_v1',st)
     def test_profile_preferences_and_selective_wipes(self):
         s=(F/'scout_signal_log.h').read_text()
         for token in ['scout_log_preferences_t','scout_log_set_name','scout_log_set_alarm','scout_log_forget','scout_log_wipe_names','scout_log_wipe_timelines']:

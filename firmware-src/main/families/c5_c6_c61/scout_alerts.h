@@ -907,10 +907,6 @@ static unsigned scout_alert_rows(uint8_t rows[SCOUT_ALERT_MAX_ROWS]) {
     return count;
 }
 
-#ifndef SCOUT_ROW_T_DEFINED
-#define SCOUT_ROW_T_DEFINED
-typedef struct { const char *name, *value; bool on; } scout_row_t;
-#endif
 static void scout_draw_rows(const char *title, const scout_row_t *rows, unsigned count);
 static int scout_profile_hit(int x,int y,unsigned count);
 static bool scout_profile_paging(int x,int y,unsigned count);
@@ -1042,10 +1038,6 @@ static const char *const scout_kind_names[] = {"", "Analog", "Digital", "Control
 static const uint16_t scout_kind_colours[] = {0, CYD_RGB(255,210,0), CYD_RGB(255,120,0), CYD_RGB(0,230,90), CYD_RGB(40,110,255)};
 
 /* A list page: title, Back, and full-width rows (name left, value right; a NULL value = a button). */
-#ifndef SCOUT_ROW_T_DEFINED
-#define SCOUT_ROW_T_DEFINED
-typedef struct { const char *name, *value; bool on; } scout_row_t;
-#endif
 #if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
 static int scout_setup_pitch(unsigned count) {
     if (!count) return SCOUT_SETUP_ROW_PITCH_MAX;

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #pragma once
 #include "scout_profile_config.h"
+#include "scout_auth_devices.h"
 #include "nvs_flash.h"
 #include "esp_system.h"
 #include "esp_heap_caps.h"
@@ -39,6 +40,31 @@ static void scout_profile_storage_load(void) {
     scout_profile_config=scout_profile_config_defaults(heap_caps_get_free_size(MALLOC_CAP_8BIT),available);
     if(may_store)scout_profile_config_save(); /* Never overwrite unreadable existing configuration after an I/O failure. */
     else scout_profile_config_fault=true;
+}
+/* Authorized-device registry: one small NVS blob, read into / written from a caller-owned scout_auth_t
+ * (stack), so it costs no static RAM. A missing key is empty; an unreadable, wrong-version or corrupt
+ * blob also reads as empty (LOAD_BAD) and is only replaced when the user changes the list. */
+static scout_auth_load_t scout_auth_load(scout_auth_t *r) {
+    nvs_handle_t nvs; size_t size=sizeof(*r);
+    scout_auth_init(r);
+    if(nvs_open("cyd",NVS_READONLY,&nvs)!=ESP_OK) return SCOUT_AUTH_LOAD_EMPTY;
+    scout_auth_t saved;
+    const esp_err_t err=nvs_get_blob(nvs,"auth_dev_v1",&saved,&size);
+    nvs_close(nvs);
+    if(err==ESP_ERR_NVS_NOT_FOUND) return SCOUT_AUTH_LOAD_EMPTY;
+    if(err!=ESP_OK || size!=sizeof(saved) || !scout_auth_valid(&saved)) return SCOUT_AUTH_LOAD_BAD;
+    *r=saved;
+    return SCOUT_AUTH_LOAD_OK;
+}
+static bool scout_auth_save(const scout_auth_t *r) {
+    nvs_handle_t nvs;
+    esp_err_t err=nvs_open("cyd",NVS_READWRITE,&nvs);
+    if(err==ESP_OK) {
+        err=nvs_set_blob(nvs,"auth_dev_v1",r,sizeof(*r));
+        if(err==ESP_OK) err=nvs_commit(nvs);
+        nvs_close(nvs);
+    }
+    return err==ESP_OK;
 }
 /* Factory reset means all onboard NVS settings, profiles, RID history and calibration.
  * Firmware and removable SD archives are intentionally not erased. */

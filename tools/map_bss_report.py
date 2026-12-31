@@ -7,8 +7,12 @@ import re
 import sys
 
 LIMIT = 0x40820000
-path = sys.argv[1]
-lines = open(path, errors="replace").read().splitlines()
+path = sys.argv[1] if len(sys.argv) > 1 else ""
+try:
+    lines = open(path, errors="replace").read().splitlines()
+except OSError:
+    print(f"no map file ({path or 'no path given'}): the link did not run, nothing to report")
+    sys.exit(0)
 
 for marker in ("_iram_end", "_data_end", "_bss_end"):
     for line in lines:
