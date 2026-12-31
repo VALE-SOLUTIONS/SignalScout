@@ -72,6 +72,8 @@ $defaults = 'sdkconfig.defaults;sdkconfig.defaults.esp32c5;sdkconfig.defaults.cy
 idf.py -C firmware-src -B build-ws169 -DIDF_TARGET=esp32c5 "-DSDKCONFIG=build-ws169/sdkconfig" "-DSDKCONFIG_DEFAULTS=$defaults" -DSCOUT_VIDEO_PROBE=OFF build
 ```
 
+UI layout for this board (240×280, 4-R5 mm AA corners) and Apostle-on-watch rules: **[UI design SOP](ui-design-sop.md)**.
+
 ### LilyGO T-Display C5 and T-Dongle C5 (local bench builds)
 
 Both profiles use native USB and the 16 MB flash / 8 MB PSRAM configuration.
@@ -94,7 +96,8 @@ The editable originals and generated RGB565 assets live in
 [`firmware-src/components/cyd_c5/apostle`](../firmware-src/components/cyd_c5/apostle).
 With Node.js and `sharp` installed, run
 `node firmware-src/components/cyd_c5/apostle/generate.cjs` to regenerate the
-embedded artwork after editing an SVG.
+embedded artwork after editing an SVG. Do **not** stretch that 170×320 art onto
+the Waveshare 1.69 (240×280); see the [UI design SOP](ui-design-sop.md).
 
 The screen-equipped T-Dongle shows analog, digital, control-link and Remote ID
 activity on its 160 × 80 dashboard. Its BOOT button is the main button (screen,
