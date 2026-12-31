@@ -163,7 +163,7 @@ int main(void) {
             scout_log_lost(SCOUT_LOG_ANALOG,5800,at+6000000);
         }
         assert(scout_log.profile_count==2 && scout_log_profile_intervals(0,ids,SCOUT_LOG_INTERVAL_CAP)==3);   /* pruned to the limit in both views */
-        {unsigned n=scout_log_build_rows(rows,SCOUT_LOG_INTERVAL_CAP),mine=0;for(unsigned i=0;i<n;i++)if(rows[i].profile==0)mine++;assert(mine==3);}
+        {unsigned n=scout_log_build_rows(rows,SCOUT_LOG_INTERVAL_CAP),mine=0;for(unsigned i=0;i<n;i++){if(rows[i].profile==0)mine++;}assert(mine==3);}
         assert(scout_log_forget(0));
         {unsigned n=scout_log_build_rows(rows,SCOUT_LOG_INTERVAL_CAP);assert(n==scout_log_interval_used());for(unsigned i=0;i<n;i++)assert(rows[i].profile==0);}
         scout_profile_config=scout_profile_config_defaults(100000,16000);

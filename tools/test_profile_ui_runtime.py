@@ -31,13 +31,13 @@ static bool touch=true,scout_dark,scout_title_painted;
 #define SCOUT_TOUCH touch
 static unsigned scout_full_view;
 static int width=240,height=320;
+#define SCOUT_ALERT_RAM
+static struct {char name_draft[25];uint8_t signals_drawn[10];} scout_cold;
 static struct {
     unsigned page,ui_section,ui_scroll,ui_focus,ui_confirm,ui_count,profile_kind,profile_mhz,profile_view,return_signals_page;
     bool tuner_open,video_full,spectrum_24,return_signals,dirty;
     int log_selection;
     int64_t last_draw;
-    char name_draft[25];
-    uint8_t signals_drawn[10];
     unsigned log_row_count,log_page;
     scout_log_row_t log_rows[SCOUT_LOG_INTERVAL_CAP];
 } scout={.log_selection=-1};
@@ -57,7 +57,7 @@ typedef struct {int x,y,w,h;unsigned c;} fill_t;
 static fill_t fills[16384],rounds[1024];static unsigned nfills,nrounds,nlabels;
 static struct {int x,y;unsigned fg;int font;char text[64];} labels[2048];
 static void clear_rec(void){nfills=nrounds=nlabels=0;}
-static void cyd_fill(int x,int y,int w,int h,uint16_t c){if(nfills<16384)fills[nfills++]=(fill_t){x,y,w,h,c};draw_calls++;}
+static void cyd_fill(int x,int y,int w,int h,uint16_t c){if(nfills<16384){fills[nfills++]=(fill_t){x,y,w,h,c};}draw_calls++;}
 static void cyd_label(int x,int y,const char *s,uint16_t fg,uint16_t bg,cyd_font_t f){(void)bg;if(nlabels<2048){labels[nlabels].font=f;labels[nlabels].x=x;labels[nlabels].y=y;labels[nlabels].fg=fg;snprintf(labels[nlabels].text,64,"%s",s);nlabels++;}draw_calls++;}
 static bool has_label(const char *s){for(unsigned i=0;i<nlabels;i++){if(!strcmp(labels[i].text,s))return true;}return false;}
 static int rung_px(unsigned k,int rung);
@@ -69,7 +69,7 @@ static bool has_fill(int x,int y,int w,int h){for(unsigned i=0;i<nfills;i++){if(
 static bool has_round(int x,int y,int w){for(unsigned i=0;i<nrounds;i++){if(rounds[i].x==x&&rounds[i].y==y&&rounds[i].w==w)return true;}return false;}
 static int cyd_label_width(const char *s,cyd_font_t f){(void)f;return strlen(s)*6;}
 static cyd_font_t scout_fit_font(const char *s,int w){return strlen(s)*6<=(size_t)w?CYD_FONT_UI:CYD_FONT_SMALL;}
-static void scout_round(int x,int y,int w,int h,int r,uint16_t c){(void)r;if(nrounds<1024)rounds[nrounds++]=(fill_t){x,y,w,h,c};cyd_fill(x,y,w,h,c);}
+static void scout_round(int x,int y,int w,int h,int r,uint16_t c){(void)r;if(nrounds<1024){rounds[nrounds++]=(fill_t){x,y,w,h,c};}cyd_fill(x,y,w,h,c);}
 static void scout_center(int x,int y,int w,const char *s,uint16_t fg,uint16_t bg){(void)w;cyd_label(x,y,s,fg,bg,0);}
 static void scout_draw_scrollbar(int x,int y,int h,unsigned first,unsigned visible,unsigned total){(void)x;(void)y;(void)h;(void)first;(void)visible;(void)total;}
 static bool battery_present;static int battery_percent_value=55;static bool battery_charging;
@@ -100,7 +100,7 @@ static bool scout_auth_save(const scout_auth_t *r){auth_store=*r;auth_saves++;re
 #include "scout_profile_ui.h"
 /* Which type a label belongs to, across all three ladder rungs (full name, 3-letter words, initials); -1 if none. */
 static int rung_px(unsigned k,int rung){return rung==1?9999:rung==2?(int)strlen(scout_log_names[k])*6-1:1;}
-static int type_of(const char *t){char b[24];for(unsigned k=0;k<10;k++)for(int r=1;r<=3;r++)if(!strcmp(scout_type_label(b,k,rung_px(k,r)),t))return (int)k;return -1;}
+static int type_of(const char *t){char b[24];for(unsigned k=0;k<10;k++){for(int r=1;r<=3;r++)if(!strcmp(scout_type_label(b,k,rung_px(k,r)),t))return (int)k;}return -1;}
 static void tap_row(unsigned row) {
     scout.ui_scroll=row/scout_profile_visible()*scout_profile_visible();
     scout_profile_settings_input(width/2,scout_profile_top()+(row-scout.ui_scroll)*scout_profile_pitch()+6);
@@ -111,7 +111,7 @@ int main(void) {
     scout_log_record(SCOUT_LOG_ANALOG,5800,10,now);
     scout_log_record(SCOUT_LOG_RID_WIFI,2412,-40,now);
     scout_profile_signals_draw(now);
-    assert(scout.signals_drawn[0]==SCOUT_LOG_RID_WIFI && scout.signals_drawn[1]==SCOUT_LOG_ANALOG);
+    assert(scout_cold.signals_drawn[0]==SCOUT_LOG_RID_WIFI && scout_cold.signals_drawn[1]==SCOUT_LOG_ANALOG);
     /* A reading changes before a tap: activate what was drawn, not a newly sorted index. */
     now+=1000000;scout_log_record(SCOUT_LOG_ANALOG,5800,40,now);scout_log_record(SCOUT_LOG_RID_WIFI,2412,-90,now);
     tap_row(0);assert(scout.page==SCOUT_REMOTE_ID && scout.return_signals);
@@ -155,7 +155,7 @@ int main(void) {
     assert(has_fill(0,0,240,40) && fills[0].c==header_grey && has_label("USB") && !has_label("<"));
     /* Home: no back arrow; the version keeps the larger font at the left edge. */
     assert(!has_fill(10,27,12,2) && label_font("test-version")==CYD_FONT_UI && label_x("test-version")==8);
-    {bool stamp=false;for(unsigned i=0;i<nlabels;i++)if(strlen(labels[i].text)==11 && labels[i].text[2]=='-' && labels[i].text[5]==' ' && labels[i].text[8]==':' && !strchr(labels[i].text,','))stamp=true;assert(stamp);}
+    {bool stamp=false;for(unsigned i=0;i<nlabels;i++){if(strlen(labels[i].text)==11 && labels[i].text[2]=='-' && labels[i].text[5]==' ' && labels[i].text[8]==':' && !strchr(labels[i].text,','))stamp=true;}assert(stamp);}
     assert(has_label("test-version"));
     /* Battery icon (outline, fill level, percent, bolt while charging) when a gauge exists. */
     battery_present=true;battery_percent_value=55;battery_charging=true;clear_rec();scout_title_painted=true;scout_profile_banner(now+8000000);
@@ -188,13 +188,13 @@ int main(void) {
     clear_rec();scout_draw_home(now);
     {unsigned left=0,right=0,rotated=0,upright=0;
      for(unsigned i=0;i<nlabels;i++)for(unsigned k=0;k<10;k++)if(type_of(labels[i].text)==(int)k){if(labels[i].x<120)left++;else right++;}
-     for(unsigned i=0;i<nfills;i++)if(fills[i].c==white){if(fills[i].w==2&&fills[i].h==1)rotated++;if(fills[i].w==1&&fills[i].h==2)upright++;}
+     for(unsigned i=0;i<nfills;i++)if(fills[i].c==white){if(fills[i].w==2&&fills[i].h==1){rotated++;}if(fills[i].w==1&&fills[i].h==2)upright++;}
      assert(left==3 && right==3 && rotated>0 && !upright);}   /* radius 26 (drawn span 44 px): 3 rows of 12 px per side; the others are limited, never a taller stack */
     clear_rec();scout_draw_home(now);
     /* Type names (not just dots) beside the icon, raw strength of the strongest signal under it, formatted like Highest Strength. */
     {scout_type_reading_t t[10];scout_log_type_readings(now,t);char want[40];snprintf(want,40,"%+ld %s",(long)t[0].strength,scout_log_strength_unit(t[0].kind));
      assert(t[0].active && has_label(want) && label_font(want)==CYD_FONT_SMALL && abs(label_x(want)+(int)strlen(want)*6/2-120)<=1);
-     for(unsigned k=0;k<10;k++){bool act=false;for(unsigned i=0;i<10;i++)if(t[i].kind==k&&t[i].active)act=true;{char b[24];bool any=false;for(int r=1;r<=3;r++){any|=has_label(scout_type_label(b,k,rung_px(k,r)));}assert(!any||act);}   /* never an inactive type; at most the 8 that fit the icon span are drawn */}
+     for(unsigned k=0;k<10;k++){bool act=false;for(unsigned i=0;i<10;i++){if(t[i].kind==k&&t[i].active)act=true;}{char b[24];bool any=false;for(int r=1;r<=3;r++){any|=has_label(scout_type_label(b,k,rung_px(k,r)));}assert(!any||act);}   /* never an inactive type; at most the 8 that fit the icon span are drawn */}
      assert(has_label("Analog video") && has_label("Rem ID Wi Fi"));   /* the full name when it fits, otherwise the next rung down */
      {/* The label ladder: full name -> each word cut to 3 letters -> first letters. Every rung unique across the ten types. */
       static const char *const r1[]={"Analog video","Digital signal","Likely DJI O4","Likely Avatar","Likely ExpressLRS","Likely DJI control","Remote ID / Wi-Fi","Remote ID / Bluetooth","DJI-like link","Drone name match"};
@@ -224,7 +224,7 @@ int main(void) {
       const int sw[]={240,172,160,100},sh[]={320,320,80,320};
       for(unsigned w=0;w<4;w++){width=sw[w];height=sh[w];clear_rec();scout_draw_home(now);
        int top_y=9999,bot_y=-9999,min_x=9999,max_x=-9999;
-       for(unsigned i=0;i<nfills;i++)if(fills[i].c==white&&fills[i].w==2&&fills[i].h==1){if(fills[i].y<top_y)top_y=fills[i].y;if(fills[i].y+1>bot_y)bot_y=fills[i].y+1;if(fills[i].x<min_x)min_x=fills[i].x;if(fills[i].x+2>max_x)max_x=fills[i].x+2;}
+       for(unsigned i=0;i<nfills;i++)if(fills[i].c==white&&fills[i].w==2&&fills[i].h==1){if(fills[i].y<top_y){top_y=fills[i].y;}if(fills[i].y+1>bot_y){bot_y=fills[i].y+1;}if(fills[i].x<min_x){min_x=fills[i].x;}if(fills[i].x+2>max_x)max_x=fills[i].x+2;}
        assert(bot_y>top_y);
        for(unsigned i=0;i<nlabels;i++){
         if(strstr(labels[i].text,"dB") && labels[i].fg==white){   /* strength readout: just below the icon, centred on it */
@@ -255,7 +255,7 @@ int main(void) {
         for(unsigned r=0;r<scout_profile_visible();r++){
          const int y0=top+(int)r*pitch,y1=y0+pitch-4;int it=9999,ib=-9999,ix0=9999,ix1=-9999;bool up=false;
          for(unsigned i=0;i<nfills;i++)if(fills[i].y>=y0&&fills[i].y<y1&&fills[i].x>=width/2){
-          if(fills[i].w==2&&fills[i].h==1){if(fills[i].y<it)it=fills[i].y;if(fills[i].y+1>ib)ib=fills[i].y+1;if(fills[i].x<ix0)ix0=fills[i].x;if(fills[i].x+2>ix1)ix1=fills[i].x+2;}
+          if(fills[i].w==2&&fills[i].h==1){if(fills[i].y<it){it=fills[i].y;}if(fills[i].y+1>ib){ib=fills[i].y+1;}if(fills[i].x<ix0){ix0=fills[i].x;}if(fills[i].x+2>ix1)ix1=fills[i].x+2;}
           if(fills[i].w==1&&fills[i].h==2)up=true;}
          assert(ib>it && !up && it>=y0 && ib<=y1);
          unsigned texts=0;
@@ -266,7 +266,7 @@ int main(void) {
          assert(texts==1);
          for(unsigned i=0;i<nlabels;i++)if(labels[i].y>=y0&&labels[i].y<y1&&labels[i].x==18)assert(labels[i].x+(int)strlen(labels[i].text)*6<=ix0 || labels[i].y+10<=it);   /* name never overlaps the icon */
         }}}
-      for(unsigned k=0;k<10;k++)scout_log_record(k,(k<4||k==8)?5800:2440,k==5?-50:30,now);width=240;height=320;}
+      for(unsigned k=0;k<10;k++){scout_log_record(k,(k<4||k==8)?5800:2440,k==5?-50:30,now);}width=240;height=320;}
      scout.page=SCOUT_MENU;scout.ui_section=0;}
     clear_rec();scout_draw_home(now);
     /* Profile view: read-only rows are plain text; editable rows keep buttons; dividers span label end to value start. */
@@ -311,7 +311,7 @@ int main(void) {
     assert(scout_profile_config_defaults(100000,16000).detection_timeout_s==5);
     scout.page=SCOUT_SETTINGS;scout.ui_section=1;scout.ui_scroll=0;scout.ui_confirm=0;scout.profile_view=0;
     scout_profile_config.min_mhz=5362;scout_profile_config.max_mhz=5945;scout_profile_config.detection_timeout_s=5;scout_profile_config.bands=3;
-    tap_row(1);assert(scout.ui_section==8 && !strcmp(scout.name_draft,"5362") && !strcmp(scout.name_draft+8,"5945"));
+    tap_row(1);assert(scout.ui_section==8 && !strcmp(scout_cold.name_draft,"5362") && !strcmp(scout_cold.name_draft+8,"5945"));
     #define PRESS(item) do{int px,py;assert(scout_num_point(item,&px,&py));scout_profile_settings_input(px,py);}while(0)
     #define TYPE(text) do{for(const char *q=text;*q;q++)PRESS(*q-'0');}while(0)
     for(int k=0;k<4;k++){PRESS(SCOUT_NUM_DEL);}TYPE("5658");scout_draw_profile(now);
@@ -324,8 +324,8 @@ int main(void) {
     assert(scout.ui_section==8 && toasts==1 && scout_profile_config.min_mhz==5658);
     for(int k=0;k<4;k++){PRESS(SCOUT_NUM_DEL);}toasts=0;PRESS(SCOUT_NUM_SAVE);assert(toasts==1 && scout.ui_section==8);   /* empty */
     PRESS(SCOUT_NUM_CANCEL);assert(scout.ui_section==1 && scout_profile_config.min_mhz==5658);
-    tap_row(2);assert(scout.ui_section==9 && !strcmp(scout.name_draft,"5"));
-    PRESS(SCOUT_NUM_DEL);TYPE("1200");assert(!strcmp(scout.name_draft,"120"));   /* at most three digits */
+    tap_row(2);assert(scout.ui_section==9 && !strcmp(scout_cold.name_draft,"5"));
+    PRESS(SCOUT_NUM_DEL);TYPE("1200");assert(!strcmp(scout_cold.name_draft,"120"));   /* at most three digits */
     PRESS(SCOUT_NUM_SAVE);assert(scout.ui_section==1 && scout_profile_config.detection_timeout_s==120);
     tap_row(2);for(int k=0;k<3;k++){PRESS(SCOUT_NUM_DEL);}TYPE("2");toasts=0;PRESS(SCOUT_NUM_SAVE);assert(toasts==1 && scout.ui_section==9 && scout_profile_config.detection_timeout_s==120);
     PRESS(SCOUT_NUM_DEL);TYPE("7");PRESS(SCOUT_NUM_SAVE);assert(scout_profile_config.detection_timeout_s==7);

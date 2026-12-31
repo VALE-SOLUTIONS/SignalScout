@@ -100,6 +100,17 @@ static const struct { unsigned page; uint8_t stored; const char *label; } scout_
 };
 #define SCOUT_START_PAGE_COUNT (sizeof(scout_start_pages) / sizeof(scout_start_pages[0]))
 
+/* Cold UI/compare state (~700 B). With no PSRAM it lives in LP SRAM (RTC_DATA, like the alert tables) so the
+ * HP static data stays below the C5 RF dump bank (sram_guard.ld); with PSRAM SCOUT_ALERT_RAM is empty. */
+static SCOUT_ALERT_RAM struct {
+    scout_signal_cal_t cal;
+    scout_candidate_t candidates[SCOUT_CONTENDERS + 1];
+    int16_t spectrum_work[SCOUT_SPEC_W];
+    int64_t rid_log_seen[3];
+    char log_status[40];
+    char name_draft[25];
+    uint8_t signals_drawn[10];
+} scout_cold;
 static struct {
     bool up, host, dirty, touching, boot_down, tuned, manual, auto_rescan;
     uint8_t lq_samples;
@@ -109,11 +120,8 @@ static struct {
     unsigned profile_kind, profile_mhz, profile_view;
     bool return_signals;
     unsigned return_signals_page;
-    uint8_t signals_drawn[10];
-    char name_draft[25];
     uint8_t start_page;
     scout_all_t all;
-    scout_signal_cal_t cal;
     bool spectrum_valid, video_live, video_pal, video_full;
     uint8_t video_full_state;
     int32_t floor_est;
@@ -124,7 +132,7 @@ static struct {
     scout_rf_track_t digital;
     scout_control_t control;
     int64_t spectrum_tick, spectrum_updated;
-    int16_t spectrum_work[SCOUT_SPEC_W], spectrum_plot[SCOUT_SPEC_W];
+    int16_t spectrum_plot[SCOUT_SPEC_W];
     scout_peak_t spectrum_ever;   /* Spectrum page: the strongest bin since it opened */
     int16_t spectrum_pick;        /* Spectrum page: the peak picked with < >, -1 = the strongest now */
     unsigned channel, sweeps, skipped_mhz, errors, capture_errors, captures;
@@ -136,9 +144,6 @@ static struct {
     int log_detail_scroll;   /* timeline scroll in signal details */
     scout_log_row_t *log_rows;   /* heap, SCOUT_LOG_INTERVAL_CAP rows (1.3 KB), allocated on first list refresh: not BSS */
     unsigned log_row_count;
-    char log_status[40];
-    int64_t rid_log_seen[3];
-    scout_candidate_t candidates[SCOUT_CONTENDERS + 1];
     unsigned candidate_count, compare_index, compare_round, last_compared;
     bool comparing, rechecking;
     unsigned recheck_channel;
@@ -405,8 +410,8 @@ static void scout_button(int x) {
 }
 
 static void scout_cal_clear(void) {
-    free(scout.cal.quiet_plot);
-    scout.cal = (scout_signal_cal_t){0};
+    free(scout_cold.cal.quiet_plot);
+    scout_cold.cal = (scout_signal_cal_t){0};
 }
 
 /* Scan page full-screen views. Tapping the live video gives full-screen video, always landscape (the
@@ -500,7 +505,7 @@ static void scout_open_page(unsigned page) {
             scout.log_detail_scroll = 0;
             scout.log_detail_scroll = 0;
             scout.log_clear_confirm = false;
-            scout.log_status[0] = '\0';
+            scout_cold.log_status[0] = '\0';
             if (scout_log_dirty) scout_log_urgent = true;
         }
         return;
@@ -522,7 +527,7 @@ static void scout_open_page(unsigned page) {
         scout.log_page = 0;
         scout.log_selection = -1;
         scout.log_clear_confirm = false;
-        scout.log_status[0] = '\0';
+        scout_cold.log_status[0] = '\0';
         if (scout_log_dirty) scout_log_urgent = true;
     }
     if ((page == SCOUT_CONTROL && !from_menu) || to_background)
@@ -545,7 +550,7 @@ static void scout_open_page(unsigned page) {
     if (!to_background) scout_clear_signal();
     if (page == SCOUT_BENCH) scout_bench_open();
     if (page == SCOUT_REMOTE_ID) {
-        if (!from_menu) memset(scout.rid_log_seen,0,sizeof(scout.rid_log_seen));
+        if (!from_menu) memset(scout_cold.rid_log_seen,0,sizeof(scout_cold.rid_log_seen));
         scout_rid_start();
     }
     if (to_background) {   /* back from a detail page: the all-signal cycle starts over */
@@ -563,7 +568,7 @@ static void scout_open_page(unsigned page) {
             scout.all.analog_polarity = locked_polarity;
             scout.all.analog_at = locked_sync;
         }
-        memset(scout.rid_log_seen,0,sizeof(scout.rid_log_seen));
+        memset(scout_cold.rid_log_seen,0,sizeof(scout_cold.rid_log_seen));
         scout_start_auto(false);
     }
 }
@@ -859,14 +864,14 @@ static void scout_log_button(bool right) {
     if (!right) {
         if (scout.log_clear_confirm) scout.log_clear_confirm = false;
         else if (scout_log_list_count() || scout_rid_log_count) {
-            scout_log_save_to_sd(scout.log_status,sizeof(scout.log_status));
+            scout_log_save_to_sd(scout_cold.log_status,sizeof(scout_cold.log_status));
             if (!scout_log_list_count()) scout.log_page = 0;
         }
     } else if (scout.log_clear_confirm) {
         scout.log_clear_confirm = false;
         bool cleared = scout_rid_log_clear() && scout_log_clear();
         if (cleared) scout.log_page = 0;
-        snprintf(scout.log_status,sizeof(scout.log_status),"%s",cleared ? "Log cleared" : "Clear failed. Log kept.");
+        snprintf(scout_cold.log_status,sizeof(scout_cold.log_status),"%s",cleared ? "Log cleared" : "Clear failed. Log kept.");
     } else if (scout_log_list_count() || scout_rid_log_count) scout.log_clear_confirm = true;
 }
 
@@ -929,24 +934,24 @@ static const char *const scout_cal_keys[] = {
 
 static void scout_cal_select(unsigned tool) {
     scout_cal_clear();
-    scout.cal.tool = tool;
+    scout_cold.cal.tool = tool;
 #if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
     scout_setup_focus = 0;
 #endif
     nvs_handle_t nvs;
     if (nvs_open("cyd", NVS_READONLY, &nvs) == ESP_OK) {
-        size_t size = sizeof(scout.cal.saved);
-        esp_err_t err = nvs_get_blob(nvs, scout_cal_keys[tool], &scout.cal.saved, &size);
+        size_t size = sizeof(scout_cold.cal.saved);
+        esp_err_t err = nvs_get_blob(nvs, scout_cal_keys[tool], &scout_cold.cal.saved, &size);
         nvs_close(nvs);
-        scout.cal.saved_valid = err == ESP_OK && size == sizeof(scout.cal.saved) &&
-                                scout.cal.saved.signal > 0 && scout.cal.saved.signal <= 3 &&
-                                scout.cal.saved.quality <= 100;
+        scout_cold.cal.saved_valid = err == ESP_OK && size == sizeof(scout_cold.cal.saved) &&
+                                scout_cold.cal.saved.signal > 0 && scout_cold.cal.saved.signal <= 3 &&
+                                scout_cold.cal.saved.quality <= 100;
     }
     scout.dirty = true;
 }
 
 static void scout_cal_save(void) {
-    scout_signal_cal_t *cal = &scout.cal;
+    scout_signal_cal_t *cal = &scout_cold.cal;
     nvs_handle_t nvs;
     esp_err_t err = nvs_open("cyd", NVS_READWRITE, &nvs);
     if (err == ESP_OK) {
@@ -964,13 +969,13 @@ static void scout_cal_save(void) {
 }
 
 static void scout_cal_finish(bool passed) {
-    if (scout.cal.tool == SCOUT_CAL_RID) scout_rid_stop();
-    scout.cal.stage = passed ? SCOUT_CAL_REVIEW : SCOUT_CAL_FAILED;
+    if (scout_cold.cal.tool == SCOUT_CAL_RID) scout_rid_stop();
+    scout_cold.cal.stage = passed ? SCOUT_CAL_REVIEW : SCOUT_CAL_FAILED;
     scout.dirty = true;
 }
 
 static void scout_cal_begin(void) {
-    scout_signal_cal_t *cal = &scout.cal;
+    scout_signal_cal_t *cal = &scout_cold.cal;
     scout.spectrum_step = 0;
     scout.spectrum_valid = false;
     cal->baseline_error = false;
@@ -1010,7 +1015,7 @@ static void scout_cal_begin(void) {
 }
 
 static void scout_cal_input(int x, int y) {
-    scout_signal_cal_t *cal = &scout.cal;
+    scout_signal_cal_t *cal = &scout_cold.cal;
     if (x >= 8 && x < 66 && y >= 6 && y < 34) {
         if (cal->tool == SCOUT_CAL_MENU) scout_open_page(SCOUT_SETTINGS);
         else {
@@ -1570,8 +1575,8 @@ static void scout_input(void) {
                     (void)scout_wake();
                 } else if (!side && side_down && now - side_at >= SCOUT_BOOT_DEBOUNCE_US) {
                     scout_haptic();
-                    if (scout.page == SCOUT_SIGNAL_CAL && scout.cal.tool != SCOUT_CAL_MENU) {
-                        if (scout.cal.tool == SCOUT_CAL_RID) scout_rid_stop();
+                    if (scout.page == SCOUT_SIGNAL_CAL && scout_cold.cal.tool != SCOUT_CAL_MENU) {
+                        if (scout_cold.cal.tool == SCOUT_CAL_RID) scout_rid_stop();
                         scout_cal_clear();
                         scout_setup_focus = 0;
                         scout.dirty = true;
@@ -1788,8 +1793,8 @@ static bool scout_cal_analog_sync(unsigned mhz) {
 }
 
 static void scout_rf_probe(unsigned centre) {
-    const bool cal_digital = scout.page == SCOUT_SIGNAL_CAL && scout.cal.tool == SCOUT_CAL_DIGITAL &&
-                             scout.cal.stage == SCOUT_CAL_CHECK;
+    const bool cal_digital = scout.page == SCOUT_SIGNAL_CAL && scout_cold.cal.tool == SCOUT_CAL_DIGITAL &&
+                             scout_cold.cal.stage == SCOUT_CAL_CHECK;
     if (!cal_digital && scout.page != SCOUT_MENU && (scout.page != SCOUT_SCAN_PAGE || scout.comparing ||
         scout.scan.mode != FPV_SCAN || scout.candidate_count)) return;
 
@@ -1798,7 +1803,7 @@ static void scout_rf_probe(unsigned centre) {
     if (!shape.width_khz) return;
     const int estimate = (int)centre * 1000 + shape.offset_khz;
     const unsigned mhz = (estimate + 500) / 1000;
-    if (cal_digital && !scout_cal_peak_rise(scout.cal.quiet_plot,scout.spectrum_work,
+    if (cal_digital && !scout_cal_peak_rise(scout_cold.cal.quiet_plot,scout_cold.spectrum_work,
         scout_frequency_x((int)mhz*1000-3000),scout_frequency_x((int)mhz*1000+3000))) return;
     if (mhz < 5650 || mhz > 5925) return;
     if (scout.manual) {
@@ -1881,11 +1886,11 @@ static void scout_rf_probe(unsigned centre) {
 static void scout_jamming_step(const int16_t *plot, unsigned n, int64_t now);   /* scout_alerts.h */
 static void scout_spectrum_step(int64_t now) {
     scout.spectrum_tick=now;
-    if (!scout.spectrum_step) for(unsigned x=0;x<SCOUT_SPEC_W;x++) scout.spectrum_work[x]=INT16_MIN;
+    if (!scout.spectrum_step) for(unsigned x=0;x<SCOUT_SPEC_W;x++) scout_cold.spectrum_work[x]=INT16_MIN;
     unsigned saved_freq=frequency_mhz, saved_mode=rx_channel_mode;
     int saved_filter=rx_analog_filter;
     const bool band24 = scout.page == SCOUT_CONTROL || (scout.page == SCOUT_SPECTRUM && scout.spectrum_24) ||
-                        (scout.page == SCOUT_SIGNAL_CAL && scout.cal.tool == SCOUT_CAL_CONTROL);
+                        (scout.page == SCOUT_SIGNAL_CAL && scout_cold.cal.tool == SCOUT_CAL_CONTROL);
     const unsigned low = band24 ? SCOUT_BAND_24_LOW : SCOUT_BAND_LOW;
     const unsigned high = band24 ? SCOUT_BAND_24_HIGH : SCOUT_BAND_HIGH;
     const unsigned chunks = (high - low + SCOUT_SWEEP_KEEP - 1) / SCOUT_SWEEP_KEEP;
@@ -1894,17 +1899,17 @@ static void scout_spectrum_step(int64_t now) {
     rx_analog_filter=rx_bandwidth_dcap(40); rx_ready=false; prepare_rx();
     uint32_t elapsed;
     const char *err=spec_compute(1,256,8,spec_bins,&elapsed);
-    if (err && scout.page == SCOUT_SIGNAL_CAL) scout.cal.baseline_error = true;
+    if (err && scout.page == SCOUT_SIGNAL_CAL) scout_cold.cal.baseline_error = true;
     if (!err && band24) {
         const int bandwidth = (SCOUT_BAND_24_HIGH - SCOUT_BAND_24_LOW) * 1000;
         for (int j = 32; j < 224; j++) {
             int khz = (int)centre * 1000 + (j - 128) * 40000 / 256 - SCOUT_BAND_24_LOW * 1000;
             if (khz < 0 || khz > bandwidth) continue;
             int x = (khz * (SCOUT_SPEC_W - 1) + bandwidth / 2) / bandwidth;
-            if (spec_bins[j] > scout.spectrum_work[x]) scout.spectrum_work[x] = spec_bins[j];
+            if (spec_bins[j] > scout_cold.spectrum_work[x]) scout_cold.spectrum_work[x] = spec_bins[j];
         }
     } else if (!err) {
-        scout_spectrum_add(scout.spectrum_work,centre,spec_bins);
+        scout_spectrum_add(scout_cold.spectrum_work,centre,spec_bins);
 #if defined(SCOUT_RUST_CORE)
         scout_rf_probe(centre);
 #endif
@@ -1913,7 +1918,7 @@ static void scout_spectrum_step(int64_t now) {
     rx_analog_filter=saved_filter; rx_ready=false; prepare_rx();
     if (++scout.spectrum_step>=chunks) {
         if (!band24) scout_occupancy_digital_pass++;
-        memcpy(scout.spectrum_plot,scout.spectrum_work,sizeof(scout.spectrum_plot));
+        memcpy(scout.spectrum_plot,scout_cold.spectrum_work,sizeof(scout.spectrum_plot));
         int32_t floor=INT32_MAX;
         for(unsigned x=0;x<SCOUT_SPEC_W;x++)
             if(scout.spectrum_plot[x]!=INT16_MIN && scout.spectrum_plot[x]<floor) floor=scout.spectrum_plot[x];
@@ -1925,8 +1930,8 @@ static void scout_spectrum_step(int64_t now) {
             scout_hunt_update(scout.spectrum_plot[scout_hunt.bin],now);
         if(!band24 && scout.page!=SCOUT_SIGNAL_CAL) scout_jamming_step(scout.spectrum_plot,SCOUT_SPEC_W,now);
         scout.spectrum_step=0;
-        if (scout.page == SCOUT_SIGNAL_CAL && scout.cal.tool == SCOUT_CAL_DIGITAL &&
-            scout.cal.stage == SCOUT_CAL_CHECK) {
+        if (scout.page == SCOUT_SIGNAL_CAL && scout_cold.cal.tool == SCOUT_CAL_DIGITAL &&
+            scout_cold.cal.stage == SCOUT_CAL_CHECK) {
             scout_rf_finish_sweep(&scout.digital);
         } else if (scout.page == SCOUT_SCAN_PAGE || scout.page == SCOUT_MENU) {
             scout_rf_track_t *track = scout.page == SCOUT_MENU ? &scout.all.digital : &scout.digital;
@@ -2392,7 +2397,7 @@ static void scout_draw_signal_log(int64_t now) {
             if (scrollable)
                 scout_draw_scrollbar(width - 10, list_top, (int)rows * SCOUT_LOG_ROW_H, start, rows, scout.log_row_count);
         }
-        const char *status = scout.log_status[0] ? scout.log_status :
+        const char *status = scout_cold.log_status[0] ? scout_cold.log_status :
             scout_log_fault ? "Log storage unavailable" :
             scout_log_overflow ? "Oldest history dropped." :
             scout_log_list_count() >= SCOUT_LOG_CAPACITY ? "Log full. Save or clear." : "";
@@ -2505,7 +2510,7 @@ static void scout_apostle_setup_chrome(const char *banner, const char *title);
 static void scout_apostle_box(int x, int y, int w, int h, uint16_t colour);
 #endif
 static void scout_draw_calibration(int64_t now) {
-    const scout_signal_cal_t *cal = &scout.cal;
+    const scout_signal_cal_t *cal = &scout_cold.cal;
     const unsigned tool = cal->tool, stage = cal->stage;
 #if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
     const int width = cyd_width();
@@ -3377,8 +3382,8 @@ static void cyd_ui_host_command(const char *line) {
     scout_smartaudio_active(false);   /* wait for the current frame before diagnostics reuse a pad */
     if (scout.page == SCOUT_REMOTE_ID || scout.page == SCOUT_MENU || scout.page == SCOUT_SIGNAL_CAL) scout_rid_stop();
     if (scout.page == SCOUT_SIGNAL_CAL &&
-        (scout.cal.stage == SCOUT_CAL_CHECK || scout.cal.stage == SCOUT_CAL_BASELINE))
-        scout.cal.stage = scout.cal.baseline_ready ? SCOUT_CAL_READY : SCOUT_CAL_SETUP;
+        (scout_cold.cal.stage == SCOUT_CAL_CHECK || scout_cold.cal.stage == SCOUT_CAL_BASELINE))
+        scout_cold.cal.stage = scout_cold.cal.baseline_ready ? SCOUT_CAL_READY : SCOUT_CAL_SETUP;
     cyd_indicator_signals(NULL);   /* the UI stops while the host owns the radio */
     scout.host = true;
     scout.video_full_state = 0;
@@ -3439,7 +3444,7 @@ static bool cyd_ui_command(const char *line) {
         return true;
     }
     unsigned cal_tool;
-    if (scout.page == SCOUT_SIGNAL_CAL && scout.cal.tool == SCOUT_CAL_MENU &&
+    if (scout.page == SCOUT_SIGNAL_CAL && scout_cold.cal.tool == SCOUT_CAL_MENU &&
         sscanf(line, "SCOUT CAL TOOL %u %c", &cal_tool, &trailing) == 1 &&
         cal_tool >= SCOUT_CAL_ANALOG && cal_tool <= SCOUT_CAL_RID) {
         scout_cal_input(cyd_width()/2,SCOUT_CAL_ROW_Y+(int)(cal_tool-SCOUT_CAL_ANALOG)*SCOUT_CAL_ROW_PITCH+8);
@@ -3622,7 +3627,7 @@ static bool cyd_ui_command(const char *line) {
     }
     if (strcmp(line, "SCOUT?")) return false;
     if (scout.page == SCOUT_SIGNAL_CAL) {
-        const scout_signal_cal_t *cal = &scout.cal;
+        const scout_signal_cal_t *cal = &scout_cold.cal;
         char status[192];
         snprintf(status,sizeof(status),"FPV_SCOUT " SCOUT_BUILD_VERSION " ready=%u mode=CAL tool=%u stage=%u baseline=%u signal=%u mhz=%u quality=%u saved=%u rx_errors=%u\n",
                  scout.up,cal->tool,cal->stage,cal->baseline_ready,cal->result.signal,cal->result.mhz,
@@ -3801,18 +3806,18 @@ static void scout_shortlist(fpv_evidence_t evidence) {
         return;
     }
     for (unsigned i = 0; i < scout.candidate_count; i++)
-        if (mhz == (int)scout_channels[scout.candidates[i].channel].mhz) return;
+        if (mhz == (int)scout_channels[scout_cold.candidates[i].channel].mhz) return;
 
     const int32_t strength = scout_measure_signal();
     if (strength == INT32_MIN) return;
     unsigned index = 0;
-    while (index < scout.candidate_count && strength <= scout.candidates[index].strength)
+    while (index < scout.candidate_count && strength <= scout_cold.candidates[index].strength)
         index++;
     if (index == SCOUT_CONTENDERS) return;
     if (scout.candidate_count < SCOUT_CONTENDERS) scout.candidate_count++;
     for (unsigned i = scout.candidate_count - 1; i > index; i--)
-        scout.candidates[i] = scout.candidates[i - 1];
-    scout.candidates[index] = (scout_candidate_t){
+        scout_cold.candidates[i] = scout_cold.candidates[i - 1];
+    scout_cold.candidates[index] = (scout_candidate_t){
         .channel = scout.channel, .strength = strength,
         .sync = {.mode=FPV_VERIFY, .polarity=evidence.polarity, .deadline=INT64_MAX},
     };
@@ -3820,7 +3825,7 @@ static void scout_shortlist(fpv_evidence_t evidence) {
 
 static void scout_complete_recheck(int winner, int64_t now) {
     if (winner >= 0) {
-        const scout_candidate_t chosen = scout.candidates[winner];
+        const scout_candidate_t chosen = scout_cold.candidates[winner];
         printf("SCOUT recheck switched %u -> %u MHz\n",
                scout_channels[scout.recheck_channel].mhz, scout_channels[chosen.channel].mhz);
         scout_clear_signal();
@@ -3849,14 +3854,14 @@ static unsigned scout_check_picture(const scout_candidate_t *candidate) {
 
 static int scout_recheck_winner(void) {
     const unsigned count = scout.candidate_count - 1;
-    const scout_candidate_t *current = &scout.candidates[count];
+    const scout_candidate_t *current = &scout_cold.candidates[count];
     if (current->observations < SCOUT_RECHECK_MIN_CHECKS) return -1;
     const unsigned current_coverage = scout_check_coverage(current);
     const unsigned current_picture = scout_check_picture(current);
     int best = -1;
     unsigned best_coverage = 0, best_picture = 0;
     for (unsigned i = 0; i < count; ++i) {
-        const scout_candidate_t *candidate = &scout.candidates[i];
+        const scout_candidate_t *candidate = &scout_cold.candidates[i];
         if (candidate->sync.mode != FPV_HIT || candidate->observations < SCOUT_RECHECK_MIN_CHECKS)
             continue;
         const unsigned coverage = scout_check_coverage(candidate);
@@ -3883,7 +3888,7 @@ static void scout_finish_comparison(int64_t now) {
         scout.last_compared = scout.candidate_count;
         scout.compare_us = now - scout.compare_start;
         const int winner = scout_recheck_winner();
-        const int64_t last_sync = scout.candidates[scout.candidate_count - 1].sync.last_sync;
+        const int64_t last_sync = scout_cold.candidates[scout.candidate_count - 1].sync.last_sync;
         if (winner < 0 && last_sync > scout.scan.last_sync) scout.scan.last_sync = last_sync;
         scout_complete_recheck(winner, now);
         return;
@@ -3892,7 +3897,7 @@ static void scout_finish_comparison(int64_t now) {
     unsigned best_quality = 0;
     /* Candidates are already ordered by RF strength. Use it to break ties. */
     for (unsigned i = 0; i < scout.candidate_count; i++) {
-        const scout_candidate_t *c = &scout.candidates[i];
+        const scout_candidate_t *c = &scout_cold.candidates[i];
         if (c->sync.mode != FPV_HIT || !c->observations) continue;
         const unsigned quality = 256 * c->h_pairs / c->observations;
         if (best < 0 || quality > best_quality) {
@@ -3900,14 +3905,14 @@ static void scout_finish_comparison(int64_t now) {
             best_quality = quality;
         }
     }
-    if (best >= 0 && scout.candidates[best].video_checks >= SCOUT_COMPARE_VIDEO_MIN) {
+    if (best >= 0 && scout_cold.candidates[best].video_checks >= SCOUT_COMPARE_VIDEO_MIN) {
         const int reference = best;
-        const int mhz = scout_channels[scout.candidates[reference].channel].mhz;
-        unsigned clean = 256 * scout.candidates[reference].clean_lines / scout.candidates[reference].video_checks;
+        const int mhz = scout_channels[scout_cold.candidates[reference].channel].mhz;
+        unsigned clean = 256 * scout_cold.candidates[reference].clean_lines / scout_cold.candidates[reference].video_checks;
         const unsigned minimum = clean + 256;
         /* Overlapping frequencies can decode the same sync while clipping the picture. */
         for (unsigned i = 0; i < scout.candidate_count; ++i) {
-            const scout_candidate_t *c = &scout.candidates[i];
+            const scout_candidate_t *c = &scout_cold.candidates[i];
             if ((int)i == reference || c->sync.mode != FPV_HIT || !c->observations ||
                 c->video_checks < SCOUT_COMPARE_VIDEO_MIN ||
                 abs((int)scout_channels[c->channel].mhz - mhz) > SCOUT_NEARBY_MHZ) continue;
@@ -3926,7 +3931,7 @@ static void scout_finish_comparison(int64_t now) {
         /* Export the chosen exact channel first, then other independently validated
          * contenders. Adjacent responses to one carrier collapse in the live table. */
         for (unsigned i = 0; i < scout.candidate_count; ++i) {
-            const scout_candidate_t *candidate = &scout.candidates[i];
+            const scout_candidate_t *candidate = &scout_cold.candidates[i];
             if ((int)i != best && (candidate->sync.mode != FPV_HIT || candidate->observations < 3)) continue;
             const uint16_t exact = scout_exact_mhz(scout_channels[candidate->channel].mhz, candidate->carrier_khz);
             scout_smartaudio_analog(exact,scout_check_coverage(candidate),scout_level_db(exact,now),now);
@@ -3935,7 +3940,7 @@ static void scout_finish_comparison(int64_t now) {
     if (best < 0) {
         scout_start_auto(false);
     } else {
-        const scout_candidate_t winner = scout.candidates[best];
+        const scout_candidate_t winner = scout_cold.candidates[best];
         scout_clear_signal();
         scout.channel = winner.channel;
         scout.scan = winner.sync;
@@ -3958,7 +3963,7 @@ static void scout_compare_step(int64_t now) {
             }
         }
     }
-    scout_candidate_t *candidate = &scout.candidates[scout.compare_index];
+    scout_candidate_t *candidate = &scout_cold.candidates[scout.compare_index];
     if (!scout.tuned) {
         scout.channel = candidate->channel;
         scout_tune();
@@ -4014,7 +4019,7 @@ next_sweep_channel:
             scout_complete_recheck(-1, now);
             return;
         }
-        scout.candidates[scout.candidate_count++] = (scout_candidate_t){
+        scout_cold.candidates[scout.candidate_count++] = (scout_candidate_t){
             .channel = scout.recheck_channel,
             .sync = {.mode=FPV_VERIFY, .polarity=scout.scan.polarity, .deadline=INT64_MAX},
         };
@@ -4022,7 +4027,7 @@ next_sweep_channel:
     if (scout.candidate_count) {
         scout.comparing = true;
         scout.compare_index = scout.compare_round = 0;
-        scout.channel = scout.candidates[0].channel;
+        scout.channel = scout_cold.candidates[0].channel;
         scout.dirty = true;
         if (scout.page == SCOUT_SCAN_PAGE) scout_draw(now);
         scout.compare_start = esp_timer_get_time();
@@ -4242,7 +4247,7 @@ static void scout_remote_id_step(int64_t now) {
 }
 
 static bool scout_cal_check_reference(int64_t now) {
-    scout_signal_cal_t *cal = &scout.cal;
+    scout_signal_cal_t *cal = &scout_cold.cal;
     scout_cal_reference_t *r = &cal->result;
     switch (cal->tool) {
     case SCOUT_CAL_ANALOG:
@@ -4312,7 +4317,7 @@ static bool scout_cal_check_reference(int64_t now) {
 }
 
 static void scout_cal_step(int64_t now) {
-    scout_signal_cal_t *cal = &scout.cal;
+    scout_signal_cal_t *cal = &scout_cold.cal;
     const bool active = cal->stage == SCOUT_CAL_BASELINE || cal->stage == SCOUT_CAL_CHECK;
     if (active && now >= cal->deadline) {
         scout_cal_finish(cal->tool == SCOUT_CAL_RID && cal->result.signal);
@@ -4546,7 +4551,7 @@ static void scout_page_step(int64_t now) {
         scout.video_live = false;
         cyd_reclaim_pins();
         if (scout.page == SCOUT_REMOTE_ID) {
-            memset(scout.rid_log_seen,0,sizeof(scout.rid_log_seen));
+            memset(scout_cold.rid_log_seen,0,sizeof(scout_cold.rid_log_seen));
             scout_rid_start();
         }
         if (SCOUT_BACKGROUND_PAGE(scout.page)) scout_reopen_page(scout.page);

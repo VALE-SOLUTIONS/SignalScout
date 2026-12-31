@@ -14,7 +14,7 @@ static unsigned writes,erases,restarts;
 static scout_profile_config_t stored;
 static int nvs_open(const char *name,int mode,nvs_handle_t *h){(void)name;*h=mode;return 0;}
 static void nvs_close(nvs_handle_t h){(void)h;}
-static int nvs_get_blob(nvs_handle_t h,const char *key,void *data,size_t *size){(void)h;(void)key;if(read_error)return read_error;memcpy(data,&stored,sizeof(stored));*size=sizeof(stored);return 0;}
+static int nvs_get_blob(nvs_handle_t h,const char *key,void *data,size_t *size){(void)h;(void)key;if(read_error){return read_error;}memcpy(data,&stored,sizeof(stored));*size=sizeof(stored);return 0;}
 static int nvs_set_blob(nvs_handle_t h,const char *key,const void *data,size_t size){(void)h;(void)key;assert(size==sizeof(stored));memcpy(&stored,data,size);writes++;return 0;}
 static int nvs_commit(nvs_handle_t h){(void)h;return 0;}
 static int nvs_get_stats(const char *part,nvs_stats_t *stats){(void)part;*stats=(nvs_stats_t){20,400,500};return 0;}

@@ -13,7 +13,7 @@ enum {ESP_OK=0,ESP_ERR_NVS_NOT_FOUND=-1,ESP_ERR_NVS_INVALID_LENGTH=-2,NVS_READON
 static unsigned char blob[512];static size_t blob_size;static bool have;static unsigned erases,restarts;static int open_fail;
 static int nvs_open(const char *name,int mode,nvs_handle_t *h){(void)name;*h=mode;return open_fail;}
 static void nvs_close(nvs_handle_t h){(void)h;}
-static int nvs_get_blob(nvs_handle_t h,const char *key,void *data,size_t *size){(void)h;if(strcmp(key,"auth_dev_v1"))return ESP_ERR_NVS_NOT_FOUND;if(!have)return ESP_ERR_NVS_NOT_FOUND;if(*size<blob_size)return ESP_ERR_NVS_INVALID_LENGTH;memcpy(data,blob,blob_size);*size=blob_size;return 0;}
+static int nvs_get_blob(nvs_handle_t h,const char *key,void *data,size_t *size){(void)h;if(strcmp(key,"auth_dev_v1")){return ESP_ERR_NVS_NOT_FOUND;}if(!have){return ESP_ERR_NVS_NOT_FOUND;}if(*size<blob_size){return ESP_ERR_NVS_INVALID_LENGTH;}memcpy(data,blob,blob_size);*size=blob_size;return 0;}
 static int nvs_set_blob(nvs_handle_t h,const char *key,const void *data,size_t size){(void)h;assert(!strcmp(key,"auth_dev_v1")||1);if(!strcmp(key,"auth_dev_v1")){memcpy(blob,data,size);blob_size=size;have=true;}return 0;}
 static int nvs_commit(nvs_handle_t h){(void)h;return 0;}
 static int nvs_get_stats(const char *part,nvs_stats_t *stats){(void)part;*stats=(nvs_stats_t){20,400,500};return 0;}

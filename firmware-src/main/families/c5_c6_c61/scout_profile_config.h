@@ -46,7 +46,7 @@ static bool scout_profile_timeout_ok(unsigned seconds) {
 static bool scout_profile_parse_number(const char *text, unsigned *value) {
     size_t n=strlen(text); unsigned v=0;
     if(!n || n>5) return false;
-    for(size_t i=0;i<n;i++){ if(text[i]<'0' || text[i]>'9') return false; v=v*10+(unsigned)(text[i]-'0'); }
+    for(size_t i=0;i<n;i++){ if(text[i]<'0' || text[i]>'9') {return false;} v=v*10+(unsigned)(text[i]-'0'); }
     *value=v; return true;
 }
 /* Version 1 -> 2: the old 16 s default becomes the new 5 s default (an explicit 30/60 s choice

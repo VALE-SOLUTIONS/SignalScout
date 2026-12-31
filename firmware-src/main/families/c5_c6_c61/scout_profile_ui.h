@@ -194,7 +194,7 @@ static void scout_draw_home(int64_t now) {
     const uint16_t bg=scout_profile_scheme_bg(),button=scout_profile_scheme_card(),white=CYD_RGB(238,243,250),dim=CYD_RGB(100,110,120);
     const bool buffered=cyd_frame_begin();cyd_fill(0,0,width,height,bg);
     int button_h=height<150?16:32,menu_y=height-button_h*2-12;
-    int spectrum_h=(menu_y-top)/3;if(spectrum_h<8)spectrum_h=8;if(spectrum_h>64)spectrum_h=64;
+    int spectrum_h=(menu_y-top)/3;if(spectrum_h<8){spectrum_h=8;}if(spectrum_h>64)spectrum_h=64;
     scout_spectrum_draw_at(8,top,width-16,spectrum_h,NULL);
     /* The actual configured alert-ignore ranges, projected onto the active scan band. */
     const unsigned low=scout.spectrum_24?2400:SCOUT_BAND_LOW,high=scout.spectrum_24?2490:SCOUT_BAND_HIGH;
@@ -210,12 +210,12 @@ static void scout_draw_home(int64_t now) {
     }
     scout_type_reading_t types[10];scout_log_type_readings(now,types);
     int center_y=(top+spectrum_h+menu_y)/2+8;
-    int radius=(menu_y-top-spectrum_h)/2-8;if(radius>26)radius=26;if(radius<5)radius=5;
+    int radius=(menu_y-top-spectrum_h)/2-8;if(radius>26){radius=26;}if(radius<5)radius=5;
     /* White, centred, turned 90 degrees clockwise; the arcs reach right of the dot, so shift left by half. */
     const int icon_x=width/2-radius/2;
     /* Room under the icon for the raw strength of the strongest current signal (idle: nothing). */
     int over=center_y+radius+2+10-(menu_y-2);
-    if(over>0){radius-=(over+1)/2;if(radius<5)radius=5;center_y-=over/2;}
+    if(over>0){radius-=(over+1)/2;if(radius<5){radius=5;}center_y-=over/2;}
     /* Drawn vertical extent of the icon: the outer ring skips its +/-radius tips, so it spans centre +/- ext. */
     int ext=0;while((ext+1)*(ext+1)<=radius*radius-(radius/2)*(radius/2))ext++;
     scout_wifi_icon_cw(icon_x,center_y,radius,types[0].active?types[0].percent:0,white);
@@ -266,7 +266,7 @@ static void scout_draw_home(int64_t now) {
     scout.dirty=false;
 }
 static unsigned scout_selected_profile(void) {return scout_log_find_profile(scout.profile_kind,scout.profile_mhz);}
-static uint8_t scout_profile_actions[16];
+static SCOUT_ALERT_RAM uint8_t scout_profile_actions[16];
 static unsigned scout_profile_detail_rows(scout_row_t rows[16],char text[8][40]) {
     const unsigned index=scout_selected_profile();if(index>=scout_log.profile_count)return 0;
     const scout_log_profile_t *p=&scout_log.profiles[index];const scout_log_preferences_t *pref=&scout_log.preferences[index];
@@ -300,7 +300,7 @@ static void scout_draw_profile(int64_t now) {
     if(scout.profile_view==2) {
         const uint16_t bg=scout_profile_scheme_bg(),fg=CYD_RGB(238,243,250),button=scout_profile_scheme_card();
         cyd_fill(0,scout_profile_top(),cyd_width(),cyd_height()-scout_profile_top(),bg);
-        cyd_label(8,scout_profile_top(),scout.name_draft,fg,bg,CYD_FONT_SMALL);
+        cyd_label(8,scout_profile_top(),scout_cold.name_draft,fg,bg,CYD_FONT_SMALL);
         static const char keys[]="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -";
         const int top=scout_profile_top()+22,kh=(cyd_height()-top-36)/5,kw=(cyd_width()-16)/8;
         for(unsigned i=0;i<sizeof(keys)-1;i++) {
@@ -350,15 +350,15 @@ static bool scout_profiles_input(int x,int y) {
     if(scout.profile_view==2) {
         static const char keys[]="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -";
         if(y>=cyd_height()-32) {
-            const int action=(x-8)*3/(cyd_width()-16);size_t n=strlen(scout.name_draft);
-            if(action==0 && n)scout.name_draft[n-1]=0;
-            if(action==1){scout_log_set_name(index,scout.name_draft);scout_log_checkpoint(esp_timer_get_time());scout.profile_view=0;}
+            const int action=(x-8)*3/(cyd_width()-16);size_t n=strlen(scout_cold.name_draft);
+            if(action==0 && n)scout_cold.name_draft[n-1]=0;
+            if(action==1){scout_log_set_name(index,scout_cold.name_draft);scout_log_checkpoint(esp_timer_get_time());scout.profile_view=0;}
             if(action==2)scout.profile_view=0;
         } else {
             const int top=scout_profile_top()+22,kh=(cyd_height()-top-36)/5,kw=(cyd_width()-16)/8;
             if(kh>0 && y>=top && x>=8 && x<cyd_width()-8) {
-                const unsigned key=(y-top)/kh*8+(x-8)/kw;size_t n=strlen(scout.name_draft);
-                if(key<sizeof(keys)-1 && n<24){scout.name_draft[n]=keys[key];scout.name_draft[n+1]=0;}
+                const unsigned key=(y-top)/kh*8+(x-8)/kw;size_t n=strlen(scout_cold.name_draft);
+                if(key<sizeof(keys)-1 && n<24){scout_cold.name_draft[n]=keys[key];scout_cold.name_draft[n+1]=0;}
             }
         }
         scout.dirty=true;return true;
@@ -369,7 +369,7 @@ static bool scout_profiles_input(int x,int y) {
     const int row=scout_profile_hit(x,y,count);if(row<0)return true;
     switch(scout_profile_actions[row]) {
     case 1:scout_log_set_alarm(index,scout_log.preferences[index].muted);scout_log_checkpoint(esp_timer_get_time());break;
-    case 2:scout.profile_view=2;strcpy(scout.name_draft,scout_log.preferences[index].name);break;
+    case 2:scout.profile_view=2;strcpy(scout_cold.name_draft,scout_log.preferences[index].name);break;
     case 3:scout.profile_view=1;break;
     case 4:scout.ui_confirm=1;break;
     }
@@ -422,7 +422,7 @@ static unsigned scout_profile_settings_rows(scout_row_t rows[16],char text[8][48
         rows[1]=(scout_row_t){"Cancel",NULL,false,false};rows[2]=(scout_row_t){"Confirm",NULL,false,false};return 3;
     }
     if(scout.ui_section==0) {
-        const char *names[]={"Display","Detection","Storage","Security","WIPE"};for(unsigned i=0;i<5;i++)rows[i]=(scout_row_t){names[i],NULL,false,false};return 5;
+        const char *names[]={"Display","Detection","Storage","Security","WIPE"};for(unsigned i=0;i<5;i++){rows[i]=(scout_row_t){names[i],NULL,false,false};}return 5;
     }
     if(scout.ui_section==1) {
         snprintf(text[0],48,"%u-%u MHz",c->min_mhz,c->max_mhz);snprintf(text[1],48,"%u s",c->detection_timeout_s);   /* rows 0-2 open exact-entry editors */
@@ -472,11 +472,11 @@ static unsigned scout_profile_settings_rows(scout_row_t rows[16],char text[8][48
     return 0;
 }
 /* Exact-entry numeric popup for Detection > Freq Range (section 8: min and max MHz) and Timeout Duration
- * (section 9: seconds). Nothing here is static: the typed digits reuse scout.name_draft (min at [0], max
+ * (section 9: seconds). Nothing here is static: the typed digits reuse scout_cold.name_draft (min at [0], max
  * at [8]) and scout.profile_view picks the field. Items: 0-9 digits, 10 Del, 11 Save, 12 Cancel, 13/14 field. */
 enum { SCOUT_NUM_DEL=10, SCOUT_NUM_SAVE, SCOUT_NUM_CANCEL, SCOUT_NUM_MIN, SCOUT_NUM_MAX };
 static unsigned scout_num_items(void) {return scout.ui_section==8?15:13;}
-static char *scout_num_field(void) {return scout.name_draft+(scout.ui_section==8 && scout.profile_view?8:0);}
+static char *scout_num_field(void) {return scout_cold.name_draft+(scout.ui_section==8 && scout.profile_view?8:0);}
 static int scout_num_key_top(void) {return scout_profile_top()+26;}
 static int scout_num_key_h(void) {const int h=(cyd_height()-scout_num_key_top()-36)/2;return h>12?h:12;}
 static int scout_num_key_w(void) {return (cyd_width()-16)/5;}
@@ -500,8 +500,8 @@ static void scout_num_draw(void) {
         const bool focus=!SCOUT_TOUCH && scout.ui_focus==SCOUT_NUM_MIN+f && range;
         const uint16_t card=active||focus?lit:button;
         scout_round(x,top,w,22,4,card);
-        if(range)snprintf(text,sizeof(text),"%s %.24s%s",f?"Max":"Min",scout.name_draft+(f?8:0),active?"_":"");
-        else snprintf(text,sizeof(text),"Timeout s %.20s%s",scout.name_draft,active?"_":"");
+        if(range)snprintf(text,sizeof(text),"%s %.24s%s",f?"Max":"Min",scout_cold.name_draft+(f?8:0),active?"_":"");
+        else snprintf(text,sizeof(text),"Timeout s %.20s%s",scout_cold.name_draft,active?"_":"");
         cyd_label(x+4,top+5,text,fg,card,CYD_FONT_SMALL);
     }
     const int kt=scout_num_key_top(),kh=scout_num_key_h(),kw=scout_num_key_w();
@@ -521,17 +521,17 @@ static void scout_num_input(int x,int y) {
     const int top=scout_profile_top(),width=cyd_width();
     scout_profile_config_t *c=&scout_profile_config;
     if(y>=cyd_height()-32) {
-        int action=(x-8)*3/(width-16);if(action<0)action=0;if(action>2)action=2;
+        int action=(x-8)*3/(width-16);if(action<0){action=0;}if(action>2)action=2;
         char *field=scout_num_field();const size_t n=strlen(field);
         if(action==0 && n)field[n-1]=0;
         else if(action==2){scout.ui_section=1;scout.profile_view=0;scout.ui_scroll=scout.ui_focus=0;}
         else if(action==1) {
             unsigned a=0,b=0;const char *error=NULL;
             if(scout.ui_section==8) {
-                if(!scout_profile_parse_number(scout.name_draft,&a) || !scout_profile_parse_number(scout.name_draft+8,&b))error="Enter min and max MHz";
+                if(!scout_profile_parse_number(scout_cold.name_draft,&a) || !scout_profile_parse_number(scout_cold.name_draft+8,&b))error="Enter min and max MHz";
                 else if(a>=b)error="Min must be below max";
                 else if(!scout_profile_range_ok(a,b))error="Range 5362-5945 MHz";
-            } else if(!scout_profile_parse_number(scout.name_draft,&a) || !scout_profile_timeout_ok(a))error="Timeout 3-120 s";
+            } else if(!scout_profile_parse_number(scout_cold.name_draft,&a) || !scout_profile_timeout_ok(a))error="Timeout 3-120 s";
             if(error)scout_toast(error,CYD_RGB(255,192,96),esp_timer_get_time());
             else {
                 if(scout.ui_section==8){c->min_mhz=(uint16_t)a;c->max_mhz=(uint16_t)b;}
@@ -554,7 +554,7 @@ static void scout_profile_signals_draw(int64_t now) {
     const uint16_t bg=scout_profile_scheme_bg(),card=scout_profile_scheme_card(),grey=CYD_RGB(100,108,116);
     cyd_fill(0,scout_profile_top(),cyd_width(),cyd_height()-scout_profile_top(),bg);
     for(unsigned r=0;r<scout_profile_visible() && scout.ui_scroll+r<10;r++) {
-        const unsigned i=scout.ui_scroll+r,k=types[i].kind;scout.signals_drawn[i]=k;
+        const unsigned i=scout.ui_scroll+r,k=types[i].kind;scout_cold.signals_drawn[i]=k;
         const int y=scout_profile_top()+r*scout_profile_pitch();
         const uint16_t c=types[i].active?scout_log_kind_accent(k):grey;
         scout_round(8,y,cyd_width()-20,scout_profile_pitch()-4,5,card);cyd_fill(8,y+3,4,scout_profile_pitch()-10,c);
@@ -596,7 +596,7 @@ static void scout_profile_settings_input(int x,int y) {
     if(scout.ui_section==4) {
         if(scout_profile_paging(x,y,10))return;
         const int row=scout_profile_hit(x,y,10);if(row<0)return;
-        const unsigned k=scout.signals_drawn[row];scout.return_signals=true;
+        const unsigned k=scout_cold.signals_drawn[row];scout.return_signals=true;
         scout.return_signals_page=k==SCOUT_LOG_ANALOG || scout_log_video_digital(k)?SCOUT_SCAN_PAGE:scout_log_remote_id(k)?SCOUT_REMOTE_ID:SCOUT_CONTROL;
         if(k==SCOUT_LOG_ANALOG)scout_open_video_result(false);
         else if(scout_log_video_digital(k))scout_open_video_result(true);
@@ -634,8 +634,8 @@ static void scout_profile_settings_input(int x,int y) {
         scout.ui_scroll=scout.ui_focus=0;
     } else if(scout.ui_section==1) {
         if(row==0)scout.ui_section=7;   /* per-band enable */
-        if(row==1){scout.ui_section=8;scout.profile_view=0;snprintf(scout.name_draft,8,"%u",c->min_mhz);snprintf(scout.name_draft+8,8,"%u",c->max_mhz);}
-        if(row==2){scout.ui_section=9;scout.profile_view=0;snprintf(scout.name_draft,8,"%u",c->detection_timeout_s);}
+        if(row==1){scout.ui_section=8;scout.profile_view=0;snprintf(scout_cold.name_draft,8,"%u",c->min_mhz);snprintf(scout_cold.name_draft+8,8,"%u",c->max_mhz);}
+        if(row==2){scout.ui_section=9;scout.profile_view=0;snprintf(scout_cold.name_draft,8,"%u",c->detection_timeout_s);}
         if(row<3)scout.ui_scroll=scout.ui_focus=0;
         if(row==3){scout_sensitivity=(scout_sensitivity+1)%3;scout_alert_save("sensitivity",scout_sensitivity);}
         if(row==4)scout.ui_section=6;

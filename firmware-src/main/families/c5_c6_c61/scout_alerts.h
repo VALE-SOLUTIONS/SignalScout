@@ -1436,7 +1436,7 @@ static unsigned scout_setup_row_count(void) {
     case SCOUT_CLOCK: return SCOUT_CLOCK_ROWS;
     case SCOUT_BATTERY: return SCOUT_BATT_ROWS;
     case SCOUT_SIGNAL_CAL:
-        return scout.cal.tool == SCOUT_CAL_MENU ? 4u : 1u;
+        return scout_cold.cal.tool == SCOUT_CAL_MENU ? 4u : 1u;
     default: return 0;
     }
 }
@@ -1451,7 +1451,7 @@ static void scout_setup_activate_focus(void) {
     if (!n) return;
     if (scout_setup_focus >= n) scout_setup_focus = 0;
     if (scout.page == SCOUT_SIGNAL_CAL) {
-        if (scout.cal.tool == SCOUT_CAL_MENU) {
+        if (scout_cold.cal.tool == SCOUT_CAL_MENU) {
             scout_cal_select(SCOUT_CAL_ANALOG + scout_setup_focus);
         } else {
             scout_cal_input(cyd_width() / 2, SCOUT_SETUP_FOOT_Y - 30);

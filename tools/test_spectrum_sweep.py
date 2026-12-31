@@ -22,6 +22,7 @@ static unsigned frequency_mhz=5658,rx_channel_mode=20,prepares,captures;
 static int rx_analog_filter=77;
 static bool rx_ready=true,fail_all;
 static int16_t spec_bins[1024];
+#define SCOUT_ALERT_RAM
 static uint32_t scout_occupancy_digital_pass;
 static void scout_jamming_step(const int16_t *plot,unsigned count,int64_t now){(void)plot;(void)count;(void)now;}
 static void prepare_rx(void){prepares++;rx_ready=true;}
@@ -32,7 +33,7 @@ static const char *spec_compute(unsigned,unsigned,unsigned,int16_t*,uint32_t*);
 static const char *spec_compute(unsigned rate,unsigned fft,unsigned avg,int16_t *bins,uint32_t *us) {
     captures++;
     assert(rate==1 && fft==256 && avg==8);
-    const bool cal24=scout.page==SCOUT_SIGNAL_CAL && scout.cal.tool==SCOUT_CAL_CONTROL;
+    const bool cal24=scout.page==SCOUT_SIGNAL_CAL && scout_cold.cal.tool==SCOUT_CAL_CONTROL;
     const unsigned low=scout.spectrum_24 || scout.page==SCOUT_CONTROL || cal24 ? SCOUT_BAND_24_LOW:SCOUT_BAND_LOW;
     assert(frequency_mhz==low+15+scout.spectrum_step*30);
     assert(rx_channel_mode==40 && rx_analog_filter==140 && rx_ready);
@@ -90,10 +91,10 @@ int main(void) {
     assert(!strcmp(scout_log_names[SCOUT_LOG_DJI_LINK],scout_rf_name(SCOUT_RF_DJI)));
     memset(&scout,0,sizeof(scout));
     scout.page=SCOUT_SIGNAL_CAL;
-    scout.cal.tool=SCOUT_CAL_CONTROL;
+    scout_cold.cal.tool=SCOUT_CAL_CONTROL;
     fail_all=true;
     for(unsigned step=0;step<3;step++)scout_spectrum_step(5000000+step*20000);
-    assert(scout.cal.baseline_error && !scout.spectrum_valid && !scout.spectrum_step);
+    assert(scout_cold.cal.baseline_error && !scout.spectrum_valid && !scout.spectrum_step);
     assert(frequency_mhz==5658 && rx_channel_mode==20 && rx_analog_filter==77 && rx_ready);
     puts("PASS: both RF bands, complete 2.4 GHz coverage, receive settings restored on success/error, missing-data handling");
 }
