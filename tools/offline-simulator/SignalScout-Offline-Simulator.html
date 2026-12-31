@@ -94,7 +94,8 @@
     .screen.apostle .apostle-panel .meta div { display: flex; justify-content: space-between; gap: .5em; }
     .screen.apostle .apostle-plot { width: 100%; height: 7.5em; background: #0a120e; border: 1px solid #3a4a30; }
     .screen.apostle .bar { display: none; }
-    .screen.apostle .content { padding: 0; overflow: hidden; }
+    .screen.apostle .content { padding: 0; overflow: hidden; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .screen.apostle .apostle-frame { flex: 1; }
     .device-body[data-board=lcd147] { max-width: 305px; background: #153659; border-color: #30648c; }
     .device-body[data-board=lcd147] .device-brand { color: #d9e6f2; }
     .device-body[data-orientation=Landscape] { max-width: none; }
@@ -546,9 +547,28 @@
     for (const card of screen.querySelectorAll("[data-menu-card]")) {
       const reading = menuReadings(card.dataset.menuCard);
       const result = card.querySelector(".result");
-      result.textContent = reading.result;
-      result.dataset.detected = reading.detected;
-      card.querySelector(".metrics").textContent = reading.metrics;
+      const metrics = card.querySelector(".metrics");
+      const value = card.querySelector(".value");
+      if (result) {
+        result.textContent = reading.result;
+        result.dataset.detected = reading.detected;
+      }
+      if (metrics) metrics.textContent = reading.metrics;
+      if (value) value.textContent = reading.result;
+      card.dataset.hit = reading.detected;
+      const neu = card.querySelector(".new, .age");
+      if (neu) {
+        if (reading.detected) { neu.className = "new"; neu.textContent = "NEW"; }
+        else { neu.className = "age"; neu.textContent = ""; }
+      }
+    }
+    const phase = document.getElementById("menu-phase");
+    if (phase) phase.textContent = phaseText();
+    const status = screen.querySelector(".apostle-status");
+    if (status && settings.board === "watch" && state.page === "menu") {
+      const st = apostleStatus();
+      status.textContent = st.text;
+      status.dataset.tone = st.tone;
     }
   }
   const phaseText = () => state.zeroUntil ? "Zeroing: learning signals" : `Checking ${tools[phases[state.phase]].toLowerCase()}…` + (state.friendly.size ? ` / ${state.friendly.size} friendly` : "");
@@ -770,10 +790,13 @@
     screen.dataset.page = page;
     screen.dataset.wallpaper = profile().sd && (settings.wallpaper === "All" || (settings.wallpaper === "Main" && page === "menu"));
     if (state.off || state.dark) {
+      screen.classList.remove("apostle");
       screen.innerHTML='<div class="screen-off">'+(state.off?"Powered off — press PWR to start":"Screen off — press the main button to wake")+'</div>';
     } else if(state.fullGraph) {
+      screen.classList.remove("apostle");
       screen.innerHTML=graph(state.fullGraph,true,"exit-graph");
     } else if (page === "scan" && state.fullscreen && state.lock) {
+      screen.classList.remove("apostle");
       screen.innerHTML = `<div class="full">${video()}</div>`;
     } else {
       const title = page === "calibration" && state.calibration ? tools[state.calibration.kind] : page==="signal"?tools[state.signalKind]:titles[page];
@@ -817,8 +840,6 @@
       const apostle = settings.board === "watch" && (page === "menu" || page === "settings" || page === "spectrum" || page === "rid");
       screen.classList.toggle("apostle", apostle);
       screen.innerHTML = (apostle ? "" : header) + `<div class="content">${pages[page]()}</div>`;
-    } else {
-      screen.classList.remove("apostle");
     }
     if (focused?.action) screen.querySelector(`[data-action="${focused.action}"]`)?.focus({ preventScroll: true });
     else if (focused?.id) $(focused.id)?.focus({ preventScroll: true });
