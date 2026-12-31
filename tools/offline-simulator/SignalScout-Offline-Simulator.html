@@ -92,6 +92,9 @@
     .bar { padding: 2.4% 4.2%; display: flex; align-items: center; gap: 7px; min-height: 10%; flex-shrink: 0; }
     .bar h2 { min-width: 0; margin: 0; font-size: 1.14em; line-height: 1.1; }
     .bar .badge { margin-left: auto; color: var(--mint); font-size: .76em; white-space: nowrap; }
+    .bar .badge.fw-version { margin-left: .35em; opacity: .95; }
+    .bar .badge + .badge.fw-version { margin-left: .45em; }
+    .device-fw { display: block; margin-top: .35em; color: var(--mint); font: 12px ui-monospace, monospace; }
     .content { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: .36em; padding: 0 4.2% 3%; overflow: auto; }
     .stack { display: grid; gap: .35em; }
     .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .35em; }
@@ -201,7 +204,7 @@
 <main>
   <header>
     <h1>SignalScout Offline Simulator</h1>
-    <p class="sub">Try the SignalScout 1.28.4 interface and controls with demo signals. No hardware or RF connection.</p>
+    <p class="sub">Try the SignalScout <span id="fw-header-version">1.28.4</span> interface and controls with demo signals. No hardware or RF connection.</p>
     <nav class="tool-links" aria-label="SignalScout tools"><a href="https://vale-solutions.github.io/SignalScout/">Online installer</a><a href="https://vale-solutions.github.io/SignalScout/simulator/">Online simulator</a><a href="https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Offline-Simulator">Simulator guide</a></nav>
     <!-- ONLINE_DOWNLOAD -->
   </header>
@@ -219,7 +222,7 @@
       <div class="hardware" aria-label="Simulated hardware buttons"><button id="reset-press" aria-label="RST: restart device">RST</button><button id="boot-press" aria-label="BOOT: tap, double press or hold" aria-describedby="guide-buttons">BOOT</button><button id="main-press" aria-label="MAIN: the added button; tap, double press or hold" aria-describedby="guide-buttons" hidden>MAIN</button><button id="power-press" aria-label="PWR: screen on or off; hold 3 seconds to power off" aria-describedby="guide-power" hidden>PWR</button></div>
       <span class="usb-port" aria-hidden="true"></span>
       </div>
-      <p class="device-note"><span id="board-note"></span> · <span id="orientation-note"></span></p>
+      <p class="device-note"><span id="board-note"></span> · <span id="orientation-note"></span><span class="device-fw" id="device-fw"></span></p>
       <aside class="control-guide" aria-labelledby="guide-title"><h2 id="guide-title">How to control this board</h2><p id="guide-screen"></p><p id="guide-buttons"></p><p id="guide-power"></p><p class="hint">Hold the on-screen hardware button with your mouse or finger. Keyboard: focus a button, then press or hold Space / Enter.</p><p id="button-feedback" role="status" aria-live="polite">Ready</p></aside>
     </section>
     <aside class="panel bench" aria-labelledby="sources-title">
@@ -270,6 +273,9 @@
   const phases = ["analog", "digital", "control", "rid"];
   const patterns = ["Black", "Bars", "Ramp", "Checkerboard", "Moving bar"];
   const profiles = { cyd: {name:"RockBase NM-CYD-C5",touch:true,led:true,click:true,vibe:true,sd:true,psram:true}, watch: {name:"Waveshare C5 Touch LCD 1.69",touch:true,voice:true,click:true,psram:true}, lcd147: {name:"Waveshare C5 LCD 1.47",led:true,sd:true} };
+  /* Keep in sync with firmware-src/.../scout_version.h — build.py rewrites these. */
+  const FW_VERSION = "1.28.4";
+  const FW_LABEL = "v" + FW_VERSION;
   const colors = {analog:"#ffd200",digital:"#ff7800",control:"#00e65a",rid:"#286eff"};
   const key = "signalscout-simulator-1.21";
   function load() {
@@ -686,6 +692,8 @@
     document.querySelector(".device-panel").setAttribute("aria-label","Simulated "+profile().name);
     updateGuide();
     $("orientation-note").textContent = (state.fullscreen ? "Landscape" : settings.orientation)+(settings.flipped?" · flipped":"");
+    if ($("device-fw")) $("device-fw").textContent = "Firmware " + FW_LABEL;
+    const hdr = document.getElementById("fw-header-version"); if (hdr) hdr.textContent = FW_VERSION;
     $("power-press").hidden = $("battery-controls").hidden = settings.board!=="watch";
     $("main-press").hidden = profile().touch === true;
     screen.dataset.mirrored = settings.mirrored;
@@ -701,7 +709,13 @@
       screen.innerHTML = `<div class="full">${video()}</div>`;
     } else {
       const title = page === "calibration" && state.calibration ? tools[state.calibration.kind] : page==="signal"?tools[state.signalKind]:titles[page];
-      const badge = page === "scan" && !state.editor ? `<span class="badge">${state.status}</span>` : page==="menu"?(settings.board==="watch"?button(state.battery+"%"+(state.charging?" ⚡":""),"open-battery",'class="badge" aria-label="Battery"'):`<span class="badge">v1.28.4</span>`):page==="alerts"&&settings.muted?'<span class="badge">MUTED</span>':"";
+      const fwBadge = `<span class="badge fw-version" title="Firmware version">${FW_LABEL}</span>`;
+      const badge = page === "scan" && !state.editor ? `<span class="badge">${state.status}</span>`
+        : page === "menu" ? (settings.board === "watch"
+            ? `${button(state.battery + "%" + (state.charging ? " ⚡" : ""), "open-battery", 'class="badge" aria-label="Battery"')}${fwBadge}`
+            : fwBadge)
+        : page === "alerts" && settings.muted ? '<span class="badge">MUTED</span>'
+        : page !== "scan" ? fwBadge : "";
       const header = `<div class="bar">${page === "menu" ? "" : button("Back", "back")}<h2>${title}</h2>${badge}</div>`;
       const pages = {
         menu, scan: scanner, settings: config, display: displaySettings, battery: batteryPage, alerts: alertsPage, calibration, log: signalLog,
