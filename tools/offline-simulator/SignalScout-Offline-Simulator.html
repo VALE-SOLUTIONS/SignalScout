@@ -701,7 +701,7 @@
       screen.innerHTML = `<div class="full">${video()}</div>`;
     } else {
       const title = page === "calibration" && state.calibration ? tools[state.calibration.kind] : page==="signal"?tools[state.signalKind]:titles[page];
-      const badge = page === "scan" && !state.editor ? `<span class="badge">${state.status}</span>` : page==="menu"?(settings.board==="watch"?button(state.battery+"%"+(state.charging?" ⚡":""),"open-battery",'class="badge" aria-label="Battery"'):`<span class="badge">v1.23.0</span>`):page==="alerts"&&settings.muted?'<span class="badge">MUTED</span>':"";
+      const badge = page === "scan" && !state.editor ? `<span class="badge">${state.status}</span>` : page==="menu"?(settings.board==="watch"?button(state.battery+"%"+(state.charging?" ⚡":""),"open-battery",'class="badge" aria-label="Battery"'):`<span class="badge">v1.28.4</span>`):page==="alerts"&&settings.muted?'<span class="badge">MUTED</span>':"";
       const header = `<div class="bar">${page === "menu" ? "" : button("Back", "back")}<h2>${title}</h2>${badge}</div>`;
       const pages = {
         menu, scan: scanner, settings: config, display: displaySettings, battery: batteryPage, alerts: alertsPage, calibration, log: signalLog,
