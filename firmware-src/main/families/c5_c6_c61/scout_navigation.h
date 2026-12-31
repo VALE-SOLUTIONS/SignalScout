@@ -31,9 +31,14 @@ static int scout_navigation(unsigned page,int x,int y,bool landscape) {
             if (x >= w/2+6) return second ? SCOUT_NAV_BENCH : SCOUT_NAV_SETTINGS;
         }
     } else {
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+        if (!landscape && (page==SCOUT_SCAN_PAGE || page==SCOUT_CONTROL || page==SCOUT_REMOTE_ID)) {
+            if(x>=WATCH_SAFE && x<WATCH_SAFE+WATCH_HEADER_BACK_W && y>=WATCH_HOME_HEAD_Y && y<WATCH_HOME_HEAD_Y+WATCH_HOME_HEAD_H)return SCOUT_NAV_MENU;
+        } else
+#endif
         if(x>=8 && x<66 && y>=6 && y<34)return SCOUT_NAV_MENU;
         if(page==SCOUT_SCAN_PAGE && x>=SCOUT_SPEC_X && x<w-SCOUT_SPEC_X &&
-           y>=SCOUT_SPEC_Y && y<SCOUT_SPEC_Y+SCOUT_SPEC_H)return SCOUT_NAV_SCAN_DISPLAY;
+           y>=SCOUT_SCAN_PLOT_Y(landscape) && y<SCOUT_SCAN_PLOT_Y(landscape)+SCOUT_SCAN_PLOT_H(landscape))return SCOUT_NAV_SCAN_DISPLAY;
         if(page==SCOUT_SETTINGS && card) {
             if(y>=SCOUT_START_PAGE_Y(landscape) && y<SCOUT_START_PAGE_Y(landscape)+SCOUT_SETTING_H &&
                (!landscape || x>=w/2+6)) return SCOUT_NAV_START_PAGE;
@@ -52,7 +57,7 @@ static int scout_navigation(unsigned page,int x,int y,bool landscape) {
             if(!landscape && y>=SCOUT_TEST_LED_PORTRAIT_Y &&
                y<SCOUT_TEST_LED_PORTRAIT_Y+SCOUT_SETTING_H)return SCOUT_NAV_LED_TEST;
         }
-        if((page==SCOUT_SCAN_PAGE || page==SCOUT_BENCH || page==SCOUT_SPECTRUM || page==SCOUT_SIGNAL_LOG) && y>=h-36 && y<h-4) {
+        if((page==SCOUT_SCAN_PAGE || page==SCOUT_BENCH || page==SCOUT_SPECTRUM || page==SCOUT_SIGNAL_LOG) && (page==SCOUT_SCAN_PAGE ? y>=SCOUT_SCAN_BUTTON_Y(landscape) && y<SCOUT_SCAN_BUTTON_Y(landscape)+SCOUT_SCAN_BUTTON_H(landscape) : y>=h-36 && y<h-4)) {
             if(x>=12 && x<w/2-6)return SCOUT_NAV_LEFT;
             if(x>=w/2+6 && x<w-12) {
                 if (page == SCOUT_SCAN_PAGE) {

@@ -23,6 +23,26 @@
 #define SCOUT_VIDEO_Y (SCOUT_SHORT ? 40 : cyd_landscape() ? 82 : 100)
 #define SCOUT_BUTTON_Y (cyd_height() - 36)
 #define SCOUT_BUTTON_H 32
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+#include "cyd_apostle.h"
+#define SCOUT_SCAN_PLOT_Y(landscape) ((landscape) ? SCOUT_SPEC_Y : WATCH_CONTENT_Y)
+#define SCOUT_SCAN_PLOT_H(landscape) ((landscape) ? SCOUT_SPEC_H : 23)
+#define SCOUT_SCAN_BUTTON_Y(landscape) ((landscape) ? CYD_W - 36 : WATCH_HOME_FOOT_Y)
+#define SCOUT_SCAN_BUTTON_H(landscape) ((landscape) ? SCOUT_BUTTON_H : WATCH_HOME_FOOT_H)
+#undef SCOUT_VIDEO_W
+#undef SCOUT_VIDEO_H
+#undef SCOUT_VIDEO_X
+#undef SCOUT_VIDEO_Y
+#define SCOUT_VIDEO_W (cyd_landscape() ? cyd_width() : 144)
+#define SCOUT_VIDEO_H (cyd_landscape() ? 118 : 108)
+#define SCOUT_VIDEO_X ((cyd_width() - SCOUT_VIDEO_W) / 2)
+#define SCOUT_VIDEO_Y (cyd_landscape() ? 82 : WATCH_CONTENT_Y + 45)
+#else
+#define SCOUT_SCAN_PLOT_Y(landscape) SCOUT_SPEC_Y
+#define SCOUT_SCAN_PLOT_H(landscape) SCOUT_SPEC_H
+#define SCOUT_SCAN_BUTTON_Y(landscape) (((landscape) ? CYD_W : CYD_H) - 36)
+#define SCOUT_SCAN_BUTTON_H(landscape) SCOUT_BUTTON_H
+#endif
 #define SCOUT_ARROW_W(landscape) ((landscape) ? 32 : 24)
 #define SCOUT_RESCAN_Y 44
 #define SCOUT_SETTING_H 32
@@ -42,8 +62,15 @@
 #define SCOUT_CAL_ROW_Y 48
 #define SCOUT_CAL_ROW_H 32
 #define SCOUT_CAL_ROW_PITCH 37
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY || CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
-/* Apostle-style setup lists (Display/Alerts/Calibration/…) on T-Display and 1.69 watch. */
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+/* 1.69 watch: rows sit between the shared chrome's status banner and footer
+ * (WATCH_CONTENT_Y = 76, WATCH_HOME_FOOT_Y = 238 in cyd_apostle.h). */
+#define SCOUT_SETUP_ROW_Y 76
+#define SCOUT_SETUP_FOOT_Y 238
+#define SCOUT_SETUP_ROW_PITCH_MAX 30
+#define SCOUT_SETUP_CHAMFER 6
+#elif CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+/* Apostle-style setup lists (Display/Alerts/Calibration/…) on T-Display. */
 #define SCOUT_SETUP_ROW_Y 100
 #define SCOUT_SETUP_FOOT_Y 258
 #define SCOUT_SETUP_ROW_PITCH_MAX 38
