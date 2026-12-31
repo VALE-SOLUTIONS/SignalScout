@@ -28,6 +28,18 @@
  * PARLIO path (VFMSRC 0, STRSRC 0, no PCAP/PRUN/PDIAG) on a board that has anything connected to those pins.
  */
 #pragma once
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY || CONFIG_CYD_C5_BOARD_LILYGO_T_DONGLE
+/* These boards do not have eight free pads. Use the internal dump engine. */
+static bool parlio_command(char *line) {
+    if (!strcmp(line, "STRSRC?")) reply("STRSRC 0 DUMP\n");
+    else if (!strcmp(line, "VFMSRC?")) reply("VFMSRC 0 DUMP\n");
+    else if (!strcmp(line, "STRSRC 0") || !strcmp(line, "VFMSRC 0")) reply("OK\n");
+    else if (!strncmp(line, "STRSRC ", 7) || !strncmp(line, "VFMSRC ", 7) ||
+             !strncmp(line, "VCDATA", 6)) reply("ERR board_no_parlio\n");
+    else return false;
+    return true;
+}
+#else
 #include "driver/parlio_rx.h"
 #include "driver/gpio.h"
 #include "esp_private/gpio.h"
@@ -804,3 +816,4 @@ static bool parlio_command(char *line) {
     }
     return false;
 }
+#endif

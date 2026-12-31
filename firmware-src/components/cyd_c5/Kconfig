@@ -22,6 +22,11 @@ menu "NM-CYD-C5 display"
                 ST7789V2 IPS panel at a 20-row offset (SCK 23, MOSI 7, CS 27, DC 24,
                 backlight 26), CST816S capacitive touch on I2C (SDA 8, SCL 9, INT 5)
                 with its reset on the TCA9554 expander. No RGB LED or TF card.
+        config CYD_C5_BOARD_LILYGO_T_DISPLAY
+            bool "LilyGO T-Display C5 (170x320, buttons)"
+
+        config CYD_C5_BOARD_LILYGO_T_DONGLE
+            bool "LilyGO T-Dongle C5 (80x160 ST7735, BOOT button)"
     endchoice
 
     config CYD_C5_BUZZER_GPIO
@@ -62,6 +67,7 @@ menu "NM-CYD-C5 display"
         int "Alert button GPIO (-1 = none)"
         range -1 28
         default 27 if CYD_C5_BOARD_WAVESHARE_LCD147
+        default 0 if CYD_C5_BOARD_LILYGO_T_DISPLAY
         default -1
         help
             An added push button, pressed = low (internal pull-up). Press = screen

@@ -22,17 +22,35 @@
 #define CLICK_CHANNEL LEDC_CHANNEL_0
 #define TEST_US 1000000LL    /* each colour of the test */
 
-static rmt_channel_handle_t channel;
-static rmt_encoder_handle_t encoder;
 static esp_timer_handle_t timer;
 static atomic_uint rates_now;   /* cyd_turn.h: flashes per second, 8 bits per kind */
 static atomic_uint pending_hits, pulse_mask;
 static atomic_bool receive_driven;
 static atomic_bool led_on = true, sound_on, test_requested;
+#if defined(CYD_PIN_LED_CLK)
+static void apa102_word(uint32_t word) {
+    for (uint32_t mask = UINT32_C(0x80000000); mask; mask >>= 1) {
+        gpio_set_level(CYD_PIN_LED, (word & mask) != 0);
+        gpio_set_level(CYD_PIN_LED_CLK, 1);
+        gpio_set_level(CYD_PIN_LED_CLK, 0);
+    }
+}
+
+static void apa102_colour(unsigned colour) {
+    /* Start, brightness plus BGR, then clocks to latch the single pixel. */
+    static const uint32_t bgr[] = {0x000000, 0x001820, 0x000820, 0x002000, 0x280000};
+    apa102_word(0);
+    apa102_word(UINT32_C(0xE8000000) | bgr[colour]);
+    apa102_word(UINT32_MAX);
+}
+#elif CYD_PIN_LED >= 0
+static rmt_channel_handle_t channel;
+static rmt_encoder_handle_t encoder;
 /* One immutable frame per colour (index = cyd_signal_t, 0 = off), GRB wire order. On the heap:
  * static data must end below the RF dump bank, and boards without PSRAM have bytes to spare there. */
 #define FRAME_SYMBOLS 25
 static rmt_symbol_word_t (*frames)[FRAME_SYMBOLS];
+#endif
 
 static int buzzer_pin = CONFIG_CYD_C5_BUZZER_GPIO, vibration_pin = CONFIG_CYD_C5_VIBRATION_GPIO;
 static bool codec_speaker = CYD_HAS_CODEC;
@@ -159,7 +177,9 @@ unsigned cyd_indicator_halo(int64_t *at_us) {
 
 static void tick(void *unused) {
     (void)unused;
+#if CYD_PIN_LED >= 0
     static int previous = -1;
+#endif
     static int64_t test_start;
     static unsigned flash, beep, beep_age, beep_base, beep_pack;
     static cyd_turn_t turn;
@@ -211,16 +231,33 @@ static void tick(void *unused) {
         else { tone(0); beep = 0; }
     }
     vib_step(new_flash);
+#if CYD_PIN_LED >= 0
     const int colour = led && flash ? (int)kind : 0;
+#ifdef CYD_PIN_LED_CLK
+    if (colour != previous) {
+        apa102_colour(colour);
+        previous = colour;
+    }
+#else
     if (!channel || colour == previous) return;
     const rmt_transmit_config_t cfg = {.flags.queue_nonblocking = 1};
     if (rmt_transmit(channel, encoder, frames[colour], sizeof(*frames), &cfg) == ESP_OK) previous = colour;
+#endif
+#else
+    (void)led;
+#endif
 }
 
 esp_err_t cyd_indicator_init(void) {
     if (timer) return ESP_OK;
     esp_err_t err = ESP_OK;
-#if CYD_PIN_LED >= 0
+#ifdef CYD_PIN_LED_CLK
+    const gpio_config_t pins = {.pin_bit_mask = (UINT64_C(1) << CYD_PIN_LED) | (UINT64_C(1) << CYD_PIN_LED_CLK),
+                                .mode = GPIO_MODE_OUTPUT};
+    if ((err = gpio_config(&pins)) != ESP_OK) return err;
+    gpio_set_level(CYD_PIN_LED_CLK, 0);
+    apa102_colour(0);
+#elif CYD_PIN_LED >= 0
     /* Moderate brightness: off, yellow (analog), orange (digital), green (control), blue (Remote ID). */
     static const uint32_t grb[CYD_SIGNAL_REMOTE_ID + 1] = {0, 0x182000, 0x082000, 0x200000, 0x000028};
     if (!frames && !(frames = malloc(sizeof(grb) / sizeof(grb[0]) * sizeof(*frames)))) return ESP_ERR_NO_MEM;
@@ -256,7 +293,7 @@ esp_err_t cyd_indicator_init(void) {
     if ((err = esp_timer_start_periodic(timer, 1000000 / TICK_HZ)) == ESP_OK) return ESP_OK;
     esp_timer_delete(timer); timer = NULL;
 disable:
-#if CYD_PIN_LED >= 0
+#if CYD_PIN_LED >= 0 && !defined(CYD_PIN_LED_CLK)
     rmt_disable(channel);
 fail:
     if (encoder) { rmt_del_encoder(encoder); encoder = NULL; }

@@ -386,3 +386,17 @@ No transmit or VTX-control path is included.
 - The 1.47-inch build passed and its app-only flash hash verified. Runtime
   diagnostics reported UI ready, advancing scans and zero capture errors.
   Physical flicker reduction still requires operator observation.
+
+## 2026-12-30 — LilyGO T-Display C5 and T-Dongle C5
+
+- Local `lilygo-c5-local` SignalScout 1.28.4 builds flashed both boards. USB
+  `SCOUT BOARD?`: COM58 `lilygo-t-display-c5 ready=1 lcd=170x320 touch=0`;
+  COM57 `lilygo-t-dongle-c5 ready=1 lcd=160x80 touch=0`. Both reported
+  `FPV_SCOUT 1.28.4` with scan passes and `errors=0`.
+- T-Display CST816S did not respond on I²C while the battery gauge did;
+  operator confirmed this unit is non-touch. Button/BOOT UI only.
+- Operator screen check: T-Display portrait UI readable and BOOT cycles pages /
+  short hold acts; T-Dongle shows four scan rows and short BOOT toggles the
+  screen.
+- Apostle portrait assets are embedded from
+  `firmware-src/components/cyd_c5/apostle/` (SVG sources + `art.bin`).

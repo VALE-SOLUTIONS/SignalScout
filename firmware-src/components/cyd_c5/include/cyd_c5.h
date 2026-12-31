@@ -19,14 +19,20 @@
 #include "esp_err.h"
 #include "sdkconfig.h"
 
-#if CONFIG_CYD_C5_BOARD_WAVESHARE_LCD147
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DONGLE
+#define CYD_W 80
+#define CYD_H 160
+#elif CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+#define CYD_W 170
+#define CYD_H 320
+#elif CONFIG_CYD_C5_BOARD_WAVESHARE_LCD147
 #define CYD_W 172
-#else
+#define CYD_H 320
+#elif CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
 #define CYD_W 240
-#endif
-#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
 #define CYD_H 280
 #else
+#define CYD_W 240
 #define CYD_H 320
 #endif
 #define CYD_MAX_W CYD_H
@@ -86,6 +92,45 @@ static inline int cyd_height(void) { return cyd_landscape() ? CYD_W : CYD_H; }
 #define CYD_LCD_X_GAP  0
 #define CYD_LCD_Y_GAP  20     /* panel rows 20..299 of the ST7789's 320 */
 #define CYD_LCD_INVERT 1
+#elif CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+#define CYD_PIN_SCK     7
+#define CYD_PIN_MOSI    9
+#define CYD_PIN_MISO    (-1)
+#define CYD_PIN_SD_MISO CYD_PIN_MISO
+#define CYD_PIN_LCD_CS  26
+#define CYD_PIN_LCD_DC  8
+#define CYD_PIN_LCD_RST 23
+#define CYD_PIN_BL      25
+#define CYD_PIN_TP_CS   (-1)
+#define CYD_PIN_TP_IRQ  (-1)
+#define CYD_PIN_SD_CS   (-1)
+#define CYD_PIN_LED     (-1)
+#define CYD_PIN_BOOT    28
+#define CYD_LCD_X_GAP   35
+#define CYD_LCD_Y_GAP   0
+#define CYD_LCD_INVERT  1
+#define CYD_LCD_BGR     0x08
+#elif CONFIG_CYD_C5_BOARD_LILYGO_T_DONGLE
+#define CYD_PIN_SCK     6
+#define CYD_PIN_MOSI    2
+#define CYD_PIN_MISO    7
+#define CYD_PIN_SD_MISO CYD_PIN_MISO
+#define CYD_PIN_LCD_CS  10
+#define CYD_PIN_LCD_DC  3
+#define CYD_PIN_LCD_RST 1
+#define CYD_PIN_BL      0
+#define CYD_PIN_TP_CS   (-1)
+#define CYD_PIN_TP_IRQ  (-1)
+#define CYD_PIN_SD_CS   23
+#define CYD_PIN_LED     5
+#define CYD_PIN_LED_CLK 4
+#define CYD_PIN_BOOT    28
+#define CYD_LCD_X_GAP   26
+#define CYD_LCD_Y_GAP   1
+#define CYD_LCD_INVERT  1
+#define CYD_LCD_BGR     0x08
+#define CYD_BL_ACTIVE   0
+#define CYD_LCD_HZ     (20 * 1000 * 1000)
 #else
 #define CYD_PIN_SCK   6
 #define CYD_PIN_MOSI  7
@@ -103,6 +148,12 @@ static inline int cyd_height(void) { return cyd_landscape() ? CYD_W : CYD_H; }
 #define CYD_LCD_X_GAP 0
 #define CYD_LCD_Y_GAP 0
 #define CYD_LCD_INVERT 0
+#endif
+#ifndef CYD_LCD_BGR
+#define CYD_LCD_BGR 0
+#endif
+#ifndef CYD_BL_ACTIVE
+#define CYD_BL_ACTIVE 1
 #endif
 #ifndef CYD_TOUCH_I2C
 #define CYD_TOUCH_I2C 0
