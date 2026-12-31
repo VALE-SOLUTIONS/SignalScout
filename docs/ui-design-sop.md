@@ -151,7 +151,7 @@ Clicks and edge/threat flash track **live RF only**:
 
 ## Simulator parity
 
-See the [interactive theme preview](previews/signalscout-themes.html) for Classic Clean, Apostle, Phosphor (White, Green, Amber), and Cyberpunk. Open the HTML file in a browser to compare Home, Analog Video, and Settings. This preview does not change the configurator or firmware.
+See the [interactive theme preview](previews/signalscout-themes.html) for Classic Clean, Apostle, Phosphor (White, Green, Amber), and Cyberpunk. Open the HTML file in a browser to compare Home, Analog Video, and Settings. The Configurator’s **Themes** menu applies these styles to the simulator screen. The choice stays in the browser and is not written to the device. Keep both installer builds on the shared template.
 
 - One source: `tools/offline-simulator/SignalScout-Offline-Simulator.html`
 - Watch Apostle in sim = **HTML/CSS** chrome, not PNG embeds (unless real screenshots are requested)

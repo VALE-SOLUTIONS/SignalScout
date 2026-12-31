@@ -107,6 +107,25 @@
     <section id="panel-configurator" class="panel" role="tabpanel" aria-labelledby="tab-configurator" hidden>
       <h2>What is fitted to your board</h2>
       <div id="options"></div>
+      <section class="separator" aria-labelledby="themes-heading">
+        <h2 id="themes-heading">Themes</h2>
+        <p class="note">Changes the Simulator screen only. Not written to the board.</p>
+        <label for="preview-theme">Theme</label>
+          <select id="preview-theme" name="preview-theme">
+            <option value="classic">Classic Clean (Chrome OG)</option>
+            <option value="apostle">Apostle</option>
+            <option value="phosphor">Phosphor</option>
+            <option value="cyberpunk">Cyberpunk</option>
+          </select>
+          <div id="preview-tone-field" hidden>
+            <label for="preview-tone">Phosphor color</label>
+            <select id="preview-tone" name="preview-tone">
+              <option value="green">Green</option>
+              <option value="white">White</option>
+              <option value="amber">Amber</option>
+            </select>
+          </div>
+      </section>
       <p class="status" id="config-status" role="status" aria-live="polite">Choose a board above to see its options.</p>
     </section>
     <div class="layout" id="panel-flasher" role="tabpanel" aria-labelledby="tab-flasher" hidden>
@@ -273,6 +292,26 @@
       }).join(" · ");
     }
 
+    const previewThemeKey = "signalscout-preview-theme";
+    function syncThemeControls() {
+      get("preview-tone-field").hidden = get("preview-theme").value !== "phosphor";
+    }
+    try {
+      const saved = JSON.parse(localStorage.getItem(previewThemeKey)) || {};
+      for (const [id, value] of [["preview-theme", saved.theme], ["preview-tone", saved.tone]]) {
+        const select = get(id);
+        if (Array.from(select.options).some(option => option.value === value)) select.value = value;
+      }
+    } catch { /* Defaults are usable when storage is blocked. */ }
+    syncThemeControls();
+    for (const id of ["preview-theme", "preview-tone"]) get(id).addEventListener("change", () => {
+      syncThemeControls();
+      try {
+        localStorage.setItem(previewThemeKey, JSON.stringify({theme: get("preview-theme").value, tone: get("preview-tone").value}));
+      } catch { /* Still applied for this visit. */ }
+      updateSimulator();
+    });
+
     let simulatorReady = false;
     function updateSimulator() {
       const id = get("board").value, board = optionBoards[id];
@@ -280,13 +319,15 @@
       get("simulator-note").textContent = id && !board
         ? "This board has no screen to simulate. Use the Flasher section to install it."
         : "Try the controls with demo signals. It follows the board above and your Configurator choices. No hardware needed.";
-      if (!simulatorReady || !board) return;
-      const choice = choices[id], parts = {};
+      if (!simulatorReady || (id && !board)) return;
+      const choice = choices[id] || {}, parts = {};
       if (choice.speaker) parts.speaker = choice.speaker === "yes";
       if (choice.motor) parts.motor = choice.motor === "yes";
       if (choice.addon) parts.addon = choice.addon;
       if (validCapacity(choice.battery)) parts.mah = Number(choice.battery);
-      get("simulator-frame").contentWindow.postMessage({ scoutConfig: { board: board.simulator, parts } }, "*");
+      get("simulator-frame").contentWindow.postMessage({ scoutConfig: {
+        board: board?.simulator, parts, theme: get("preview-theme").value, tone: get("preview-tone").value
+      } }, "*");
     }
     window.addEventListener("message", event => {
       if (event.source !== get("simulator-frame").contentWindow || !event.data?.scout) return;
