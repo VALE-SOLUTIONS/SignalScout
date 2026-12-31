@@ -20,7 +20,7 @@ static bool scout_log_store(const scout_log_t *data) {
     nvs_handle_t nvs;
     esp_err_t err = nvs_open("cyd", NVS_READWRITE, &nvs);
     if (err == ESP_OK) {
-        err = nvs_set_blob(nvs, "signal_log_v1", data, sizeof(*data));
+        err = nvs_set_blob(nvs, "signal_log_v2", data, sizeof(*data));
         if (err == ESP_OK) err = nvs_commit(nvs);
         nvs_close(nvs);
     }
@@ -28,19 +28,39 @@ static bool scout_log_store(const scout_log_t *data) {
     return !scout_log_fault;
 }
 
+static bool scout_log_validate(const scout_log_t *saved) {
+    if (!saved->run || saved->profile_count > SCOUT_LOG_PROFILE_CAP) return false;
+    if (saved->mode > SCOUT_LOG_MODE_SIGNAL) return false;
+    for (unsigned i = 0; i < saved->profile_count; ++i) {
+        if (saved->profiles[i].kind >= sizeof(scout_log_names) / sizeof(scout_log_names[0])) return false;
+        if (saved->profiles[i].open_interval != SCOUT_LOG_NONE &&
+            saved->profiles[i].open_interval >= SCOUT_LOG_INTERVAL_CAP) return false;
+    }
+    for (unsigned i = 0; i < SCOUT_LOG_INTERVAL_CAP; ++i) {
+        const uint8_t p = saved->intervals[i].profile;
+        if (p != SCOUT_LOG_NONE && p >= saved->profile_count) return false;
+    }
+    return true;
+}
+
 static void scout_log_load(void) {
     nvs_handle_t nvs;
-    if (nvs_open("cyd", NVS_READONLY, &nvs) != ESP_OK) return;
+    if (nvs_open("cyd", NVS_READONLY, &nvs) != ESP_OK) {
+        scout_log_reset_intervals();
+        return;
+    }
     scout_log_t saved;
     size_t size = sizeof(saved);
-    const esp_err_t err = nvs_get_blob(nvs, "signal_log_v1", &saved, &size);
+    const esp_err_t err = nvs_get_blob(nvs, "signal_log_v2", &saved, &size);
     nvs_close(nvs);
-    if (err != ESP_OK || size != sizeof(saved) || !saved.run || saved.count > SCOUT_LOG_CAPACITY) return;
-    for (unsigned i = 0; i < saved.count; ++i)
-        if (saved.entries[i].kind >= sizeof(scout_log_names) / sizeof(scout_log_names[0])) return;
+    if (err != ESP_OK || size != sizeof(saved) || !scout_log_validate(&saved)) {
+        scout_log_reset_intervals();
+        return;
+    }
     scout_log = saved;
+    scout_log_intervals_ready = true;
     scout_log.run++;
-    scout_log_dirty = scout_log.count != 0;
+    scout_log_dirty = scout_log.profile_count != 0;
     scout_log_urgent = scout_log_dirty;
 }
 
@@ -53,10 +73,13 @@ static void scout_log_checkpoint(int64_t now) {
 }
 
 static bool scout_log_clear(void) {
-    const scout_log_t empty = {.run=scout_log.run};
+    const uint8_t mode = scout_log.mode;
+    scout_log_t empty = {.run=scout_log.run, .mode=mode};
+    for (unsigned i = 0; i < SCOUT_LOG_INTERVAL_CAP; i++) empty.intervals[i].profile = SCOUT_LOG_NONE;
     if (!scout_log_store(&empty)) return false;
     scout_log = empty;
-    scout_log_dirty = scout_log_urgent = false;
+    scout_log_intervals_ready = true;
+    scout_log_dirty = scout_log_urgent = scout_log_overflow = false;
     return true;
 }
 
@@ -66,23 +89,23 @@ static bool scout_log_path_absent(const char *path) {
     return stat(path,&info) != 0 && errno == ENOENT;
 }
 
-static int scout_log_csv_row(char *line, size_t capacity, const scout_log_entry_t *entry) {
+static int scout_log_csv_row(char *line, size_t capacity, const scout_log_profile_t *entry) {
     char mhz[8] = "", level[16] = "", loss[30] = ",";
     if (entry->mhz) snprintf(mhz,sizeof(mhz),"%u",entry->mhz);
     if (entry->strength != SCOUT_LOG_NO_LEVEL) snprintf(level,sizeof(level),"%ld",(long)entry->strength);
-    if (entry->lost_run) snprintf(loss,sizeof(loss),"%lu,%lu",(unsigned long)entry->lost_run,(unsigned long)entry->lost_seconds);
+    if (entry->last_end.run) snprintf(loss,sizeof(loss),"%lu,%lu",(unsigned long)entry->last_end.run,(unsigned long)entry->last_end.seconds);
     char first[32], seen[32], lost[32];
-    clock_iso(&scout_clock,clock_at(&scout_clock,entry->first_run,entry->first_seconds),first);
-    clock_iso(&scout_clock,clock_at(&scout_clock,entry->seen_run,entry->seen_seconds),seen);
-    clock_iso(&scout_clock,clock_at(&scout_clock,entry->lost_run,entry->lost_seconds),lost);
+    clock_iso(&scout_clock,clock_at(&scout_clock,entry->first.run,entry->first.seconds),first);
+    clock_iso(&scout_clock,clock_at(&scout_clock,entry->last_start.run,entry->last_start.seconds),seen);
+    clock_iso(&scout_clock,clock_at(&scout_clock,entry->last_end.run,entry->last_end.seconds),lost);
     return snprintf(line,capacity,"%s,%s,%s,%s,%s,%lu,%lu,%lu,%lu,%s,%s,%s,%s\r\n",
         scout_log_names[entry->kind],scout_log_band(entry->kind,entry->mhz),mhz,level,
-        level[0] ? scout_log_strength_unit(entry->kind) : "",(unsigned long)entry->first_run,
-        (unsigned long)entry->first_seconds,(unsigned long)entry->seen_run,(unsigned long)entry->seen_seconds,loss,first,seen,lost);
+        level[0] ? scout_log_strength_unit(entry->kind) : "",(unsigned long)entry->first.run,
+        (unsigned long)entry->first.seconds,(unsigned long)entry->last_start.run,(unsigned long)entry->last_start.seconds,loss,first,seen,lost);
 }
 
 static esp_err_t scout_log_export(const char *root, void *context) {
-    static const char header[] = "Signal,Band,MHz,Strength,Unit,First boot,First seconds,Last boot,Last seconds,Lost boot,Lost seconds,First time,Last time,Lost time\r\n";
+    static const char header[] = "Signal,Band,MHz,Strength,Unit,First boot,First seconds,LastDetectStart boot,LastDetectStart seconds,LastDetectEnd boot,LastDetectEnd seconds,First time,LastDetectStart time,LastDetectEnd time\r\n";
     char *name = context;
     char archive[64], temporary[64], rid_archive[64], rid_temporary[64];
     unsigned file_number;
@@ -101,9 +124,9 @@ static esp_err_t scout_log_export(const char *root, void *context) {
     FILE *file = fdopen(fd,"wb");
     bool ok = file && fputs(header,file) >= 0;
     char line[280], readback[280];
-    for (unsigned i = 0; ok && i < scout_log.count; ++i) {
-        const int len = scout_log_csv_row(line,sizeof(line),&scout_log.entries[i]);
-        ok = len > 0 && len < sizeof(line) && fputs(line,file) >= 0;
+    for (unsigned i = 0; ok && i < scout_log.profile_count; ++i) {
+        const int len = scout_log_csv_row(line,sizeof(line),&scout_log.profiles[i]);
+        ok = len > 0 && len < (int)sizeof(line) && fputs(line,file) >= 0;
     }
     if (file) {
         ok = ok && fflush(file) == 0 && fsync(fd) == 0;
@@ -112,8 +135,8 @@ static esp_err_t scout_log_export(const char *root, void *context) {
     if (ok) {
         file = fopen(temporary,"rb");
         ok = file && fgets(readback,sizeof(readback),file) && !strcmp(readback,header);
-        for (unsigned i = 0; ok && i < scout_log.count; ++i) {
-            scout_log_csv_row(line,sizeof(line),&scout_log.entries[i]);
+        for (unsigned i = 0; ok && i < scout_log.profile_count; ++i) {
+            scout_log_csv_row(line,sizeof(line),&scout_log.profiles[i]);
             ok = fgets(readback,sizeof(readback),file) && !strcmp(readback,line);
         }
         if (file) {

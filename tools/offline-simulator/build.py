@@ -16,6 +16,13 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = Path(__file__).with_name('SignalScout-Offline-Simulator.html')
 
+def firmware_version():
+    text = (ROOT / 'firmware-src/main/families/c5_c6_c61/scout_version.h').read_text(encoding='utf-8')
+    match = re.search(r'#define\s+SCOUT_BUILD_VERSION\s+"([^"]+)"', text)
+    if not match:
+        raise ValueError('SCOUT_BUILD_VERSION missing from scout_version.h')
+    return match.group(1)
+
 
 def versioned_names(version):
     return f'SignalScout-{version}-Offline-Flasher.html', f'SignalScout-{version}-Offline-Simulator.html'
@@ -28,6 +35,10 @@ def digest(raw):
 def offline_page():
     """The self-contained simulator, with the firmware's voice clips."""
     offline = SOURCE.read_text(encoding='utf-8')
+    version = firmware_version()
+    offline, n = re.subn(r'const FW_VERSION = "[^"]*";', f'const FW_VERSION = "{version}";', offline, count=1)
+    if n != 1:
+        raise ValueError('FW_VERSION constant missing from simulator HTML')
     assert offline.count('<!-- ONLINE_DOWNLOAD -->') == 1
     voice = ROOT/'firmware-src/components/cyd_c5'
     data = (voice/'voice/voice.bin').read_bytes()
@@ -75,7 +86,7 @@ def build(site):
     (site/files[0]).write_text(online, encoding='utf-8', newline='\n')
     (site/files[1]).write_text(offline, encoding='utf-8', newline='\n')
     (site/files[2]).write_text(offline, encoding='utf-8', newline='\n')
-    manifest = {'uiVersion':'1.23.0', 'description':'Interactive demo; no RF or hardware connection.',
+    manifest = {'uiVersion': firmware_version(), 'description':'Interactive demo; no RF or hardware connection.',
                 'voiceSha256':digest(data),
                 'releaseIndexSha256':digest(original_index.read_bytes()),
                 'sourceRef':subprocess.check_output(['git','rev-parse','HEAD'], cwd=ROOT, text=True).strip(),

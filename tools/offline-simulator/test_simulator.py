@@ -84,7 +84,7 @@ def run(site, screenshots=None):
                 page.on('request', lambda request:requests.append(request.url))
                 page.goto(url)
                 expect(page.locator('#screen[data-page=menu]')).to_be_visible()
-                expect(page.locator('header .sub')).to_contain_text('1.23.0')
+                expect(page.locator('header .sub')).to_contain_text('1.28.4')
                 expect(page.locator('[data-action=open-alerts]')).to_have_text('Alerts')
                 assert page.locator('[data-action=open-bench]').count()==0
                 # Default CYD preview must actually emit samples with clicks still Off.
