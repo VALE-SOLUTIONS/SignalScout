@@ -1648,6 +1648,7 @@ static void scout_input(void) {
             scout.spectrum_held = false;
             scout.spectrum_ever = (scout_peak_t){0};
             scout.spectrum_pick = -1;
+            scout.waterfall_head = scout.waterfall_count = 0;
             scout.dirty = true;
         }
         if (!dongle_band_armed)
@@ -3508,7 +3509,7 @@ static void scout_draw_spectrum_page(int64_t now) {
     return;
 #endif
 #if CONFIG_CYD_C5_BOARD_LILYGO_T_DONGLE
-    /* 160x80 landscape: filled wave plot; BOOT hold toggles 2.4/5.8 (5.8 default). */
+    /* 160x80 landscape: waterfall spectrum; BOOT hold toggles 2.4/5.8 (5.8 default). */
     const bool band24 = scout.spectrum_24;
     const int width = cyd_width(), height = cyd_height();
     const int plot_x = 4, plot_y = 14, plot_w = width - 8, plot_h = height - plot_y - 16;
@@ -3522,7 +3523,7 @@ static void scout_draw_spectrum_page(int64_t now) {
     const bool buffered = refresh && cyd_frame_begin();
     if (refresh) {
         cyd_fill(0, 0, width, height, bg);
-        cyd_label(4, 2, "Spectrum", white, bg, CYD_FONT_SMALL);
+        cyd_label(4, 2, "Waterfall", white, bg, CYD_FONT_SMALL);
         cyd_label(width - 4 - cyd_label_width(title, CYD_FONT_SMALL), 2, title, teal, bg, CYD_FONT_SMALL);
         cyd_label(4, height - 12, band24 ? "2.40" : "5.36", muted, bg, CYD_FONT_SMALL);
         const char *hi = band24 ? "2.49" : "5.95";
@@ -3530,7 +3531,12 @@ static void scout_draw_spectrum_page(int64_t now) {
         const char *mid = band24 ? "2.4 GHz" : "5.8 GHz";
         cyd_label((width - cyd_label_width(mid, CYD_FONT_SMALL)) / 2, height - 12, mid, white, bg, CYD_FONT_SMALL);
     }
-    scout_spectrum_draw_at(plot_x, plot_y, plot_w, plot_h, NULL);
+    if (scout.waterfall)
+        scout_waterfall_draw_at(plot_x, plot_y, plot_w, plot_h, NULL);
+    else {
+        cyd_fill(plot_x, plot_y, plot_w, plot_h, CYD_RGB(8,12,16));
+        cyd_label(plot_x + 4, plot_y + plot_h / 2 - 4, "No waterfall mem", muted, CYD_RGB(8,12,16), CYD_FONT_SMALL);
+    }
     if (buffered) cyd_frame_end(0, 0);
     scout.last_draw = now;
     scout.dirty = false;
