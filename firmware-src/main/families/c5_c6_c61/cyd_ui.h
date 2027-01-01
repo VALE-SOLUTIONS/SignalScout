@@ -10,6 +10,9 @@
 #include "scout_version.h"
 #include "fpv_scan.h"
 #include "scout_video.h"
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+#include "scout_shots.h"
+#endif
 #include "scout_spectrum.h"
 #include "scout_sightings.h"
 #include "scout_hunt.h"
@@ -210,7 +213,15 @@ static SCOUT_ALERT_RAM uint32_t scout_digital_probes, scout_digital_timing_hits,
 static uint16_t scout_digital_hit_mhz;
 static uint8_t scout_digital_hit_kind;
 /* Warning memory is deliberately separate from the live receive indicators. RAM only. */
-static SCOUT_ALERT_RAM struct { char label[44]; unsigned kind; int64_t at; } scout_warning;
+static SCOUT_ALERT_RAM struct { char label[44]; unsigned kind; int64_t at; unsigned level, key; bool model; } scout_warning;
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+static bool scout_nerv_active(int64_t now);
+static int scout_nerv_y(void);
+static bool scout_nerv_showing(int64_t now);
+static void scout_watch_signal_bars(int64_t now, uint16_t bg);
+static void scout_watch_signal_detail(void);
+enum { SCOUT_NERV_H = 34, SCOUT_NERV_X = 8 };
+#endif
 static void scout_warning_ack(void);
 static void scout_warning_text(char *out, size_t size, int64_t now) {
     if (!scout_warning.at) { out[0] = 0; return; }
@@ -551,10 +562,16 @@ static void scout_open_page(unsigned page) {
     else if (scout.page == SCOUT_REMOTE_ID || scout.page == SCOUT_SIGNAL_CAL ||
         (from_menu && page != SCOUT_REMOTE_ID)) scout_rid_stop();
     if (scout.page == SCOUT_SIGNAL_CAL || page == SCOUT_SIGNAL_CAL) scout_cal_clear();
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    const bool same_screen = (scout.page == SCOUT_MENU || scout.page == SCOUT_SCAN_PAGE) &&
+                             (page == SCOUT_MENU || page == SCOUT_SCAN_PAGE);
+#else
+    const bool same_screen = false;
     if (scout.page == SCOUT_SPECTRUM || scout.page == SCOUT_SCAN_PAGE || scout.page == SCOUT_CONTROL) {
         free(scout.waterfall);
         scout.waterfall = NULL;
     }
+#endif
     scout.page = page;
     scout.video_full = false;
     scout_alert_advanced = false;   /* Alerts opens on its presets */
@@ -573,8 +590,8 @@ static void scout_open_page(unsigned page) {
     scout.spectrum_ever = (scout_peak_t){0};
     scout.spectrum_pick = -1;
     scout_hunt_stop();
-    scout.waterfall_head = scout.waterfall_count = 0;
-    if (page == SCOUT_SPECTRUM || page == SCOUT_SCAN_PAGE || page == SCOUT_CONTROL)
+    if (!same_screen) scout.waterfall_head = scout.waterfall_count = 0;
+    if (!scout.waterfall && (page == SCOUT_SPECTRUM || page == SCOUT_SCAN_PAGE || page == SCOUT_CONTROL))
         scout.waterfall = heap_caps_malloc(SCOUT_SPEC_W * SCOUT_WATERFALL_ROWS, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!scout.waterfall && page == SCOUT_SCAN_PAGE) scout.scan_waterfall = false;
     scout.spectrum_step = 0;
@@ -769,6 +786,9 @@ static void scout_navigation_action(int action) {
         break;
     }
     case SCOUT_NAV_SIGNALS: scout_profile_open_signals(); break;
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    case SCOUT_NAV_SIGNAL_DETAIL: scout_watch_signal_detail(); break;
+#endif
     case SCOUT_NAV_LIVE_VIDEO:   /* Home: straight to the analog video display (Back returns to Home); an empty slot opens the Spectrum */
 #if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
         scout_open_video_result(false);   /* the watch always shows the button */
@@ -841,7 +861,11 @@ static void scout_navigation_action(int action) {
         else scout_button(cyd_width());
         break;
     case SCOUT_NAV_CHANNEL_CENTER:
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+        if (true) {
+#else
         if (scout.manual) {
+#endif
             scout.tuner_open = true;
             scout.tuner_direct = scout.manual_mhz != 0;
             scout.tuner_mhz = 0;
@@ -958,6 +982,18 @@ static void scout_log_input(int x, int y) {
     }
 }
 
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+static char scout_shot_note[32];
+static int64_t scout_shot_note_until, scout_full_tap_at;   /* a full-screen tap waiting for a second one */
+static void scout_shot_take(void) {
+    const uint32_t seq = scout_shot_save(scout_current_channel().mhz);
+    if (seq) snprintf(scout_shot_note, sizeof(scout_shot_note), "SCREENSHOT %lu SAVED", (unsigned long)seq);
+    else strcpy(scout_shot_note, "SCREENSHOT FAILED");
+    printf("SCOUT SHOT saved=%lu\n", (unsigned long)seq);
+    scout_shot_note_until = esp_timer_get_time() + 2000000;
+    scout_video_invalidate();
+}
+#endif
 static void scout_toggle_fullscreen(void) {
     scout_full_set(scout.video_full ? SCOUT_FULL_NONE : SCOUT_FULL_VIDEO);
 }
@@ -1113,6 +1149,10 @@ static void scout_cycle_page(bool forward) {
     for (unsigned i = 0; i < SCOUT_BOOT_CYCLE_COUNT; ++i)
         if (scout_boot_cycle[i].page == scout.page)
             next = (i + (forward ? 1 : SCOUT_BOOT_CYCLE_COUNT - 1)) % SCOUT_BOOT_CYCLE_COUNT;
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    if (scout_boot_cycle[next].page == SCOUT_SCAN_PAGE)   /* video lives on the main screen */
+        next = (next + (forward ? 1 : SCOUT_BOOT_CYCLE_COUNT - 1)) % SCOUT_BOOT_CYCLE_COUNT;
+#endif
     scout_navigation_action(scout_boot_cycle[next].action);
     scout.dirty = true;
 }
@@ -1387,12 +1427,23 @@ static void scout_manual_log_tick(int64_t now) {
 static void scout_input(void) {
     int x, y;
     bool down = scout_touch_gate(cyd_touch(&x, &y), &x, &y);   /* taps on release; 1.5 s hold = mute; dark screen rules */
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    const bool on_warning = y >= scout_nerv_y() && y < scout_nerv_y() + SCOUT_NERV_H;
+#else
+    const bool on_warning = (scout.page == SCOUT_MENU && y >= (SCOUT_SHORT ? 6 : 30) && y < (SCOUT_SHORT ? 32 : 53)) ||
+        (scout.page != SCOUT_MENU && x >= (CYD_PIN_TP_IRQ >= 0 ? 72 : 8) && y >= 6 && y < 34);
+#endif
     if (down && !scout_swipe && scout_warning.at && !scout_full_view && !scout.video_full && !scout.tuner_open && scout.page != SCOUT_BENCH &&
-        ((scout.page == SCOUT_MENU && y >= (SCOUT_SHORT ? 6 : 30) && y < (SCOUT_SHORT ? 32 : 53)) ||
-         (scout.page != SCOUT_MENU && x >= (CYD_PIN_TP_IRQ >= 0 ? 72 : 8) && y >= 6 && y < 34))) {
+        on_warning) {
         scout_warning_ack();
         return;
     }
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    if (scout_full_tap_at && esp_timer_get_time() - scout_full_tap_at >= SCOUT_DOUBLE_TAP_US) {
+        scout_full_tap_at = 0;
+        if (scout_full_view == SCOUT_FULL_VIDEO) scout_full_set(SCOUT_FULL_NONE);
+    }
+#endif
     if (scout_plot_tap_at && esp_timer_get_time() - scout_plot_tap_at >= SCOUT_DOUBLE_TAP_US) {
         scout_plot_tap_at = 0;   /* no second tap: it was a single one */
         if (scout.page == SCOUT_SCAN_PAGE && !scout_full_view) scout_navigation_action(SCOUT_NAV_SCAN_DISPLAY);
@@ -1506,6 +1557,15 @@ static void scout_input(void) {
         scout_cal_input(x,y);
     } else if (down && !scout.touching && scout.page == SCOUT_SCAN_PAGE &&
         (scout_full_view || (scout.video_live && y >= SCOUT_VIDEO_Y && y < SCOUT_VIDEO_Y + SCOUT_VIDEO_H))) {
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+        if (scout_full_view == SCOUT_FULL_VIDEO) {   /* two taps: screenshot; one (once no second follows): back */
+            const int64_t now = esp_timer_get_time();
+            if (scout_full_tap_at && now - scout_full_tap_at < SCOUT_DOUBLE_TAP_US) {
+                scout_full_tap_at = 0;
+                scout_shot_take();
+            } else scout_full_tap_at = now;
+        } else
+#endif
         scout_full_set(scout_full_view ? SCOUT_FULL_NONE : SCOUT_FULL_VIDEO);   /* video tap: full video; any full view: back */
     } else if (down && !scout.touching) {
         const bool single = scout.page == SCOUT_SCAN_PAGE && scout_single_scan_action();
@@ -1765,6 +1825,10 @@ static int scout_marker_x(int width) {
     return (bin * (width - 1) + (SCOUT_SPEC_W - 1) / 2) / (SCOUT_SPEC_W - 1);
 }
 static void scout_plot_label(uint16_t *row, int y, int width, const char *view) {
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    (void)row;(void)y;(void)width;(void)view;
+    return;
+#endif
     if (!view || y < 3 || y >= 21) return;
     const int box = cyd_label_width(view, CYD_FONT_SMALL) + 10;
     const int left = width - box - 3, line = y - 3;
@@ -1828,7 +1892,11 @@ static void scout_waterfall_draw_at(int x0, int y, int width, int height, const 
             for (int x = 0; x < width; x++) {
                 const unsigned value = values ? values[x * SCOUT_SPEC_W / width] : 0;
                 pixels[r * width + x] = view && x == marker && (top + r) % 4 < 2 ?
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+                    CYD_RGB(255,192,96) : CYD_RGB(7+value*248/255, 11+value*173/255, 9+value*37/255);   /* background to amber */
+#else
                     CYD_RGB(255,192,96) : CYD_RGB(6+value/2, 12+value*3/4, 22+value/2);
+#endif
             }
             scout_plot_label(pixels + r * width, top + r, width, view);
         }
@@ -1846,6 +1914,14 @@ static void scout_draw_scan_plot(void) {
         return;
     }
     if (scout.video_full || SCOUT_SHORT) return;   /* short screens give its rows to the video */
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    if (!scout_nerv_showing(esp_timer_get_time())) {
+        if (scout.scan_waterfall) scout_waterfall_draw(SCOUT_SPEC_Y, SCOUT_WATCH_PLOT_H, "Waterfall");
+        else scout_spectrum_draw(SCOUT_WATCH_PLOT_H, "Sweep");
+    }
+    scout.scan_plot_dirty = false;
+    return;
+#endif
     if (scout.scan_waterfall) scout_waterfall_draw(SCOUT_SPEC_Y, SCOUT_SPEC_H, "Waterfall");
     else scout_spectrum_draw(SCOUT_SPEC_H, "Sweep");
     scout.scan_plot_dirty = false;
@@ -2003,6 +2079,23 @@ static void scout_spectrum_step(int64_t now) {
     if (!err && scout.page != SCOUT_SIGNAL_CAL)
         for (unsigned x = 0; x < SCOUT_SPEC_W; x++)
             if (scout_cold.spectrum_work[x] != INT16_MIN) scout.spectrum_plot[x] = scout_cold.spectrum_work[x];
+    if (!err && scout.page != SCOUT_SIGNAL_CAL) {
+        static int64_t row_at;
+        if (!scout.waterfall)
+            scout.waterfall = heap_caps_malloc(SCOUT_SPEC_W * SCOUT_WATERFALL_ROWS, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (scout.waterfall && now - row_at >= 150000) {
+            row_at = now;
+            uint8_t *line = scout.waterfall + scout.waterfall_head * SCOUT_SPEC_W;
+            for (unsigned x = 0; x < SCOUT_SPEC_W; x++) {
+                const int32_t level = scout.spectrum_plot[x] == INT16_MIN ? 0 :
+                    (scout.spectrum_plot[x] - scout.floor_est) * 255 / 5000;
+                line[x] = level < 0 ? 0 : level > 255 ? 255 : (uint8_t)level;
+            }
+            scout.waterfall_head = (scout.waterfall_head + 1) % SCOUT_WATERFALL_ROWS;
+            if (scout.waterfall_count < SCOUT_WATERFALL_ROWS) scout.waterfall_count++;
+            scout.scan_plot_dirty = true;
+        }
+    }
 #endif
     frequency_mhz=saved_freq; rx_channel_mode=saved_mode;
     rx_analog_filter=saved_filter; rx_ready=false; prepare_rx();
@@ -2040,6 +2133,7 @@ static bool scout_update_spectrum(int64_t now) {
     const int64_t previous = scout.spectrum_updated;
     scout_spectrum_step(now);
     if (scout.spectrum_updated == previous) return false;
+#if !CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
     if (scout.spectrum_valid && scout.waterfall) {
         uint8_t *row = scout.waterfall + scout.waterfall_head * SCOUT_SPEC_W;
         for (unsigned x = 0; x < SCOUT_SPEC_W; x++) {
@@ -2050,10 +2144,15 @@ static bool scout_update_spectrum(int64_t now) {
         scout.waterfall_head = (scout.waterfall_head + 1) % SCOUT_WATERFALL_ROWS;
         if (scout.waterfall_count < SCOUT_WATERFALL_ROWS) scout.waterfall_count++;
     }
+#endif
     return true;
 }
 static void scout_draw_scan_channel(bool sweeping) {
     if (scout_full_view) return;   /* no channel strip over a full-screen view */
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    (void)sweeping;
+    return;   /* the header shows the frequency; the waterfall uses this space */
+#endif
     const int width = cyd_width();
     const uint16_t white = CYD_RGB(238,243,250), muted = CYD_RGB(145,161,182);
     const uint16_t backdrop = scout_tint(CYD_RGB(6,9,14), scout_page_accent(), 34);
@@ -2159,6 +2258,18 @@ static bool scout_drfsr_classify_live(int64_t now, scout_drfsr_result_t *out) {
     return scout_drfsr_classify(&scene, out);
 }
 
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+static void scout_watch_buttons(void) {
+    static const char *const names[] = {"Signals", "Logs", "Settings"};
+    const int w = (cyd_width() - 24) / 3, y = SCOUT_BUTTON_Y;
+    const uint16_t button = SCOUT_THEME_BUTTON(scout_page_accent());
+    for (int i = 0; i < 3; i++) {
+        const int x = 8 + i * (w + 4);
+        scout_round(x, y, w, SCOUT_BUTTON_H, 8, button);
+        scout_center(x + (i == 0 ? 3 : i == 2 ? -2 : 0), y + 7, w, names[i], CYD_RGB(238,243,250), button);   /* clear of the corners */
+    }
+}
+#endif
 static void scout_draw(int64_t now) {
     if (scout_full_view >= SCOUT_FULL_WATERFALL) {   /* full waterfall / sweep: redrawn on each new sweep */
         static int64_t drawn, drawn_at;
@@ -2207,8 +2318,13 @@ static void scout_draw(int64_t now) {
     bool refresh = scout.dirty || !scout.last_draw || animated;
     bool buffered = refresh && cyd_frame_begin();
     bool wallpaper = scout_wallpaper_visible();
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    const int scale_y = SCOUT_WATCH_BARS_Y;
+    const char *middle = "";   /* the signal bars sit here */
+#else
     const int scale_y = SCOUT_SPEC_Y + SCOUT_SPEC_H + 1;
     const char *middle = "5.8 GHz";
+#endif
     const char *label = scout.comparing ? "Comparing video" : hit || locked ? "Waiting for sync" : scout.manual ? "Monitoring channel" : "Scanning";
     const char *hint = hit || locked ? "Analog video preview" : "No confirmed video";
     char rf_detail[48], drfsr_label[44];
@@ -2236,6 +2352,9 @@ static void scout_draw(int64_t now) {
             {width-12-cyd_label_width("5.945",CYD_FONT_SMALL),scale_y,"5.945",muted,CYD_FONT_SMALL},
         };
         scout_background(0, video_y, bg, top, sizeof(top) / sizeof(top[0]));
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+        scout_watch_signal_bars(now, bg);
+#endif
         if (!scout.video_live) {
             const scout_bg_label_t idle[] = {
                 {(width-cyd_label_width(label,CYD_FONT_UI))/2,video_y+video_h/2-13,label,white,CYD_FONT_UI},
@@ -2246,6 +2365,9 @@ static void scout_draw(int64_t now) {
         }
         scout_background(video_y + video_h, height, bg, NULL, 0);
     }
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    (void)status; (void)pill;
+#else
     const int pill_w = locked ? 110 : 78, pill_x = width - pill_w - 12;
     char rssi[12], lq[8], link[32], strength[20] = "";
     int status_y = 12;
@@ -2263,8 +2385,13 @@ static void scout_draw(int64_t now) {
          21, strength, CYD_RGB(10,14,20), CYD_FONT_SMALL},
     };
     scout_pill(pill_x, locked ? 4 : 8, pill_w, locked ? 32 : 24, pill, badge, status_y == 6 ? 2 : 1);
+#endif
     scout_draw_scan_plot();
     scout_draw_scan_channel(!scout.manual && !scout.comparing && mode == FPV_SCAN);
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    if (refresh) scout_watch_buttons();
+    (void)button_w; (void)right_button; (void)button_y;
+#else
     if (SCOUT_SHORT) {
         /* No room under the video: BOOT holds still press these buttons. */
     } else if (refresh && scout_single_scan_action()) {
@@ -2293,6 +2420,7 @@ static void scout_draw(int64_t now) {
             scout_center(right_button, button_y+7, button_w,"Continue",white,button);
         }
     }
+#endif
     if (buffered) cyd_frame_end(scout.video_live ? video_y : 0, scout.video_live ? video_y + video_h : 0);
     if (refresh && scout.video_live && SCOUT_VIDEO_X > 0) {   /* the flush skips the video rows: clear beside it */
         cyd_fill(0, video_y, SCOUT_VIDEO_X, video_h, bg);
@@ -3452,6 +3580,9 @@ static void scout_draw_splash(void) {
     if (buffered) cyd_frame_end(0,0);
 }
 static void cyd_ui_init(void) {
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    scout.scan_waterfall = true;
+#endif
     scout_load_options();
     const esp_err_t screen = SCOUT_TOUCH ? cyd_init_dark_with_bus_hook(cyd_wallpaper_init) :
                                           cyd_init_with_bus_hook(cyd_wallpaper_init);
@@ -3557,6 +3688,38 @@ static bool cyd_ui_command(const char *line) {
     if (!strcmp(line,"SCOUT HOME")) {
         scout_open_page(SCOUT_MENU);
         reply("OK\n");
+        return true;
+    }
+    if (!strcmp(line, "SCOUT VIDEO FULL") && scout.page == SCOUT_SCAN_PAGE && (scout.video_full || scout.video_live)) {
+        scout_toggle_fullscreen();
+        reply("OK\n");
+        return true;
+    }
+    if (!strcmp(line, "SCOUT SHOT TAKE")) {
+        if (!scout.video_full || !scout.video_live) { reply("ERR not full screen\n"); return true; }
+        scout_shot_take();
+        reply("OK\n");
+        return true;
+    }
+    if (!strcmp(line, "SCOUT SHOTS?") || !strncmp(line, "SCOUT SHOT GET ", 15)) {
+        const esp_partition_t *p = scout_shot_partition();
+        if (!p) { reply("ERR no shots partition\n"); return true; }
+        const uint32_t want = line[6 + 4] == 'S' ? 0 : strtoul(line + 15, NULL, 10);
+        scout_shot_header_t h;
+        char text[64];
+        for (unsigned i = 0; i < p->size / SCOUT_SHOT_SLOT; ++i) {
+            if (!scout_shot_read_header(p, i, &h) || (want && h.seq != want)) continue;
+            snprintf(text, sizeof(text), "SHOT %lu %u %u %u\n", (unsigned long)h.seq, h.width, h.height, h.mhz);
+            reply(text);
+            if (!want) continue;
+            uint8_t chunk[256];
+            for (size_t at = 0, size = (size_t)h.width * h.height; at < size; at += sizeof(chunk)) {
+                const size_t n = size - at < sizeof(chunk) ? size - at : sizeof(chunk);
+                if (esp_partition_read(p, i * SCOUT_SHOT_SLOT + sizeof(h) + at, chunk, n) != ESP_OK ||
+                    !send_bytes(chunk, n)) return true;
+            }
+        }
+        reply("END\n");
         return true;
     }
 #endif
@@ -3947,7 +4110,16 @@ static void scout_scan_refresh(int64_t now) {
             const scout_channel_t channel = scout_current_channel();
             char strength[12], quality[8], overlay[64];
             scout_signal_labels(now,strength,quality);
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+            (void)strength; (void)quality;
+            snprintf(overlay,sizeof(overlay),"%u MHz",channel.mhz);
+#else
             snprintf(overlay,sizeof(overlay),"%u MHz   RSSI %s   LQ %s",channel.mhz,strength,quality);
+#endif
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+            const char *footer = esp_timer_get_time() < scout_shot_note_until ? scout_shot_note : "DOUBLE TAP TO SCREENSHOT";
+            if (sv_footer != footer) { sv_footer = footer; scout_video_invalidate(); }
+#endif
             scout_video_render_mode(esp_timer_get_time(),overlay);
         } else if (!scout_full_view) scout_video_render(esp_timer_get_time());
     }
@@ -4210,6 +4382,12 @@ next_sweep_channel:
         scout.last_compared = 0;
         scout.compare_us = scout.lock_us = 0;
         scout_scan_refresh(now);
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+        if (scout.page == SCOUT_SCAN_PAGE && !scout.manual) {   /* nothing on video: back to watching every band */
+            scout.all.analog_at = 0;
+            scout_open_page(SCOUT_MENU);
+        }
+#endif
     }
 }
 
@@ -4531,18 +4709,37 @@ static void scout_all_step(int64_t now) {
     switch (all->phase) {
     case SCOUT_ALL_ANALOG: {
         if(!(scout_profile_config.enabled_types&1) || !(scout_profile_config.bands&1)){all->phase=SCOUT_ALL_DIGITAL;break;}
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+        /* On the main screen, work the radio for 60 ms per pass (as the video page does): one channel per
+         * pass took seconds to show video. Other pages keep one step so they stay responsive. */
+        const int64_t radio_until = esp_timer_get_time() + (scout.page == SCOUT_MENU ? 60000 : 0);
+#else
+        const int64_t radio_until = 0;
+#endif
         if (scout.comparing) {
-            scout_compare_step(now);
+            do scout_compare_step(now = esp_timer_get_time());
+            while (scout.comparing && esp_timer_get_time() < radio_until);
             if (scout.comparing) break;
         } else {
             const unsigned sweeps = scout.sweeps;
-            scout_sweep_step(now);
+            do scout_sweep_step(now = esp_timer_get_time());
+            while (scout.sweeps == sweeps && !scout.comparing && esp_timer_get_time() < radio_until);
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+            if (scout.page == SCOUT_MENU && !scout.comparing && now - scout.spectrum_tick >= 150000)
+                (void)scout_update_spectrum(now);   /* keep the main screen's waterfall moving */
+#endif
             if (scout.sweeps == sweeps || scout.comparing) break;
         }
         if (scout.scan.mode == FPV_LOCK) {
             all->analog_channel = scout.channel;
             all->analog_polarity = scout.scan.polarity;
             all->analog_at = now;
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+            if (scout.page == SCOUT_MENU && !scout_dark && !scout.tuner_open && !scout.touching) {
+                scout_open_video_result(false);   /* found: show it in the main screen's window */
+                return;
+            }
+#endif
         } else all->analog_at = 0;   /* the completed sweep no longer finds it: stop warning now */
         scout.spectrum_step = 0;
         all->phase = SCOUT_ALL_DIGITAL;
@@ -4691,10 +4888,16 @@ static void scout_indicator_update(int64_t now) {
             }
         }
         scout_threat_text(scout_warning.label,sizeof(scout_warning.label),kind,key,level);
+        scout_warning.level = level;
+        scout_warning.key = key;
+        scout_warning.model = false;
         scout_drfsr_result_t result;
         if (scout_drfsr_classify_live(now,&result) &&
             (result.cards_fused >= 2 || result.top_prob_pct[0] >= 45 || result.ambiguous_sibling))
+        {
             scout_drfsr_format_label(&result,scout_warning.label,sizeof(scout_warning.label));
+            scout_warning.model = true;
+        }
         /* A held signal is a "hit" on every pass: redraw only for a new warning. A full redraw each pass
          * starved the video capture. The 1 s refresh in scout_alerts_step keeps the text current. */
         const bool new_warning = !scout_warning.at || scout_warning.kind != kind;

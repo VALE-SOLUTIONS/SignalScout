@@ -177,3 +177,11 @@ See the [interactive theme preview](previews/signalscout-themes.html) for Classi
 - Apostle art generation: `firmware-src/components/cyd_c5/apostle/generate.cjs`
 - Setup chrome reference implementation: `scout_apostle_setup_chrome` / `scout_apostle_box` in `scout_alerts.h`
 - Vendor: [Waveshare ESP32-C5-Touch-LCD-1.69](https://docs.waveshare.com/ESP32-C5-Touch-LCD-1.69), [1.69inch LCD Module](https://www.waveshare.com/wiki/1.69inch_LCD_Module) (AA / R-angle table)
+
+## Waveshare 1.69: main screen and warnings
+
+- **One main screen** for Home and live analog video: header (scan or video frequency), waterfall, band limits with signal bars between them, video window, then `Signals` / `Logs` / `Settings`. The window lists what is being received until analog video is found; video then appears there by itself, and the screen returns to scanning every band when the signal is gone. There is no separate video page in the swipe cycle and no Auto / Continue button. Tap the header frequency to tune by hand.
+- The waterfall is the default plot and carries no label. Warnings flash over it. The signal bars replace LQ / RSSI text; tapping them shows the numbers.
+- **While video is showing, the radio stays on that channel:** digital, control-link and Remote ID detection pause.
+- **Warnings and popups** all use the one plate in `scout_nerv.h` (NOTICE, CAUTION, ALERT, WARNING, EMERGENCY). Do not add another pill, toast box or marker.
+- **Full-screen video:** one tap goes back, a double tap saves a screenshot; a line along the bottom of the picture says so. Screenshots go to the `shots` flash partition (`partitions-watch169.csv`) and come off over USB with `tools/watch_shots.py`.

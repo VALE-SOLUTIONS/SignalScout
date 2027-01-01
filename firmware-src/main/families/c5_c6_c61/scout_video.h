@@ -304,6 +304,7 @@ static bool sv_display_row_dirty(int row, int source, bool overlay_changed) {
     return (sv_v.row_dirty[source / 8] & (1u << (source % 8))) || (overlay_changed && row < 20);
 }
 
+static const char *sv_footer;   /* full-screen view: a line along the bottom of the picture */
 static bool sv_render_viewport(bool readback, const char *overlay, bool overlay_changed) {
     const int width = SCOUT_VIDEO_W, height = SCOUT_VIDEO_H;
     const int out_height = overlay && cyd_landscape() ? cyd_height() : height;
@@ -351,6 +352,13 @@ static bool sv_render_viewport(bool readback, const char *overlay, bool overlay_
                 cyd_label_overlay_row(out,0,y+r,width,7,5,overlay,CYD_BLACK,CYD_FONT_SMALL);
                 cyd_label_overlay_row(out,0,y+r,width,6,4,overlay,CYD_WHITE,CYD_FONT_SMALL);
             }
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+            if (overlay && sv_footer && y+r >= out_height-22) {
+                const int x = (width - cyd_label_width(sv_footer,CYD_FONT_SMALL)) / 2;
+                cyd_label_overlay_row(out,0,y+r,width,x+1,out_height-19,sv_footer,CYD_BLACK,CYD_FONT_SMALL);
+                cyd_label_overlay_row(out,0,y+r,width,x,out_height-20,sv_footer,CYD_WHITE,CYD_FONT_SMALL);
+            }
+#endif
         }
 #ifdef SCOUT_VIDEO_PROBE
         if (readback) {

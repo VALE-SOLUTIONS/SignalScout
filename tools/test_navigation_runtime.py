@@ -25,11 +25,26 @@ int main(void) {
         const bool landscape=rotation!=0;
         const int w=landscape?CYD_H:CYD_W,h=landscape?CYD_W:CYD_H;
         const int button_h=h<150?16:32,menu_y=h-button_h*2-12;
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+        (void)button_h;
+        /* Watch: one main screen. The same three buttons under the window on Home and on live video. */
+        for(unsigned page=SCOUT_MENU;page<=SCOUT_SCAN_PAGE;page++) {
+            assert(scout_navigation(page,w/6,h-20,landscape)==SCOUT_NAV_SIGNALS);
+            assert(scout_navigation(page,w/2,h-20,landscape)==SCOUT_NAV_SIGNAL_LOG);
+            assert(scout_navigation(page,5*w/6,h-20,landscape)==SCOUT_NAV_SETTINGS);
+        }
+        if(!landscape) {
+            assert(scout_navigation(SCOUT_MENU,w/2,170,false)==SCOUT_NAV_LIVE_VIDEO);
+            assert(scout_navigation(SCOUT_MENU,w/2,50,false)==SCOUT_NAV_SPECTRUM);
+            assert(scout_navigation(SCOUT_SCAN_PAGE,w/2,20,false)==SCOUT_NAV_CHANNEL_CENTER);
+        }
+#else
         assert(scout_navigation(SCOUT_MENU,w/2,menu_y+1,landscape)==SCOUT_NAV_SIGNALS);
         assert(scout_navigation(SCOUT_MENU,8,menu_y+button_h-1,landscape)==SCOUT_NAV_SIGNALS);
         assert(scout_navigation(SCOUT_MENU,w/4,menu_y+button_h+5,landscape)==SCOUT_NAV_SIGNAL_LOG);
         assert(scout_navigation(SCOUT_MENU,3*w/4,menu_y+button_h+5,landscape)==SCOUT_NAV_SETTINGS);
         assert(scout_navigation(SCOUT_MENU,w/2,menu_y+button_h+1,landscape)==SCOUT_NAV_NONE);
+#endif
         assert(scout_navigation(SCOUT_MENU,-1,menu_y,landscape)==SCOUT_NAV_NONE);
         assert(scout_navigation(SCOUT_MENU,w,menu_y,landscape)==SCOUT_NAV_NONE);
         assert(scout_navigation(SCOUT_MENU,w/2,h,landscape)==SCOUT_NAV_NONE);

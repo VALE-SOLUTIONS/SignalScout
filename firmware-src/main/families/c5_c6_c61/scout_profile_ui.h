@@ -143,6 +143,10 @@ static unsigned scout_header_types(int64_t now,unsigned kinds[2]) {
 /* Small coloured ladder text centred on the screen, kept inside [left+4, right-4] (the gap between the date/time and the
  * battery). Both types at the longest rung that fits, else the strongest alone, else nothing. */
 static void scout_header_centre(int64_t now,int left,int right,int y,uint16_t bg) {
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    (void)now;(void)left;(void)right;(void)y;(void)bg;
+    return;   /* signal names belong to the warning plate and the Home list */
+#endif
     unsigned kinds[2];
     const unsigned n=scout_header_types(now,kinds);
     const int gap=6,avail=right-left-8;
@@ -182,6 +186,7 @@ static void scout_header_overlay(void) {
     scout_header_in_frame=true;scout_title_painted=true;
     scout_profile_banner(esp_timer_get_time());
     scout_header_in_frame=false;
+    scout_nerv_paint(esp_timer_get_time());   /* the warning plate stays on top of every frame */
 }
 #endif
 static void scout_profile_banner(int64_t now) {
@@ -195,7 +200,10 @@ static void scout_profile_banner(int64_t now) {
 #if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
     static char painted[32];
     char readout[32]="";
+    const bool main_screen=scout.page==SCOUT_MENU || (scout.page==SCOUT_SCAN_PAGE && !scout.manual);
     if(scout.page==SCOUT_MENU)scout_scan_readout(readout,sizeof(readout));
+    else if(main_screen)snprintf(readout,sizeof(readout),"%s: %u MHz",scout.scan.mode==FPV_LOCK?"Video":"Scan",
+                                 (unsigned)scout_current_channel().mhz%10000u);
     if(strcmp(readout,painted)){strcpy(painted,readout);scout_title_painted=true;}
 #endif
     if(!scout_title_painted && second==now/1000000 && old_page==scout.page && old_section==scout.ui_section && sig==scout_cold.header_sig)return;
@@ -231,7 +239,7 @@ static void scout_profile_banner(int64_t now) {
     if(title_bg!=bg)cyd_fill(0,h<30?11:20,width,h-(h<30?11:20),title_bg);
     const char *name=scout_profile_page_name();
 #if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
-    if(scout.page==SCOUT_MENU && !scout.tuner_open)cyd_label((width-cyd_label_width(readout,CYD_FONT_UI))/2,21,readout,title_fg,title_bg,CYD_FONT_UI);
+    if(main_screen && !scout.tuner_open)cyd_label((width-cyd_label_width(readout,CYD_FONT_UI))/2,21,readout,title_fg,title_bg,CYD_FONT_UI);
 #else
     if(scout.page==SCOUT_MENU && !scout.tuner_open)cyd_label(8,h<30?14:22,name,title_fg,title_bg,scout_fit_font(name,width-16));
 #endif
@@ -344,7 +352,72 @@ static void scout_ui_tick(int64_t now) {
     }
     if(redraw){scout.dirty=true;}
 }
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+/* Five signal bars for the strongest thing being received; tap them for the numbers. */
+static void scout_watch_signal_bars(int64_t now, uint16_t bg) {
+    scout_type_reading_t t[10];scout_log_type_readings(now,t);
+    const int bars=t[0].active?(t[0].percent+19)/20<1?1:(t[0].percent+19)/20:0;
+    const int x=cyd_width()/2-21,base=SCOUT_WATCH_BARS_Y+16;
+    cyd_fill(cyd_width()/2-40,SCOUT_WATCH_BARS_Y,80,17,bg);
+    for(int i=0;i<5;i++)cyd_fill(x+i*9,base-(4+i*3),6,4+i*3,i<bars?CYD_RGB(255,184,46):CYD_RGB(60,52,32));
+}
+static void scout_watch_signal_detail(void) {
+    const int64_t now=esp_timer_get_time();
+    char text[40]="No signal";
+    if(scout.page==SCOUT_SCAN_PAGE && scout.scan.mode==FPV_LOCK) {
+        char rssi[12],lq[8];scout_signal_labels(now,rssi,lq);
+        snprintf(text,sizeof(text),"RSSI %s  LQ %s",rssi,lq);
+    } else {
+        scout_type_reading_t t[10];scout_log_type_readings(now,t);
+        if(t[0].active) {
+            char level[24];scout_profile_strength_text(level,sizeof(level),t[0].kind,t[0].strength);
+            snprintf(text,sizeof(text),"%.14s %.20s",scout_log_names[t[0].kind],level);
+        }
+    }
+    scout_toast(text,CYD_RGB(64,218,190),now);
+    scout_toast_until=scout_nerv_popup.until=now+4000000;
+}
+/* Home shares the video screen's layout: bars, warning strip, window, buttons. The window lists what is being
+ * received until analog video is found, then the same screen shows the picture. */
+static void scout_draw_home_watch(int64_t now) {
+    const int width=cyd_width(),height=cyd_height();
+    const uint16_t bg=scout_profile_scheme_bg(),white=CYD_RGB(238,243,250),muted=CYD_RGB(145,161,182);
+    const bool buffered=cyd_frame_begin();
+    scout_body_fill(0,height,bg);
+    scout_waterfall_draw_at(SCOUT_SPEC_X,SCOUT_SPEC_Y,width-2*SCOUT_SPEC_X,SCOUT_WATCH_PLOT_H,NULL);
+    const int scale_y=SCOUT_WATCH_BARS_Y;
+    cyd_label(12,scale_y,scout.spectrum_24?"2.400":"5.362",muted,bg,CYD_FONT_SMALL);
+    cyd_label(width-12-cyd_label_width(scout.spectrum_24?"2.490":"5.945",CYD_FONT_SMALL),scale_y,
+              scout.spectrum_24?"2.490":"5.945",muted,bg,CYD_FONT_SMALL);
+    const int wx=SCOUT_VIDEO_X,wy=SCOUT_VIDEO_Y,ww=SCOUT_VIDEO_W,wh=SCOUT_VIDEO_H;
+    const uint16_t window=CYD_RGB(13,19,28);
+    cyd_fill(wx,wy,ww,wh,window);
+    scout_type_reading_t types[10];scout_log_type_readings(now,types);
+    unsigned rows=0;
+    for(unsigned i=0;i<10 && rows<5;i++)if(types[i].active) {
+        char full[32];
+        const char *label=scout_type_label_ch(full,types[i].kind,types[i].mhz,ww-8);
+        cyd_label(wx+(ww-cyd_label_width(label,CYD_FONT_UI))/2,wy+8+(int)rows*24,label,
+                  scout_log_kind_accent(types[i].kind),window,CYD_FONT_UI);
+        rows++;
+    }
+    if(!rows) {
+        scout_wifi_icon_cw(width/2-14,wy+wh/2-14,28,0,white);
+        cyd_label((width-cyd_label_width("Scanning",CYD_FONT_UI))/2,wy+wh-32,"Scanning",muted,window,CYD_FONT_UI);
+    }
+    scout_watch_signal_bars(now,bg);
+    scout_watch_buttons();
+    scout_title_painted=true;
+    if(buffered)cyd_frame_end(0,0);
+    scout.last_draw=now;
+    scout.dirty=false;
+}
+#endif
 static void scout_draw_home(int64_t now) {
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    scout_draw_home_watch(now);
+    return;
+#endif
     const int width=cyd_width(),height=cyd_height(),top=scout_profile_top();
     const uint16_t bg=scout_profile_scheme_bg(),button=scout_profile_scheme_card(),white=CYD_RGB(238,243,250),dim=CYD_RGB(100,110,120);
     const bool buffered=cyd_frame_begin();scout_body_fill(0,height,bg);

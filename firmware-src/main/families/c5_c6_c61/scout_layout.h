@@ -30,6 +30,11 @@
 #define SCOUT_VIDEO_H (cyd_landscape() ? 118 : 138)
 #define SCOUT_VIDEO_X ((cyd_width() - SCOUT_VIDEO_W) / 2)
 #endif
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+/* Main screen: taller waterfall, then the band limits with the signal bars between them. */
+#define SCOUT_WATCH_PLOT_H (cyd_landscape() ? 27 : 40)
+#define SCOUT_WATCH_BARS_Y (SCOUT_SPEC_Y + SCOUT_WATCH_PLOT_H + 1)
+#endif
 #define SCOUT_BUTTON_Y (cyd_height() - 36)
 #define SCOUT_BUTTON_H 32
 #define SCOUT_ARROW_W(landscape) ((landscape) ? 32 : 24)

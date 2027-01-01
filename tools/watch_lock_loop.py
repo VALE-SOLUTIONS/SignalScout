@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Analog video lock test for the Waveshare 1.69 watch, over USB. Needs a video transmitter on.
 
-Each trial opens Analog Video, times the first LOCK and first live picture, then holds and counts
+Each trial starts from the main screen (--cold: a forced full scan), times the first LOCK and first live picture, then holds and counts
 dropouts. Usage: watch_lock_loop.py COM50 [--trials 10] [--hold 20] [--cold] [--out result.json]
 Exit 0 only if every trial locks within 0.8 s and no lock is lost.
 """
@@ -33,8 +33,13 @@ def main():
 
     trials = []
     for n in range(1, a.trials + 1):
-        send("SCOUT HOME"); time.sleep(1.5)
-        send("SCOUT VIDEO SCAN" if a.cold else "SCOUT VIDEO OPEN"); t0 = time.time()
+        if a.cold:
+            send("SCOUT HOME"); time.sleep(1.5)
+        if a.cold:
+            send("SCOUT VIDEO SCAN")
+        else:
+            send("SCOUT HOME")   # the main screen finds and opens video by itself
+        t0 = time.time()
         r = {"trial": n, "lock_s": None, "picture_s": None, "modes": [], "freq": None}
         while time.time() - t0 < 12:
             st = status()

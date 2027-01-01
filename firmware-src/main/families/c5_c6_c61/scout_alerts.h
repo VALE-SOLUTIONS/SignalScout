@@ -282,6 +282,34 @@ static void scout_alert_filter(unsigned hz[SCOUT_KINDS], int64_t now) {
 static int64_t scout_toast_until;
 #define SCOUT_PANEL CYD_RGB(17,24,35)
 #define SCOUT_PANEL_X (SCOUT_NARROW ? 6 : 24)   /* 172 px: room for "Zero: nothing found" */
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+#include "scout_nerv.h"
+/* Modal progress (power off): the same plate, centred, with a bar. */
+static int scout_nerv_progress_severity;
+static char scout_nerv_progress_line[40];
+static void scout_nerv_progress(const char *text, int progress_permille) {
+    scout_nerv_t n = {.severity = scout_nerv_progress_severity, .line_colour = CYD_RGB(255,227,169)};
+    scout_nerv_upper(n.line, sizeof(n.line), text);
+    scout_nerv_plate(cyd_height() / 2 - 22, &n, progress_permille, 0);
+}
+static void scout_overlay(const char *line1, const char *line2, uint16_t accent, int progress_permille) {
+    (void)accent;
+    scout_nerv_progress_severity = SCOUT_NERV_WARNING;
+    scout_nerv_upper(scout_nerv_progress_line, sizeof(scout_nerv_progress_line), line1);
+    scout_nerv_progress(line2 ? line2 : scout_nerv_progress_line, progress_permille);
+}
+static void scout_overlay_update(const char *line2, uint16_t accent, int progress_permille) {
+    (void)accent;
+    scout_nerv_progress(line2 ? line2 : scout_nerv_progress_line, progress_permille);
+}
+static void scout_toast(const char *text, uint16_t accent, int64_t now) {
+    snprintf(scout_nerv_popup.text, sizeof(scout_nerv_popup.text), "%s", text);
+    scout_nerv_popup.accent = accent;
+    scout_nerv_popup.until = now + SCOUT_TOAST_US;
+    scout_nerv_paint(now);
+    scout_toast_until = now + SCOUT_TOAST_US;
+}
+#else
 /* A centred panel: line1 in the accent colour, an optional line2, and with progress >= 0 a bar. */
 static void scout_overlay(const char *line1, const char *line2, uint16_t accent, int progress_permille) {
     const int width = cyd_width(), height = cyd_height();
@@ -304,6 +332,7 @@ static void scout_toast(const char *text, uint16_t accent, int64_t now) {
     scout_overlay(text, NULL, accent, -1);
     scout_toast_until = now + SCOUT_TOAST_US;
 }
+#endif
 
 /* Jamming is reported as its own kind so it never looks like a drone. */
 #define SCOUT_SIGNAL_JAMMING 5
@@ -810,6 +839,27 @@ static void scout_battery_warn(int64_t now) {
     if (scout_out().voice) scout_say(level == 2 ? CYD_VOICE_BATTERY_CRITICAL : CYD_VOICE_BATTERY_LOW);
 }
 
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+/* The live threat (and any popup) on the NERV plate: repaint when it changes, and twice a second. */
+static void scout_threat_draw(void) {
+    static SCOUT_ALERT_RAM char shown[56];
+    static int64_t painted_at;
+    const int64_t now = esp_timer_get_time();
+    scout_nerv_t n;
+    if (scout_dark || !scout_nerv_content(now, &n)) {
+        if (shown[0]) { shown[0] = 0; if (!scout_dark) scout_redraw_page(); }
+        return;
+    }
+    char key[56];
+    const bool off = scout_nerv_flash_off(now);
+    snprintf(key, sizeof(key), "%d %d %d %u %s", off, n.severity, scout_nerv_y(), scout_nerv_phase(now, n.severity), n.line);
+    if (!strcmp(key, shown) && now - painted_at < 500000) return;
+    strcpy(shown, key);
+    painted_at = now;
+    if (off) scout_draw_scan_plot();   /* the waterfall shows through between flashes */
+    else scout_nerv_paint(now);
+}
+#else
 /* Last warning, retained until tapped or restarted. The edge/warble alone indicate fresh RF. */
 static void scout_threat_draw(void) {
     static SCOUT_ALERT_RAM char shown[64];
@@ -838,6 +888,7 @@ static void scout_threat_draw(void) {
     const scout_bg_label_t label[] = {{x + (w - cyd_label_width(text, font)) / 2, font == CYD_FONT_UI ? cyd_height()-59 : cyd_height()-56, text, CYD_RGB(10,14,20), font}};
     scout_pill(x, cyd_height()-64, w, 28, jam ? CYD_RGB(255,96,96) : colours[scout_warning.kind <= CYD_SIGNAL_REMOTE_ID ? scout_warning.kind : 0], label, 1);
 }
+#endif
 
 /* A18 Track: while tracking, a click that comes faster the stronger the tracked signal is. Mute and Stealth apply. */
 static void scout_hunt_click(int64_t now) {

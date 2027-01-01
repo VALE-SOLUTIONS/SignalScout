@@ -9,7 +9,7 @@ enum { SCOUT_NAV_NONE, SCOUT_NAV_MENU, SCOUT_NAV_SCAN, SCOUT_NAV_SETTINGS,
        SCOUT_NAV_PREVIOUS, SCOUT_NAV_CHANNEL_CENTER, SCOUT_NAV_AUTO_RESCAN, SCOUT_NAV_SPECTRUM,
        SCOUT_NAV_SCAN_DISPLAY, SCOUT_NAV_CONTROL, SCOUT_NAV_REMOTE_ID, SCOUT_NAV_SIGNAL_LOG,
        SCOUT_NAV_HOME_ANALOG, SCOUT_NAV_START_PAGE, SCOUT_NAV_HOME_DIGITAL, SCOUT_NAV_SIGNAL_CAL, SCOUT_NAV_SIGNALS,
-       SCOUT_NAV_LIVE_VIDEO };
+       SCOUT_NAV_LIVE_VIDEO, SCOUT_NAV_SIGNAL_DETAIL };
 #if 0 /* Navigation uses the shared responsive C layout; Rust DSP remains enabled. */
 extern int rust_scout_navigation(unsigned,int,int,bool);
 #define scout_navigation rust_scout_navigation
@@ -18,6 +18,19 @@ static int scout_navigation(unsigned page,int x,int y,bool landscape) {
     const int w = landscape ? CYD_H : CYD_W, h = landscape ? CYD_W : CYD_H;
     if(x<0 || y<0 || x>=w || y>=h)return SCOUT_NAV_NONE;
     bool card = x>=16 && x<w-16;
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    /* One main screen (Home and live video): Signals / Logs / Settings under the video window. */
+    if(page==SCOUT_MENU || page==SCOUT_SCAN_PAGE) {
+        if(y>=h-36) return x<w/3+2?SCOUT_NAV_SIGNALS:x<2*w/3-2?SCOUT_NAV_SIGNAL_LOG:SCOUT_NAV_SETTINGS;
+        if(x>=w/2-40 && x<w/2+40 && y>=SCOUT_WATCH_BARS_Y-2 && y<SCOUT_WATCH_BARS_Y+20)return SCOUT_NAV_SIGNAL_DETAIL;
+        if(page==SCOUT_SCAN_PAGE && y>=SCOUT_SPEC_Y && y<SCOUT_SPEC_Y+SCOUT_WATCH_PLOT_H)return SCOUT_NAV_SCAN_DISPLAY;
+        if(page==SCOUT_MENU) {
+            if(y>=SCOUT_VIDEO_Y && y<SCOUT_VIDEO_Y+SCOUT_VIDEO_H)return SCOUT_NAV_LIVE_VIDEO;
+            return y>=SCOUT_SPEC_Y && y<SCOUT_SPEC_Y+SCOUT_WATCH_PLOT_H?SCOUT_NAV_SPECTRUM:SCOUT_NAV_NONE;
+        }
+        if(y>=6 && y<34 && x>=66 && x<w-70)return SCOUT_NAV_CHANNEL_CENTER;   /* the frequency: tune by hand */
+    }
+#endif
     if(page==SCOUT_MENU) {
         if(x<8 || x>=w-8)return SCOUT_NAV_NONE;
         const int button_h=h<150?16:32, menu_y=h-button_h*2-12;
