@@ -1,10 +1,10 @@
 {
   "board": "waveshare-c5-touch169",
-  "sourceRef": "13e60535f33e29d8bfafa3814dc463487afc158b",
+  "sourceRef": "cd68893bb313b02f7b4da5865a92fa860f670bb6",
   "idfVersion": "v6.0.2",
-  "version": "1.30.0",
+  "version": "1.30.1",
   "sdkconfigSha256": "8ae583aab23f3275c2fefa6ca6bfd872436b0d13262ef52bbe206076c47fff86",
   "embeddedPersonalWallpaper": false,
-  "baseline": "Watch main screen with waterfall and video, shared scans, themes and screenshots; docs/releases/v1.30.0.md",
+  "baseline": "Watch main screen with waterfall and video, shared scans, themes and screenshots; docs/releases/v1.30.1.md",
   "validation": "CI host tests and firmware build passed; exact hardware validation pending."
 }
