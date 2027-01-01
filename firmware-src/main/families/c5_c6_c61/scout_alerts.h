@@ -337,9 +337,16 @@ static void scout_toast(const char *text, uint16_t accent, int64_t now) {
 /* Jamming is reported as its own kind so it never looks like a drone. */
 #define SCOUT_SIGNAL_JAMMING 5
 
-/* Emits a serial line when jamming state changes, and pops the warning up when a band starts. */
+/* Speaks and pops up the warning when a band starts, and emits a serial line when the state changes. */
+static void scout_say(uint8_t clip);
 static void scout_jamming_report(int64_t now) {
+    static const uint8_t clip[] = {0, CYD_VOICE_JAM_24, CYD_VOICE_JAM_58, CYD_VOICE_JAM_BOTH};
     static const char *was;
+    const unsigned say = scout_jamming_announce(now);
+    if (say && scout_out().voice) {   /* off when muted, in Stealth or with voice alerts off */
+        printf("SCOUT ALERT say jam=%u\n", say);
+        scout_say(clip[say]);
+    }
     const char *text = scout_jamming_text(now);
     if (text == was) return;
     printf("SCOUT ALERT jam %s t_us=%lld\n", text ? text : "off", (long long)now);

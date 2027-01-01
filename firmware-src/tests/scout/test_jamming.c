@@ -67,6 +67,23 @@ int main(void) {
     scout_jamming_update_24(plot, 80, t); scout_jamming_update(plot, W, t); t += 7000000;
     scout_jamming_update_24(plot, 80, t); scout_jamming_update(plot, W, t);
     assert(!strcmp(scout_jamming_text(t), "2.4 + 5.8 GHz JAMMING"));
+
+    /* Voice: once when a band starts, again for a second band, not for a flicker, again after 30 s quiet. */
+    scout_jamming_reset(); t = 1;
+    assert(scout_jamming_announce(t) == 0);
+    scout_jamming.active = true; scout_jamming.updated_at = t;
+    assert(scout_jamming_announce(t) == 2);
+    assert(scout_jamming_announce(t + 5000000) == 0);
+    scout_jamming.active = false;
+    assert(scout_jamming_announce(t + 10000000) == 0);
+    scout_jamming.active = true; scout_jamming.updated_at = t + 15000000;
+    assert(scout_jamming_announce(t + 15000000) == 0);             /* flickered back */
+    scout_jamming_24.active = true; scout_jamming_24.updated_at = t + 16000000;
+    assert(scout_jamming_announce(t + 16000000) == 3);             /* the other band joins */
+    scout_jamming.active = scout_jamming_24.active = false;
+    assert(scout_jamming_announce(t + 20000000) == 0);
+    scout_jamming_24.active = true; scout_jamming_24.updated_at = t + 60000000;
+    assert(scout_jamming_announce(t + 60000000) == 1);             /* long quiet: speak again */
     puts("jamming ok");
     return 0;
 }

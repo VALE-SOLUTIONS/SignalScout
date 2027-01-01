@@ -26,3 +26,7 @@ SIMPLE_ANALOG|Analog video signal detected.
 SIMPLE_DIGITAL|Digital radio activity.
 SIMPLE_CONTROL|Control link activity.
 SIMPLE_REMOTE|Remote identification received.
+# Jamming warnings, one per band set.
+JAM_24|Warning. Jamming on two point four gigahertz.
+JAM_58|Warning. Jamming on five point eight gigahertz.
+JAM_BOTH|Warning. Jamming on both bands.

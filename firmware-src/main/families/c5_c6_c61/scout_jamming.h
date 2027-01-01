@@ -79,7 +79,24 @@ static inline const char *scout_jamming_text(int64_t now) {
     const bool low = scout_jamming_24.active && now - scout_jamming_24.updated_at <= SCOUT_JAM_STALE_US;
     return high && low ? "2.4 + 5.8 GHz JAMMING" : high ? "5.8 GHz JAMMING" : low ? "2.4 GHz JAMMING" : NULL;
 }
+/* What to speak now: 0 nothing, 1 = 2.4 GHz, 2 = 5.8 GHz, 3 = both. A band speaks when it starts, not when it
+ * flickers back within 30 s. Call on every jamming step. */
+#define SCOUT_JAM_REPEAT_US 30000000LL
+static SCOUT_ALERT_RAM int64_t scout_jam_heard[2];
+static inline unsigned scout_jamming_announce(int64_t now) {
+    const unsigned bands =
+        (scout_jamming.active && now - scout_jamming.updated_at <= SCOUT_JAM_STALE_US ? 2u : 0u) |
+        (scout_jamming_24.active && now - scout_jamming_24.updated_at <= SCOUT_JAM_STALE_US ? 1u : 0u);
+    bool fresh = false;
+    for (unsigned b = 0; b < 2; b++) {
+        if (!(bands >> b & 1)) continue;
+        if (!scout_jam_heard[b] || now - scout_jam_heard[b] > SCOUT_JAM_REPEAT_US) fresh = true;
+        scout_jam_heard[b] = now;
+    }
+    return fresh ? bands : 0;
+}
 static inline void scout_jamming_reset(void) {
     scout_jamming = (scout_jamming_t){0};
     scout_jamming_24 = (scout_jamming_t){0};
+    scout_jam_heard[0] = scout_jam_heard[1] = 0;
 }
