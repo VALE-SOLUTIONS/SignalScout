@@ -11,7 +11,11 @@ demo from `tools/offline-simulator`, in a sandboxed frame), **Configurator** and
 unused gap before the app: a 32-byte record with a board number and CRC-32, described
 in `firmware-src/main/common/device_options.h`. Firmware ignores a record that is
 damaged or made for another board. **Update configuration only** writes just that
-sector. **Set clock from this computer** talks to the running firmware instead of the
+sector.
+The Configurator's **Themes** choice goes into the same record as seven colours, so the
+firmware stores no theme tables and a new theme only needs **Update configuration
+only**. **Board default** writes no colours (the 1.69 watch is then Apostle). The
+Simulator shows the same theme. **Set clock from this computer** talks to the running firmware instead of the
 bootloader: it sends `TIME <UTC seconds> <zone minutes>` at 115200 baud and waits for
 `SCOUT TIME`.
 
@@ -25,7 +29,7 @@ Source revisions and build configuration are recorded under `firmware/variants/`
 
 For an internet-connected install, open the [online installer](https://vale-solutions.github.io/SignalScout/) in desktop Chrome or Edge. Select your exact board model. The page downloads and verifies that board's images before enabling connection. Its **Download offline installer** link saves a self-contained HTML containing all four board packages.
 
-Download the [latest offline installer](https://vale-solutions.github.io/SignalScout/SignalScout-1.27.1-Offline-Flasher.html)
+Download the [latest offline installer](https://github.com/VALE-SOLUTIONS/SignalScout/releases/latest)
 and open it directly in desktop Chrome or Edge. It has the same board selector,
 firmware packages and checksum checks. The page runs from disk without an internet
 connection or server.

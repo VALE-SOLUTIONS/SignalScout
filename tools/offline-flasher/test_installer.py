@@ -56,8 +56,9 @@ Object.defineProperty(navigator, 'serial', {value:serial, configurable:true});
 DEFAULT_PARTS = {'nm-cyd-c5': (1, 2, 0, 2, 0), 'waveshare-c5-touch169': (2, 2, 0, 0, 0), 'waveshare-c5-lcd147': (3, 0, 1, 2, 0)}
 
 
-def options_record(device, speaker, buzzer, motor, mah):
-    record = b'SSOP' + struct.pack('<6BH16x', 1, device, speaker, buzzer, motor, 0, mah)
+def options_record(device, speaker, buzzer, motor, mah, theme=None):
+    colors = [((v >> 19) << 11) | (((v >> 10) & 63) << 5) | ((v >> 3) & 31) for v in (int(h, 16) for h in (theme or '').split())]
+    record = b'SSOP' + struct.pack('<6BH7H2x', 1, device, speaker, buzzer, motor, bool(theme), mah, *(colors or [0] * 7))
     return record + struct.pack('<I', zlib.crc32(record))
 
 
@@ -112,7 +113,7 @@ def run(site, screenshots=None):
                 page.locator('#tab-configurator').click()
                 theme, tone = page.locator('#preview-theme'), page.locator('#preview-tone')
                 glass = simulator.locator('#screen')
-                expect(theme).to_have_value('classic')
+                expect(theme).to_have_value('board')
                 expect(tone).to_be_hidden()
                 for name, background in [('apostle', 'rgb(7, 11, 9)'), ('phosphor', 'rgb(1, 7, 3)'), ('cyberpunk', 'rgb(16, 14, 26)')]:
                     theme.select_option(name)
@@ -222,6 +223,21 @@ def run(site, screenshots=None):
                     page.locator('#configure').click()
                     expect(page.locator('#status')).to_contain_text('Configuration updated',timeout=20000)
                     assert written(page)==[options_write(*parts)]
+                # The chosen theme reaches the board in the same record (seven colours); "Board default" sends none.
+                for theme, tone, colors in (('phosphor', 'amber', '0a0702 151005 5e451f f5d39b c9a776 ffbf5b 3c2810'),
+                                            ('cyberpunk', None, '100e1a 21192c 745180 f7ebff c1b5d1 72f6ec 302037'),
+                                            ('board', None, None)):
+                    page.locator('#board').select_option('waveshare-c5-touch169')
+                    page.locator('#tab-configurator').click()
+                    page.locator('#preview-theme').select_option(theme)
+                    if tone: page.locator('#preview-tone').select_option(tone)
+                    page.locator('#tab-flasher').click()
+                    expect(page.locator('#connect')).to_be_enabled(timeout=20000)
+                    page.evaluate("window.__mockFlash='16MB'")
+                    page.locator('#connect').click()
+                    page.locator('#configure').click()
+                    expect(page.locator('#status')).to_contain_text('Configuration updated',timeout=20000)
+                    assert written(page)==[options_write(2, 2, 0, 0, 1200, colors)]
                 page.locator('#board').select_option('headless-c5-mini')
                 expect(page.locator('#connect')).to_be_enabled(timeout=20000)
                 expect(page.locator('#configure')).to_be_hidden()

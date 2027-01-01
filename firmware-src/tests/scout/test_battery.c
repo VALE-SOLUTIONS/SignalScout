@@ -12,6 +12,14 @@ static void test_options(void) {
     device_options_t o = device_options_parse(raw, DEVICE_LCD147);
     assert(o.crc == crc && o.buzzer == PART_FITTED && o.motor == PART_NONE && !o.speaker && o.battery_mah == 500);
     assert(!device_options_parse(raw, DEVICE_CYD).crc);         /* another board's record */
+    assert(!o.themed);
+    uint8_t themed[DEVICE_OPTIONS_BYTES];
+    memcpy(themed, raw, sizeof(themed));
+    themed[9] = 1; themed[12] = 0x41; themed[13] = 0x08; themed[24] = 0xc5; themed[25] = 0xfd;
+    const uint32_t themed_crc = device_options_crc(themed, 28);
+    for (unsigned i = 0; i < 4; i++) themed[28 + i] = (uint8_t)(themed_crc >> (8 * i));
+    const device_options_t t = device_options_parse(themed, DEVICE_LCD147);
+    assert(t.themed && t.theme[0] == 0x0841 && t.theme[6] == 0xfdc5 && t.buzzer == PART_FITTED);
     for (unsigned i = 0; i < DEVICE_OPTIONS_BYTES; i++) {        /* any damage falls back to the defaults */
         raw[i] ^= 1;
         assert(!device_options_parse(raw, DEVICE_LCD147).crc);

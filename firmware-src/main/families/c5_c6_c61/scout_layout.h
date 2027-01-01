@@ -34,6 +34,8 @@
 /* Main screen: taller waterfall, then the band limits with the signal bars between them. */
 #define SCOUT_WATCH_PLOT_H (cyd_landscape() ? 27 : 40)
 #define SCOUT_WATCH_BARS_Y (SCOUT_SPEC_Y + SCOUT_WATCH_PLOT_H + 1)
+/* No video: one waterfall down to here, then the band limits and signal bars. */
+#define SCOUT_WATCH_HOME_BARS_Y (SCOUT_VIDEO_Y + SCOUT_VIDEO_H - 17)
 #endif
 #define SCOUT_BUTTON_Y (cyd_height() - 36)
 #define SCOUT_BUTTON_H 32

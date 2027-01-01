@@ -22,7 +22,8 @@ static int scout_navigation(unsigned page,int x,int y,bool landscape) {
     /* One main screen (Home and live video): Signals / Logs / Settings under the video window. */
     if(page==SCOUT_MENU || page==SCOUT_SCAN_PAGE) {
         if(y>=h-36) return x<w/3+2?SCOUT_NAV_SIGNALS:x<2*w/3-2?SCOUT_NAV_SIGNAL_LOG:SCOUT_NAV_SETTINGS;
-        if(x>=w/2-40 && x<w/2+40 && y>=SCOUT_WATCH_BARS_Y-2 && y<SCOUT_WATCH_BARS_Y+20)return SCOUT_NAV_SIGNAL_DETAIL;
+        const int bars_y=page==SCOUT_MENU?SCOUT_WATCH_HOME_BARS_Y:SCOUT_WATCH_BARS_Y;
+        if(x>=w/2-40 && x<w/2+40 && y>=bars_y-2 && y<bars_y+20)return SCOUT_NAV_SIGNAL_DETAIL;
         if(page==SCOUT_SCAN_PAGE && y>=SCOUT_SPEC_Y && y<SCOUT_SPEC_Y+SCOUT_WATCH_PLOT_H)return SCOUT_NAV_SCAN_DISPLAY;
         if(page==SCOUT_MENU) {
             if(y>=SCOUT_VIDEO_Y && y<SCOUT_VIDEO_Y+SCOUT_VIDEO_H)return SCOUT_NAV_LIVE_VIDEO;

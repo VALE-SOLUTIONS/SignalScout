@@ -46,7 +46,7 @@ static bool scout_nerv_content(int64_t now, scout_nerv_t *n) {
     }
     if (scout_nerv_hidden()) return false;
     if (scout_warning.at) {
-        static const uint16_t kinds[] = {CYD_RGB(255,227,169), CYD_RGB(255,210,0), CYD_RGB(255,120,0),
+        const uint16_t kinds[] = {CYD_RGB(255,227,169), CYD_RGB(255,210,0), CYD_RGB(255,120,0),
                                          CYD_RGB(0,230,90), CYD_RGB(40,110,255)};
         const unsigned kind = scout_warning.kind <= CYD_SIGNAL_REMOTE_ID ? scout_warning.kind : 0;
         const unsigned key = scout_warning.key;

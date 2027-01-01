@@ -13,6 +13,8 @@
 #include "scout_video.h"
 #if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
 #include "scout_shots.h"
+#include "scout_digital.h"
+#include "scout_wideband.h"
 #endif
 #include "scout_spectrum.h"
 #include "scout_sightings.h"
@@ -35,6 +37,7 @@
 #include "scout_zero.h"
 #include "scout_saver.h"
 #include "soc/rtc.h"
+#include "scout_theme.h"
 #include "scout_battery.h"
 #include "scout_clock.h"
 #if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
@@ -45,7 +48,6 @@ static uint8_t scout_auto_detail;   /* Display > Auto detail: off unless enabled
 #include "occupancy.h"
 #include "composite/bench.h"
 #if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
-#include "scout_watch_theme.h"   /* Apostle colours: must precede the UI code below */
 #include "cyd_apostle.h"
 #endif
 
@@ -112,6 +114,7 @@ typedef struct {
     int analog_polarity;
     int64_t analog_at, rid_until;
     scout_rf_track_t digital;
+    bool second;   /* watch: the extra video check before Remote ID */
 } scout_all_t;
 
 static const struct { unsigned page; uint8_t stored; const char *label; } scout_start_pages[] = {
@@ -219,7 +222,7 @@ static SCOUT_ALERT_RAM struct { char label[44]; unsigned kind; int64_t at; unsig
 static bool scout_nerv_active(int64_t now);
 static int scout_nerv_y(void);
 static bool scout_nerv_showing(int64_t now);
-static void scout_watch_signal_bars(int64_t now, uint16_t bg);
+static void scout_watch_signal_bars(int64_t now, uint16_t bg, int y);
 static void scout_watch_signal_detail(void);
 enum { SCOUT_NERV_H = 34, SCOUT_NERV_X = 8 };
 #endif
@@ -1915,25 +1918,79 @@ static void scout_spectrum_draw_at(int X, int Y, int W, int H, const char *view)
 static void scout_spectrum_draw(int H, const char *view) {
     scout_spectrum_draw_at(SCOUT_SPEC_X, SCOUT_SPEC_Y, cyd_width() - 2 * SCOUT_SPEC_X, H, view);
 }
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+/* Main-screen waterfall history, one per band, in PSRAM and never freed: switching bands, pages or showing
+ * video only changes which one is drawn or fed, so each picks up where it left off. */
+typedef struct {
+    int16_t plot24[SCOUT_SPEC_W];   /* newest 2.4 GHz level per column, filled by the ELRS looks */
+    unsigned head[2], count[2];
+    int64_t row_at[2];
+    uint8_t rows[2][SCOUT_SPEC_W * SCOUT_WATERFALL_ROWS];   /* 0: 5 GHz, 1: 2.4 GHz */
+} scout_history_t;
+static scout_history_t *scout_history;
+static uint8_t scout_history_band;   /* the band being scanned, as shown on Home */
+static bool scout_history_on_screen(void) { return scout.page == SCOUT_MENU || scout.page == SCOUT_SCAN_PAGE; }
+static scout_history_t *scout_history_get(void) {
+    if (!scout_history) {
+        scout_history = heap_caps_calloc(1, sizeof(*scout_history), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (scout_history)
+            for (unsigned x = 0; x < SCOUT_SPEC_W; ++x) scout_history->plot24[x] = INT16_MIN;
+    }
+    return scout_history;
+}
+/* Adds one row to a band's history, at most every 150 ms. */
+static bool scout_history_add(unsigned band, const int16_t *plot, int floor, int span) {
+    scout_history_t *h = scout_history_get();
+    const int64_t now = esp_timer_get_time();
+    if (!h || now - h->row_at[band] < 150000) return false;
+    h->row_at[band] = now;
+    uint8_t *line = h->rows[band] + h->head[band] * SCOUT_SPEC_W;
+    for (unsigned x = 0; x < SCOUT_SPEC_W; x++) {
+        const int32_t level = plot[x] == INT16_MIN ? 0 : (plot[x] - floor) * 255 / span;
+        line[x] = level < 0 ? 0 : level > 255 ? 255 : (uint8_t)level;
+    }
+    h->head[band] = (h->head[band] + 1) % SCOUT_WATERFALL_ROWS;
+    if (h->count[band] < SCOUT_WATERFALL_ROWS) h->count[band]++;
+    return true;
+}
+/* The 5 GHz sweep's floor: its median column. The quietest column sits in a filter dip, which washed the
+ * whole history out. */
+static int scout_history_median(const int16_t *plot) {
+    uint8_t histogram[200] = {0};   /* 1 dB bins from -120 dB */
+    unsigned total = 0;
+    for (unsigned x = 0; x < SCOUT_SPEC_W; ++x) {
+        if (plot[x] == INT16_MIN) continue;
+        const int db = ((int)plot[x] + 12000) / 100;
+        histogram[db < 0 ? 0 : db > 199 ? 199 : db]++;
+        total++;
+    }
+    int bin = 0;
+    for (unsigned seen = 0; bin < 199 && (seen += histogram[bin]) <= total / 2; ++bin) {}
+    return bin * 100 - 12000;
+}
+#endif
 static void scout_waterfall_draw_at(int x0, int y, int width, int height, const char *view) {
     const int marker = scout_marker_x(width);
     const int history = height < SCOUT_WATERFALL_ROWS ? height : SCOUT_WATERFALL_ROWS;
+    const uint8_t *source = scout.waterfall;
+    unsigned head = scout.waterfall_head, count = scout.waterfall_count;
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    if (scout_history_on_screen() && scout_history) {
+        const unsigned band = scout.page == SCOUT_MENU ? scout_history_band : 0;
+        source = scout_history->rows[band]; head = scout_history->head[band]; count = scout_history->count[band];
+    }
+#endif
     uint16_t *pixels = cyd_band();
     for (int top = 0; top < height; top += CYD_BAND_LINES) {
         const int rows = height - top < CYD_BAND_LINES ? height - top : CYD_BAND_LINES;
         for (int r = 0; r < rows; r++) {
             const unsigned age = (top + r) * history / height;
-            const unsigned index = (scout.waterfall_head + SCOUT_WATERFALL_ROWS - 1 - age) % SCOUT_WATERFALL_ROWS;
-            const uint8_t *values = scout.waterfall && age < scout.waterfall_count ?
-                scout.waterfall + index * SCOUT_SPEC_W : NULL;
+            const unsigned index = (head + SCOUT_WATERFALL_ROWS - 1 - age) % SCOUT_WATERFALL_ROWS;
+            const uint8_t *values = source && age < count ? source + index * SCOUT_SPEC_W : NULL;
             for (int x = 0; x < width; x++) {
                 const unsigned value = values ? values[x * SCOUT_SPEC_W / width] : 0;
-                pixels[r * width + x] = view && x == marker && (top + r) % 4 < 2 ?
-#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
-                    CYD_RGB(255,192,96) : CYD_RGB(7+value*248/255, 11+value*173/255, 9+value*37/255);   /* background to amber */
-#else
-                    CYD_RGB(255,192,96) : CYD_RGB(6+value/2, 12+value*3/4, 22+value/2);
-#endif
+                pixels[r * width + x] = view && x == marker && (top + r) % 4 < 2 ? CYD_RGB(255,192,96) :
+                    scout_theme_on ? scout_theme_ramp(value) : cyd_rgb(6+value/2, 12+value*3/4, 22+value/2);
             }
             scout_plot_label(pixels + r * width, top + r, width, view);
         }
@@ -2081,6 +2138,61 @@ static void scout_rf_probe(unsigned centre) {
 }
 #endif
 static void scout_jamming_step(const int16_t *plot, unsigned n, int64_t now);   /* scout_alerts.h */
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+/* One turn on the watch: analog (every channel), digital (every slice), control links, then a second, shorter
+ * video check (digital from 5350 MHz up, analog on the channels that slice sweep found busy), then Remote ID.
+ * The first half is the old turn unchanged; the second only adds checks. */
+enum { SCOUT_SHORT_FIRST_STEP = (5362 - SCOUT_BAND_LOW) / SCOUT_SWEEP_KEEP, SCOUT_SHORT_CONTRAST = 12, SCOUT_SHORT_LEVEL = 8 };
+static struct {
+    uint64_t mask;
+    int16_t level[SCOUT_COUNT], contrast[SCOUT_COUNT];
+    uint32_t turns, turn_ms, gap_ms, full_checks, full_found, short_checks, short_found, short_channels, elrs_looks, elrs_hits;
+    int64_t checked_at, turned_at;
+} scout_cycle;
+static bool scout_cycle_extra(unsigned phase) {
+    return scout.all.second && scout.all.phase == phase && SCOUT_BACKGROUND_PAGE(scout.page);
+}
+static void scout_cycle_reset(void) {
+    scout_cycle.mask = 0;
+    for (unsigned i = 0; i < SCOUT_COUNT; ++i) scout_cycle.level[i] = scout_cycle.contrast[i] = INT16_MIN;
+}
+/* How strong each analog channel inside this slice is, and how far above the slice's quiet level. */
+static void scout_cycle_score(unsigned centre, const int16_t *bins) {
+    uint8_t histogram[200] = {0};
+    for (unsigned j = 32; j < 224; ++j) {
+        const int db = ((int)bins[j] + 12000) / 100;
+        histogram[db < 0 ? 0 : db > 199 ? 199 : db]++;
+    }
+    int floor = 0;
+    for (unsigned seen = 0; floor < 199 && (seen += histogram[floor]) < 48; ++floor) {}
+    floor = floor * 100 - 12000;
+    for (unsigned i = 0; i < SCOUT_COUNT; ++i) {
+        const int mhz = scout_channels[i].mhz;
+        if (mhz < (int)centre - 15 || mhz >= (int)centre + 15) continue;
+        const int mid = 128 + (mhz - (int)centre) * 32 / 5;   /* 156.25 kHz bins */
+        int peak = INT16_MIN;
+        for (int j = mid - 13; j <= mid + 13; ++j)
+            if (j >= 0 && j < 256 && (j < 126 || j > 130) && bins[j] > peak) peak = bins[j];
+        scout_cycle.level[i] = (int16_t)peak;
+        scout_cycle.contrast[i] = (int16_t)(peak - floor > INT16_MAX ? INT16_MAX : peak - floor);
+    }
+}
+static void scout_cycle_pick(int64_t now) {
+    uint64_t mask = 0;
+    if (scout.all.analog_at && now - scout.all.analog_at < SCOUT_ALL_ANALOG_AGE_US) mask |= 1ull << scout.all.analog_channel;
+    const int16_t *const rank[2] = {scout_cycle.contrast, scout_cycle.level};
+    const unsigned keep[2] = {SCOUT_SHORT_CONTRAST, SCOUT_SHORT_LEVEL};
+    for (unsigned r = 0; r < 2; ++r)
+        for (unsigned n = 0; n < keep[r]; ++n) {
+            int best = -1;
+            for (unsigned i = 0; i < SCOUT_COUNT; ++i)
+                if (!((mask >> i) & 1) && (best < 0 || rank[r][i] > rank[r][best])) best = (int)i;
+            if (best >= 0) mask |= 1ull << best;
+        }
+    scout_cycle.mask = mask;
+    scout_cycle.short_channels = (uint32_t)__builtin_popcountll(mask);
+}
+#endif
 static void scout_spectrum_step(int64_t now) {
     scout.spectrum_tick=now;
     if (!scout.spectrum_step) for(unsigned x=0;x<SCOUT_SPEC_W;x++) scout_cold.spectrum_work[x]=INT16_MIN;
@@ -2091,6 +2203,7 @@ static void scout_spectrum_step(int64_t now) {
     const unsigned low = band24 ? SCOUT_BAND_24_LOW : SCOUT_BAND_LOW;
     const unsigned high = band24 ? SCOUT_BAND_24_HIGH : SCOUT_BAND_HIGH;
     const unsigned chunks = (high - low + SCOUT_SWEEP_KEEP - 1) / SCOUT_SWEEP_KEEP;
+    if (scout.spectrum_step >= chunks) scout.spectrum_step = 0;
     unsigned centre=low+SCOUT_SWEEP_KEEP/2+scout.spectrum_step*SCOUT_SWEEP_KEEP;
     frequency_mhz=centre; rx_channel_mode=rx_bandwidth_phy_mode(40);
     rx_analog_filter=rx_bandwidth_dcap(40); rx_ready=false; prepare_rx();
@@ -2107,6 +2220,9 @@ static void scout_spectrum_step(int64_t now) {
         }
     } else if (!err) {
         scout_spectrum_add(scout_cold.spectrum_work,centre,spec_bins);
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+        if (scout_cycle_extra(SCOUT_ALL_DIGITAL)) scout_cycle_score(centre, spec_bins);
+#endif
 #if defined(SCOUT_RUST_CORE)
         scout_rf_probe(centre);
 #endif
@@ -2116,7 +2232,10 @@ static void scout_spectrum_step(int64_t now) {
     if (!err && scout.page != SCOUT_SIGNAL_CAL)
         for (unsigned x = 0; x < SCOUT_SPEC_W; x++)
             if (scout_cold.spectrum_work[x] != INT16_MIN) scout.spectrum_plot[x] = scout_cold.spectrum_work[x];
-    if (!err && scout.page != SCOUT_SIGNAL_CAL) {
+    if (!err && !band24 && scout_history_on_screen()) {
+        if (scout_history_add(0, scout.spectrum_plot, scout_history_median(scout.spectrum_plot) + 100, 3000))
+            scout.scan_plot_dirty = true;
+    } else if (!err && scout.page != SCOUT_SIGNAL_CAL) {
         static int64_t row_at;
         if (!scout.waterfall)
             scout.waterfall = heap_caps_malloc(SCOUT_SPEC_W * SCOUT_WATERFALL_ROWS, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -2137,6 +2256,11 @@ static void scout_spectrum_step(int64_t now) {
     frequency_mhz=saved_freq; rx_channel_mode=saved_mode;
     rx_analog_filter=saved_filter; rx_ready=false; prepare_rx();
     if (++scout.spectrum_step>=chunks) {
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+        /* The short sweep only feeds detection and the channel pick: tracking, jamming and the floor keep their
+         * once-a-turn cadence from the full sweep. */
+        if (scout_cycle_extra(SCOUT_ALL_DIGITAL)) { scout.spectrum_step = 0; return; }
+#endif
         if (!band24) scout_occupancy_digital_pass++;
         memcpy(scout.spectrum_plot,scout_cold.spectrum_work,sizeof(scout.spectrum_plot));
         int32_t floor=INT32_MAX;
@@ -2384,13 +2508,13 @@ static void scout_draw(int64_t now) {
     const uint16_t video_bg = CYD_RGB(13,19,28);
     if (refresh) {
         const scout_bg_label_t top[] = {
-            {12,scale_y,"5.362",muted,CYD_FONT_SMALL},
+            {12,scale_y,"4.990",muted,CYD_FONT_SMALL},
             {(width-cyd_label_width(middle,CYD_FONT_SMALL))/2,scale_y,middle,white,CYD_FONT_SMALL},
             {width-12-cyd_label_width("5.945",CYD_FONT_SMALL),scale_y,"5.945",muted,CYD_FONT_SMALL},
         };
         scout_background(0, video_y, bg, top, sizeof(top) / sizeof(top[0]));
 #if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
-        scout_watch_signal_bars(now, bg);
+        scout_watch_signal_bars(now, bg, SCOUT_WATCH_BARS_Y);
 #endif
         if (!scout.video_live) {
             const scout_bg_label_t idle[] = {
@@ -2398,7 +2522,15 @@ static void scout_draw(int64_t now) {
                 {(width-cyd_label_width(hint,CYD_FONT_SMALL))/2,video_y+video_h/2+13,hint,muted,CYD_FONT_SMALL},
                 {(width-cyd_label_width(hint2,CYD_FONT_SMALL))/2,video_y+video_h/2+31,hint2,muted,CYD_FONT_SMALL},
             };
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+            (void)wallpaper; (void)video_bg;
+            scout_waterfall_draw_at(SCOUT_SPEC_X, video_y, width - 2 * SCOUT_SPEC_X, video_h, NULL);
+            if (scout.manual)   /* a tuned or digital frequency: keep what is known about it */
+                for (unsigned i = 0; i < sizeof(idle) / sizeof(idle[0]); ++i)
+                    if (idle[i].text[0]) cyd_label(idle[i].x, idle[i].y, idle[i].text, idle[i].color, CYD_BLACK, idle[i].font);
+#else
             scout_strip(video_y, video_y + video_h, video_bg, wallpaper, idle, sizeof(idle) / sizeof(idle[0]));
+#endif
         }
         scout_background(video_y + video_h, height, bg, NULL, 0);
     }
@@ -2536,7 +2668,7 @@ static void scout_log_time(char text[32], uint32_t boot, uint32_t seconds) {
 
 static uint16_t scout_log_kind_accent(unsigned kind) {
     if(kind<10 && scout_profile_config.colours[kind]) {
-        static const uint16_t palette[]={CYD_RGB(64,218,190),CYD_RGB(255,210,0),CYD_RGB(255,120,0),CYD_RGB(0,230,90),CYD_RGB(40,110,255),CYD_RGB(230,90,210)};
+        const uint16_t palette[]={CYD_RGB(64,218,190),CYD_RGB(255,210,0),CYD_RGB(255,120,0),CYD_RGB(0,230,90),CYD_RGB(40,110,255),CYD_RGB(230,90,210)};
         return palette[scout_profile_config.colours[kind]%6];
     }
     if (kind == SCOUT_LOG_ANALOG) return CYD_RGB(255,210,0);
@@ -3496,7 +3628,7 @@ static void scout_draw_spectrum_page(int64_t now) {
     const uint16_t bg = CYD_RGB(10,14,20), button = CYD_RGB(27,38,54);
     const uint16_t white = CYD_RGB(238,243,250), muted = CYD_RGB(145,161,182);
     const uint16_t teal = CYD_RGB(64,218,190), pill = CYD_RGB(17,48,44);
-    const char *low = band24 ? "2.400" : "5.362";
+    const char *low = band24 ? "2.400" : "4.990";
     const char *middle = band24 ? "2.445 GHz" : "5.8 GHz";
     const char *high = band24 ? "2.490" : "5.945";
     char peak[24] = "", max_text[24] = "";
@@ -3730,6 +3862,114 @@ static bool cyd_ui_command(const char *line) {
     if (!strcmp(line, "SCOUT VIDEO FULL") && scout.page == SCOUT_SCAN_PAGE && (scout.video_full || scout.video_live)) {
         scout_toggle_fullscreen();
         reply("OK\n");
+        return true;
+    }
+    if (!strcmp(line, "SCOUT CYCLE?")) {   /* scan-turn counters; gap_ms = longest wait between analog checks */
+        char text[220];
+        snprintf(text, sizeof(text), "CYCLE turns=%lu turn_ms=%lu gap_ms=%lu full=%lu/%lu short=%lu/%lu short_channels=%lu elrs_looks=%lu elrs_hits=%lu\n",
+                 (unsigned long)scout_cycle.turns, (unsigned long)scout_cycle.turn_ms, (unsigned long)scout_cycle.gap_ms,
+                 (unsigned long)scout_cycle.full_found, (unsigned long)scout_cycle.full_checks,
+                 (unsigned long)scout_cycle.short_found, (unsigned long)scout_cycle.short_checks,
+                 (unsigned long)scout_cycle.short_channels, (unsigned long)scout_cycle.elrs_looks,
+                 (unsigned long)scout_cycle.elrs_hits);
+        scout_cycle.gap_ms = 0;
+        reply(text);
+        return true;
+    }
+    if (!strncmp(line, "SCOUT WF DUMP ", 14)) {   /* one band's history, oldest row first: "WF <width> <rows>" then bytes */
+        const unsigned band = line[14] == '1';
+        const unsigned count = scout_history ? scout_history->count[band] : 0;
+        char text[40];
+        snprintf(text, sizeof(text), "WF %u %u\n", (unsigned)SCOUT_SPEC_W, count);
+        reply(text);
+        for (unsigned i = 0; i < count; ++i) {
+            const unsigned row = (scout_history->head[band] + SCOUT_WATERFALL_ROWS - count + i) % SCOUT_WATERFALL_ROWS;
+            if (!send_bytes(scout_history->rows[band] + row * SCOUT_SPEC_W, SCOUT_SPEC_W)) break;
+        }
+        return true;
+    }
+    if (!strcmp(line, "SCOUT WF?")) {   /* Home waterfall history: rows kept and the newest row's level, per band */
+        char text[160];
+        int n = snprintf(text, sizeof(text), "WF band=%u", scout_history_band);
+        for (unsigned band = 0; band < 2; ++band) {
+            unsigned count = 0, mean = 0, top = 0, bright = 0;
+            if (scout_history && scout_history->count[band]) {
+                count = scout_history->count[band];
+                const uint8_t *v = scout_history->rows[band] +
+                    (scout_history->head[band] + SCOUT_WATERFALL_ROWS - 1) % SCOUT_WATERFALL_ROWS * SCOUT_SPEC_W;
+                for (unsigned x = 0; x < SCOUT_SPEC_W; ++x) { mean += v[x]; if (v[x] > top) top = v[x]; bright += v[x] > 64; }
+                mean /= SCOUT_SPEC_W;
+            }
+            n += snprintf(text + n, sizeof(text) - n, " %s rows=%u mean=%u max=%u bright=%u", band ? "g24" : "g5", count, mean, top, bright);
+        }
+        snprintf(text + n, sizeof(text) - n, "\n");
+        reply(text);
+        return true;
+    }
+    if (!strcmp(line, "SCOUT THEME?")) {
+        char text[160];
+        int n = snprintf(text, sizeof(text), "THEME on=%u flashed=%u", scout_theme_on, scout_theme_flashed);
+        for (unsigned i = 0; i < THEME_SLOTS; ++i) n += snprintf(text + n, sizeof(text) - n, " %04x", scout_theme[i]);
+        snprintf(text + n, sizeof(text) - n, "\n");
+        reply(text);
+        return true;
+    }
+    if (!strcmp(line, "SCOUT ELRSTEST")) {   /* synthetic ELRS through the wide look; takes a while */
+        char text[120];
+        uint32_t seed = 0x1234567;
+        scout_rf_quality_t q;
+        unsigned mhz;
+        for (unsigned sf = 5; sf <= 8; ++sf) {
+            unsigned right = 0, wrong = 0;
+            for (unsigned n = 0; n < 80; ++n) {
+                const unsigned tune = scout_wide_centre(n / 12 > 6 ? 6 : n / 12);
+                scout_wide_synth(tune, n, sf, 160, 60, &seed);
+                const unsigned got = scout_elrs_wide_look(DUMP_BUF, tune, &mhz, &q, NULL);
+                right += got == sf && mhz == 2400 + n;
+                if (got && !(got == sf && mhz == 2400 + n) && wrong++ < 3) {
+                    snprintf(text, sizeof(text), "ELRSTEST miss sf=%u n=%u got_sf=%u got_n=%d\n", sf, n, got, (int)mhz - 2400);
+                    reply(text);
+                }
+                vTaskDelay(1);
+            }
+            snprintf(text, sizeof(text), "ELRSTEST sf=%u channels=%u/80 wrong=%u\n", sf, right, wrong);
+            reply(text);
+        }
+        /* Weak signals: the centre channel (what the old look did) against one near the window edge. */
+        static const uint16_t noise[] = {120, 180, 240, 300, 360};
+        for (unsigned i = 0; i < sizeof(noise) / sizeof(noise[0]); ++i) {
+            unsigned centre = 0, edge = 0;
+            for (unsigned trial = 0; trial < 20; ++trial) {
+                scout_wide_synth(2442, 42, 7, 60, noise[i], &seed);
+                centre += scout_elrs_wide_look(DUMP_BUF, 2442, &mhz, &q, NULL) == 7 && mhz == 2442;
+                scout_wide_synth(2442, 47, 7, 60, noise[i], &seed);
+                edge += scout_elrs_wide_look(DUMP_BUF, 2442, &mhz, &q, NULL) == 7 && mhz == 2447;
+                vTaskDelay(1);
+            }
+            snprintf(text, sizeof(text), "ELRSTEST noise=%u centre=%u/20 edge=%u/20\n", noise[i], centre, edge);
+            reply(text);
+        }
+        unsigned false_hits = 0;
+        int64_t spent = 0;
+        for (unsigned trial = 0; trial < 60; ++trial) {
+            scout_wide_synth(2442, 40, 7, 0, 200, &seed);
+            const int64_t t = esp_timer_get_time();
+            false_hits += scout_elrs_wide_look(DUMP_BUF, 2442, &mhz, &q, NULL) != 0;
+            spent += esp_timer_get_time() - t;
+            vTaskDelay(1);
+        }
+        snprintf(text, sizeof(text), "ELRSTEST noise_only_hits=%u/60 quiet_look_us=%lld\n", false_hits, (long long)(spent / 60));
+        reply(text);
+        spent = 0;
+        for (unsigned trial = 0; trial < 20; ++trial) {
+            scout_wide_synth(2442, 42, 5 + trial % 4, 160, 60, &seed);
+            const int64_t t = esp_timer_get_time();
+            (void)scout_elrs_wide_look(DUMP_BUF, 2442, &mhz, &q, NULL);
+            spent += esp_timer_get_time() - t;
+            vTaskDelay(1);
+        }
+        snprintf(text, sizeof(text), "ELRSTEST signal_look_us=%lld\nEND\n", (long long)(spent / 20));
+        reply(text);
         return true;
     }
     if (!strncmp(line, "SCOUT TAPS ", 11)) {   /* simulated taps for the full-screen detector */
@@ -4390,6 +4630,12 @@ static void scout_sweep_step(int64_t now) {
         if (scout.dirty) scout_scan_refresh(now);
         scout.sweep_start = now = esp_timer_get_time();
     }
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    if (!scout.rechecking && scout_cycle_extra(SCOUT_ALL_ANALOG) && scout_cycle.mask) {
+        while (!((scout_cycle.mask >> scout.channel) & 1) && scout.channel + 1 < SCOUT_COUNT) scout.channel++;
+        if (!((scout_cycle.mask >> scout.channel) & 1)) goto next_sweep_channel;
+    }
+#endif
     if (!scout.rechecking && (scout_channels[scout.channel].mhz<scout_profile_config.min_mhz || scout_channels[scout.channel].mhz>scout_profile_config.max_mhz)) goto next_sweep_channel;
     scout_tune();
     fpv_evidence_t evidence;
@@ -4509,12 +4755,23 @@ static void scout_link_dwell(scout_control_t *c, int64_t now) {
     }
 }
 
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+enum { SCOUT_CONTROL_LOOKS = 8 };   /* wide ELRS looks per block (32 a pass, each ~12 channels), then one DJI look */
+#else
+enum { SCOUT_CONTROL_LOOKS = 20 };   /* single-channel ELRS looks per block */
+#endif
+enum { SCOUT_CONTROL_STEPS = 4 * (SCOUT_CONTROL_LOOKS + 1) };
 static void scout_control_capture(int64_t now) {
     scout_control_t *c = &scout.control;
-    const unsigned block = c->step / 21, channel = c->step % 21;
-    const bool dji = channel == 20;
+    const unsigned block = c->step / (SCOUT_CONTROL_LOOKS + 1), channel = c->step % (SCOUT_CONTROL_LOOKS + 1);
+    const bool dji = channel == SCOUT_CONTROL_LOOKS;
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    const unsigned tune = scout_wide_centre(c->step - block + c->phase);
+    frequency_mhz = dji ? 2410 + 21 * block : tune;
+#else
     const unsigned elrs_channel = ((block * 20 + channel) * 19 + c->phase) % 80;
     frequency_mhz = dji ? 2410 + 21 * block : 2400 + elrs_channel;
+#endif
     c5_khz_offset = 0;
     rx_channel_mode = rx_bandwidth_phy_mode(dji ? 40 : 20);
     rx_analog_filter = rx_bandwidth_dcap(dji ? 40 : 20);
@@ -4568,6 +4825,35 @@ static void scout_control_capture(int64_t now) {
             }
         }
     } else {
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+        if (fast_capture(SCOUT_WIDE_NEED, 2, &elapsed)) {
+            c->errors++;
+        } else {
+            unsigned mhz;
+            scout_history_t *h = scout_history_on_screen() ? scout_history_get() : NULL;
+            const unsigned sf = scout_elrs_wide_look(DUMP_BUF, tune, &mhz, &quality, h ? h->plot24 : NULL);
+            if (h) {
+                int floor = INT16_MAX;
+                for (unsigned x = 0; x < SCOUT_SPEC_W; ++x)
+                    if (h->plot24[x] != INT16_MIN && h->plot24[x] < floor) floor = h->plot24[x];
+                (void)scout_history_add(1, h->plot24, floor + 400, 5000);   /* 4 dB over the quietest column: peaks of noise stay dark */
+            }
+            scout_cycle.elrs_looks++;
+            scout_cycle.elrs_hits += sf != 0;
+            if (sf) {
+                if (c->elrs_sf != sf) c->elrs_hops = 0;
+                if (!c->elrs_hops) {
+                    c->elrs_mhz = (uint16_t)mhz;
+                    c->elrs_hops = 1;
+                } else if (abs((int)c->elrs_mhz - (int)mhz) >= 2) {
+                    c->elrs_hops = 2;
+                }
+                c->elrs_sf = sf;
+                c->elrs_at = now;
+                scout_control_measure(&c->elrs,quality);
+            }
+        }
+#else
         unsigned got;
         // The ELRS channel plan starts at 2400.4 MHz. The DDC recenters
         // and filters a single hop before the LoRa timing check.
@@ -4588,8 +4874,9 @@ static void scout_control_capture(int64_t now) {
                 scout_control_measure(&c->elrs,quality);
             }
         }
+#endif
     }
-    if (++c->step == 84) {
+    if (++c->step >= SCOUT_CONTROL_STEPS) {
         if (scout.page == SCOUT_CONTROL) scout_link_dwell(c, now);
         c->step = 0;
         c->phase = (c->phase + 7) % 80;
@@ -4754,19 +5041,27 @@ static void scout_cal_step(int64_t now) {
 }
 
 /* Take turns on the same PHY. The normal scanner pages run their own routines. */
+static void scout_cycle_listen(scout_all_t *all) {   /* Remote ID window */
+    scout_rid_start();
+    all->rid_until = esp_timer_get_time() + SCOUT_ALL_RID_US;
+    all->phase = SCOUT_ALL_RID;
+}
 static void scout_all_step(int64_t now) {
     scout_all_t *all = &scout.all;
     const unsigned previous_phase = all->phase;
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    /* On the main screen, work the radio for 60 ms per pass (as the video page does): one step per pass paid
+     * the whole pass overhead every time. Other pages keep one step so they stay responsive. */
+    const int64_t radio_until = esp_timer_get_time() + (scout.page == SCOUT_MENU ? 60000 : 0);
+#else
+    const int64_t radio_until = 0;
+#endif
     switch (all->phase) {
     case SCOUT_ALL_ANALOG: {
-        if(!(scout_profile_config.enabled_types&1) || !(scout_profile_config.bands&1)){all->phase=SCOUT_ALL_DIGITAL;break;}
-#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
-        /* On the main screen, work the radio for 60 ms per pass (as the video page does): one channel per
-         * pass took seconds to show video. Other pages keep one step so they stay responsive. */
-        const int64_t radio_until = esp_timer_get_time() + (scout.page == SCOUT_MENU ? 60000 : 0);
-#else
-        const int64_t radio_until = 0;
-#endif
+        if(!(scout_profile_config.enabled_types&1) || !(scout_profile_config.bands&1)){
+            if (all->second) scout_cycle_listen(all); else all->phase=SCOUT_ALL_DIGITAL;
+            break;
+        }
         if (scout.comparing) {
             do scout_compare_step(now = esp_timer_get_time());
             while (scout.comparing && esp_timer_get_time() < radio_until);
@@ -4781,34 +5076,74 @@ static void scout_all_step(int64_t now) {
 #endif
             if (scout.sweeps == sweeps || scout.comparing) break;
         }
+        const bool extra = all->second;
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+        {
+            const bool found = scout.scan.mode == FPV_LOCK;
+            const uint32_t gap = (uint32_t)((now - scout_cycle.checked_at) / 1000);
+            if (scout_cycle.checked_at && gap > scout_cycle.gap_ms) scout_cycle.gap_ms = gap;
+            scout_cycle.checked_at = now;
+            if (extra) { scout_cycle.short_checks++; scout_cycle.short_found += found; }
+            else {
+                scout_cycle.full_checks++; scout_cycle.full_found += found;
+                if (scout_cycle.turned_at) { scout_cycle.turn_ms = (uint32_t)((now - scout_cycle.turned_at) / 1000); scout_cycle.turns++; }
+                scout_cycle.turned_at = now;
+            }
+        }
+#endif
         if (scout.scan.mode == FPV_LOCK) {
             all->analog_channel = scout.channel;
             all->analog_polarity = scout.scan.polarity;
             all->analog_at = now;
 #if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
             if (scout.page == SCOUT_MENU && !scout_dark && !scout.tuner_open && !scout.touching) {
+                all->second = false;   /* back from the video, start with a full check */
                 scout_open_video_result(false);   /* found: show it in the main screen's window */
                 return;
             }
 #endif
-        } else all->analog_at = 0;   /* the completed sweep no longer finds it: stop warning now */
+        } else if (!extra) all->analog_at = 0;   /* the completed full sweep no longer finds it: stop warning now */
+        if (extra) { scout_cycle_listen(all); break; }
         scout.spectrum_step = 0;
         all->phase = SCOUT_ALL_DIGITAL;
         break;
     }
     case SCOUT_ALL_DIGITAL:
-        if(!(scout_profile_config.enabled_types&2) || !(scout_profile_config.bands&1)){all->phase=SCOUT_ALL_CONTROL;break;}
-        scout_spectrum_step(now);
-        if (!scout.spectrum_step) all->phase = SCOUT_ALL_CONTROL;
+        if(!(scout_profile_config.enabled_types&2) || !(scout_profile_config.bands&1)){
+            if (all->second) scout_cycle_listen(all); else all->phase=SCOUT_ALL_CONTROL;
+            break;
+        }
+        do scout_spectrum_step(now = esp_timer_get_time());
+        while (scout.spectrum_step && esp_timer_get_time() < radio_until);
+        if (scout.spectrum_step) break;
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+        if (all->second) {
+            scout_cycle_pick(now);
+            scout_start_auto(false);
+            all->phase = SCOUT_ALL_ANALOG;
+            break;
+        }
+#endif
+        all->phase = SCOUT_ALL_CONTROL;
         break;
     case SCOUT_ALL_CONTROL:
-        if((scout_profile_config.enabled_types&4) && (scout_profile_config.bands&2)) scout_control_step(now);
+        if((scout_profile_config.enabled_types&4) && (scout_profile_config.bands&2)) {
+            do scout_control_step(now = esp_timer_get_time());
+            while (scout.control.step && esp_timer_get_time() < radio_until);
+        } else scout.control.step = 0;
 #if defined(SCOUT_RUST_CORE)
         if (scout.control.step) break;
 #endif
-        scout_rid_start();
-        all->rid_until = esp_timer_get_time() + SCOUT_ALL_RID_US;
-        all->phase = SCOUT_ALL_RID;
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+        if ((scout_profile_config.enabled_types&2) && (scout_profile_config.bands&1)) {   /* second video check */
+            all->second = true;
+            scout_cycle_reset();
+            scout.spectrum_step = SCOUT_SHORT_FIRST_STEP;
+            all->phase = SCOUT_ALL_DIGITAL;
+            break;
+        }
+#endif
+        scout_cycle_listen(all);
         break;
     case SCOUT_ALL_RID:
         if(!(scout_profile_config.enabled_types&8) || !(scout_profile_config.bands&2))all->rid_until=now;
@@ -4819,6 +5154,7 @@ static void scout_all_step(int64_t now) {
                 if (gone) { scout.dirty = true; printf("SCOUT RID gone=%u\n",gone); }
             }
             scout_rid_suspend();
+            all->second = false;
             if (saver_may_rest(scout_saver, now, scout_alert_live_at, scout_zero.until != 0) && esp_wifi_stop() == ESP_OK) {
                 scout_radio_resting = true;
                 all->rid_until = now + SAVER_REST_US;
@@ -4840,6 +5176,11 @@ static void scout_all_step(int64_t now) {
         all->phase = SCOUT_ALL_ANALOG;
         break;
     }
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    /* Show the band being scanned. Remote ID and rest give no samples, so the last one stays. */
+    if (all->phase == SCOUT_ALL_CONTROL) scout_history_band = 1;
+    else if (all->phase == SCOUT_ALL_ANALOG || all->phase == SCOUT_ALL_DIGITAL) scout_history_band = 0;
+#endif
     if (scout.page == SCOUT_MENU && (scout.dirty || previous_phase != all->phase || now-scout.last_draw>=SCOUT_HOME_REFRESH_US)) scout_draw_all(now);
 }
 /* The menu cycle under Settings, Alerts or the Signal Log: it scans, the page on screen draws.

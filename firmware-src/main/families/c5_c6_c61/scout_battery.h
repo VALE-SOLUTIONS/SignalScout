@@ -32,6 +32,7 @@ static void scout_load_options(void) {
     if (esp_flash_read(NULL, raw, DEVICE_OPTIONS_OFFSET, sizeof(raw)) == ESP_OK)
         scout_options = device_options_parse(raw, SCOUT_DEVICE);
     const device_options_t *o = &scout_options;
+    if (o->themed) scout_theme_apply(o->theme);
     int buzzer = CONFIG_CYD_C5_BUZZER_GPIO, motor = CONFIG_CYD_C5_VIBRATION_GPIO;
 #if CONFIG_CYD_C5_BOARD_WAVESHARE_LCD147
     if (o->buzzer == PART_FITTED) { buzzer = 5; motor = -1; }   /* one part on IO5 */

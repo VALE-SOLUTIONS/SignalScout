@@ -95,7 +95,7 @@ def check_layout(board, images):
     for data in (by_address[0x2000], app):
         if len(data) < 80 or data[0] != 0xE9 or struct.unpack_from("<H", data, 12)[0] != 23 or data[2:4] != bytes((2, header_flash)):
             raise ValueError(f"Expected ESP32-C5 DIO/80 MHz image for {board['flashMB']} MB flash")
-    app_limit = 0x180000 if board["layout"] == "ota" else 0x200000
+    app_limit = 0x180000 if board["layout"] == "ota" else 0x300000
     if len(app) > app_limit:
         raise ValueError("Application exceeds its partition")
     for index, image in enumerate(images):
@@ -113,6 +113,13 @@ def check_layout(board, images):
             break
         records.append(struct.unpack_from("<HBBII", partitions, offset))
     expected = OTA_PARTITIONS if board["layout"] == "ota" else FACTORY_PARTITIONS
+    if board["layout"] != "ota" and len(records) > 2:
+        if records[2][4] == 0x300000:   # newer builds: 3 MB app
+            expected = expected[:2] + [(0x50AA, 0, 0, 0x20000, 0x300000)]
+        elif len(app) > 0x200000:
+            raise ValueError("Application exceeds its partition")
+        if board["id"] == "waveshare-c5-touch169" and len(records) == 4:   # video screenshots
+            expected = expected + [(0x50AA, 0x40, 0, 0x320000, 0x400000)]
     if records != expected:
         raise ValueError(f"Unexpected {board['layout']} partition map for {board['id']}")
     if board["layout"] == "ota" and len(by_address[0xF000]) != 0x2000:

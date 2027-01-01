@@ -109,9 +109,10 @@
       <div id="options"></div>
       <section class="separator" aria-labelledby="themes-heading">
         <h2 id="themes-heading">Themes</h2>
-        <p class="note">Changes the Simulator screen only. Not written to the board.</p>
+        <p class="note">Written to the board when you install or update the configuration; the Simulator shows it. Needs firmware with theme support.</p>
         <label for="preview-theme">Theme</label>
           <select id="preview-theme" name="preview-theme">
+            <option value="board">Board default</option>
             <option value="classic">Classic Clean (Chrome OG)</option>
             <option value="apostle">Apostle</option>
             <option value="phosphor">Phosphor</option>
@@ -269,6 +270,25 @@
       return (crc ^ 0xffffffff) >>> 0;
     }
 
+    // background, panel, line, text, muted, accent, selected. "Board default" writes no colours.
+    const themeColors = {
+      classic: "0a0e14 1a2535 454e58 eef3fa 91a1b6 40dabe 113a35",
+      apostle: "070b09 112019 3c3420 ffe3a9 c58f43 ffb82e 4a3416",
+      "phosphor-green": "010703 061009 285333 a7f4b4 83b491 4dff79 123c20",
+      "phosphor-white": "050606 0e1010 414847 dce5e3 a5b0ae f3f9f7 28312f",
+      "phosphor-amber": "0a0702 151005 5e451f f5d39b c9a776 ffbf5b 3c2810",
+      cyberpunk: "100e1a 21192c 745180 f7ebff c1b5d1 72f6ec 302037",
+    };
+    function themeName() {
+      const theme = get("preview-theme").value;
+      return theme === "phosphor" ? `phosphor-${get("preview-tone").value}` : theme;
+    }
+    function describeTheme() {
+      const theme = get("preview-theme"), tone = get("preview-tone");
+      const name = theme.options[theme.selectedIndex].text;
+      return theme.value === "phosphor" ? `${name} (${tone.options[tone.selectedIndex].text})` : name;
+    }
+
     // One flash sector holding the 32-byte record the firmware reads (firmware-src/main/common/device_options.h).
     const optionsAddress = 0x12000;
     function optionsImage(id) {
@@ -280,6 +300,14 @@
         part(choice.addon && choice.addon === "buzzer"),
         part(choice.addon ? choice.addon === "motor" : choice.motor && choice.motor === "yes")], 4);
       view.setUint16(10, validCapacity(choice.battery) ? Number(choice.battery) : 0, true);
+      const colors = themeColors[themeName()];
+      if (colors) {   // seven RGB565 colours; the firmware shades the rest from them
+        record[9] = 1;
+        colors.split(" ").forEach((hex, i) => {
+          const v = parseInt(hex, 16);
+          view.setUint16(12 + 2 * i, ((v >>> 19) << 11) | (((v >>> 10) & 63) << 5) | ((v >>> 3) & 31), true);
+        });
+      }
       view.setUint32(28, crc32(record.subarray(0, 28)), true);
       sector.set(record);
       return sector;
@@ -289,10 +317,10 @@
       return optionBoards[id].fields.map(field => {
         const value = choices[id][field.id];
         return `${field.label}: ${field.number ? value || "not set" : field.choices[value]}`;
-      }).join(" · ");
+      }).concat(`Theme: ${describeTheme()}`).join(" · ");
     }
 
-    const previewThemeKey = "signalscout-preview-theme";
+    const previewThemeKey = "signalscout-theme";
     function syncThemeControls() {
       get("preview-tone-field").hidden = get("preview-theme").value !== "phosphor";
     }
@@ -309,7 +337,8 @@
       try {
         localStorage.setItem(previewThemeKey, JSON.stringify({theme: get("preview-theme").value, tone: get("preview-tone").value}));
       } catch { /* Still applied for this visit. */ }
-      updateSimulator();
+      const board = get("board").value;
+      if (optionBoards[board]) optionsChanged(board); else updateSimulator();
     });
 
     let simulatorReady = false;
@@ -326,7 +355,8 @@
       if (choice.addon) parts.addon = choice.addon;
       if (validCapacity(choice.battery)) parts.mah = Number(choice.battery);
       get("simulator-frame").contentWindow.postMessage({ scoutConfig: {
-        board: board?.simulator, parts, theme: get("preview-theme").value, tone: get("preview-tone").value
+        board: board?.simulator, parts, tone: get("preview-tone").value,
+        theme: get("preview-theme").value !== "board" ? get("preview-theme").value : board?.simulator === "watch" ? "apostle" : "classic"
       } }, "*");
     }
     window.addEventListener("message", event => {
@@ -438,7 +468,7 @@
         }
       }
       if (bootloader.length > 0x6000 || partitions.length < 0xc00 || partitions.length > 0x1000 ||
-          app.length > (board.layout === "ota" ? 0x180000 : 0x200000)) {
+          app.length > (board.layout === "ota" ? 0x180000 : 0x300000)) {
         throw new Error("A firmware image exceeds its flash region.");
       }
       images.forEach((image, index) => {
@@ -459,7 +489,9 @@
       const expected = board.layout === "ota"
         ? [[0x50aa, 1, 2, 0x9000, 0x6000], [0x50aa, 1, 0, 0xf000, 0x2000],
           [0x50aa, 1, 1, 0x11000, 0x1000], [0x50aa, 0, 0x10, 0x20000, 0x180000], [0x50aa, 0, 0x11, 0x1a0000, 0x180000]]
-        : [[0x50aa, 1, 2, 0x9000, 0x6000], [0x50aa, 1, 1, 0x11000, 0x1000], [0x50aa, 0, 0, 0x20000, 0x200000]];
+        : [[0x50aa, 1, 2, 0x9000, 0x6000], [0x50aa, 1, 1, 0x11000, 0x1000], [0x50aa, 0, 0, 0x20000, records[2]?.[4] === 0x300000 ? 0x300000 : 0x200000]];
+      // The watch keeps video screenshots in its own partition after a 3 MB app.
+      if (board.id === "waveshare-c5-touch169" && records.length === 4) expected.push([0x50aa, 0x40, 0, 0x320000, 0x400000]);
       if (JSON.stringify(records) !== JSON.stringify(expected)) {
         throw new Error("The partition map does not match the selected board.");
       }

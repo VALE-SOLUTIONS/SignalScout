@@ -856,7 +856,8 @@ static void scout_threat_draw(void) {
     if (!strcmp(key, shown) && now - painted_at < 500000) return;
     strcpy(shown, key);
     painted_at = now;
-    if (off) scout_draw_scan_plot();   /* the waterfall shows through between flashes */
+    if (off && scout.page == SCOUT_MENU) scout.dirty = true;   /* redraw the tall waterfall without the plate */
+    else if (off) scout_draw_scan_plot();   /* the waterfall shows through between flashes */
     else scout_nerv_paint(now);
 }
 #else

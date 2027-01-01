@@ -354,11 +354,11 @@ static void scout_ui_tick(int64_t now) {
 }
 #if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
 /* Five signal bars for the strongest thing being received; tap them for the numbers. */
-static void scout_watch_signal_bars(int64_t now, uint16_t bg) {
+static void scout_watch_signal_bars(int64_t now, uint16_t bg, int y) {
     scout_type_reading_t t[10];scout_log_type_readings(now,t);
     const int bars=t[0].active?(t[0].percent+19)/20<1?1:(t[0].percent+19)/20:0;
-    const int x=cyd_width()/2-21,base=SCOUT_WATCH_BARS_Y+16;
-    cyd_fill(cyd_width()/2-40,SCOUT_WATCH_BARS_Y,80,17,bg);
+    const int x=cyd_width()/2-21,base=y+16;
+    cyd_fill(cyd_width()/2-40,y,80,17,bg);
     for(int i=0;i<5;i++)cyd_fill(x+i*9,base-(4+i*3),6,4+i*3,i<bars?CYD_RGB(255,184,46):CYD_RGB(60,52,32));
 }
 static void scout_watch_signal_detail(void) {
@@ -377,35 +377,27 @@ static void scout_watch_signal_detail(void) {
     scout_toast(text,CYD_RGB(64,218,190),now);
     scout_toast_until=scout_nerv_popup.until=now+4000000;
 }
-/* Home shares the video screen's layout: bars, warning strip, window, buttons. The window lists what is being
- * received until analog video is found, then the same screen shows the picture. */
+/* No video: the waterfall fills the screen, with what else is being received tagged on it. When analog video
+ * is found the video page takes over and the picture replaces it. */
 static void scout_draw_home_watch(int64_t now) {
-    const int width=cyd_width(),height=cyd_height();
-    const uint16_t bg=scout_profile_scheme_bg(),white=CYD_RGB(238,243,250),muted=CYD_RGB(145,161,182);
+    const int width=cyd_width(),height=cyd_height(),bars_y=SCOUT_WATCH_HOME_BARS_Y;
+    const uint16_t bg=scout_profile_scheme_bg(),muted=CYD_RGB(145,161,182);
     const bool buffered=cyd_frame_begin();
     scout_body_fill(0,height,bg);
-    scout_waterfall_draw_at(SCOUT_SPEC_X,SCOUT_SPEC_Y,width-2*SCOUT_SPEC_X,SCOUT_WATCH_PLOT_H,NULL);
-    const int scale_y=SCOUT_WATCH_BARS_Y;
-    cyd_label(12,scale_y,scout.spectrum_24?"2.400":"5.362",muted,bg,CYD_FONT_SMALL);
-    cyd_label(width-12-cyd_label_width(scout.spectrum_24?"2.490":"5.945",CYD_FONT_SMALL),scale_y,
-              scout.spectrum_24?"2.490":"5.945",muted,bg,CYD_FONT_SMALL);
-    const int wx=SCOUT_VIDEO_X,wy=SCOUT_VIDEO_Y,ww=SCOUT_VIDEO_W,wh=SCOUT_VIDEO_H;
-    const uint16_t window=CYD_RGB(13,19,28);
-    cyd_fill(wx,wy,ww,wh,window);
+    scout_waterfall_draw_at(SCOUT_SPEC_X,SCOUT_SPEC_Y,width-2*SCOUT_SPEC_X,bars_y-1-SCOUT_SPEC_Y,NULL);
+    const char *low=scout_history_band?"2.400":"4.990",*high=scout_history_band?"2.490":"5.945";
+    cyd_label(12,bars_y,low,muted,bg,CYD_FONT_SMALL);
+    cyd_label(width-12-cyd_label_width(high,CYD_FONT_SMALL),bars_y,high,muted,bg,CYD_FONT_SMALL);
     scout_type_reading_t types[10];scout_log_type_readings(now,types);
     unsigned rows=0;
     for(unsigned i=0;i<10 && rows<5;i++)if(types[i].active) {
         char full[32];
-        const char *label=scout_type_label_ch(full,types[i].kind,types[i].mhz,ww-8);
-        cyd_label(wx+(ww-cyd_label_width(label,CYD_FONT_UI))/2,wy+8+(int)rows*24,label,
-                  scout_log_kind_accent(types[i].kind),window,CYD_FONT_UI);
+        const char *label=scout_type_label_ch(full,types[i].kind,types[i].mhz,width-48);
+        cyd_label((width-cyd_label_width(label,CYD_FONT_UI))/2,SCOUT_VIDEO_Y+6+(int)rows*24,label,
+                  scout_log_kind_accent(types[i].kind),CYD_BLACK,CYD_FONT_UI);
         rows++;
     }
-    if(!rows) {
-        scout_wifi_icon_cw(width/2-14,wy+wh/2-14,28,0,white);
-        cyd_label((width-cyd_label_width("Scanning",CYD_FONT_UI))/2,wy+wh-32,"Scanning",muted,window,CYD_FONT_UI);
-    }
-    scout_watch_signal_bars(now,bg);
+    scout_watch_signal_bars(now,bg,bars_y);
     scout_watch_buttons();
     scout_title_painted=true;
     if(buffered)cyd_frame_end(0,0);

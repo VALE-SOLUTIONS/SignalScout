@@ -16,6 +16,8 @@ typedef struct {
     uint8_t speaker, buzzer, motor;   /* PART_* */
     uint16_t battery_mah;             /* 0 = not set */
     uint32_t crc;                     /* identifies the record; 0 = none */
+    bool themed;                      /* the record carries colours */
+    uint16_t theme[7];                /* RGB565: background, panel, line, text, muted, accent, selected */
 } device_options_t;
 
 static inline uint32_t device_options_crc(const uint8_t *p, unsigned n) {
@@ -27,7 +29,8 @@ static inline uint32_t device_options_crc(const uint8_t *p, unsigned n) {
     return ~crc;
 }
 
-/* "SSOP", version 1, board, speaker, buzzer, motor, 0, mAh (2 bytes), zeros, CRC-32 of the first 28 bytes. */
+/* "SSOP", version 1, board, speaker, buzzer, motor, theme flag, mAh (2 bytes), seven theme colours (2 bytes
+ * each, zero without the flag), zeros, CRC-32 of the first 28 bytes. */
 static inline device_options_t device_options_parse(const uint8_t raw[DEVICE_OPTIONS_BYTES], unsigned board) {
     const device_options_t none = {0};
     const uint32_t crc = raw[28] | (uint32_t)raw[29] << 8 | (uint32_t)raw[30] << 16 | (uint32_t)raw[31] << 24;
@@ -36,5 +39,7 @@ static inline device_options_t device_options_parse(const uint8_t raw[DEVICE_OPT
     device_options_t o = {.speaker = raw[6], .buzzer = raw[7], .motor = raw[8], .crc = crc};
     const unsigned mah = raw[10] | raw[11] << 8;
     if (mah >= 50 && mah <= 20000) o.battery_mah = (uint16_t)mah;
+    o.themed = raw[9] == 1;
+    for (unsigned i = 0; o.themed && i < 7; i++) o.theme[i] = (uint16_t)(raw[12 + 2 * i] | raw[13 + 2 * i] << 8);
     return o;
 }

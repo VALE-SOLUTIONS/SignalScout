@@ -313,6 +313,33 @@
     .sig-icon .level { white-space:nowrap;line-height:1.1;text-align:center; }
     .home-level { bottom:auto;line-height:1.1; }
     .content { scrollbar-width:thin;scrollbar-color:#607086 transparent; }
+.screen[data-theme=apostle] { --ui-bg:#070b09; --ui-panel:#112019; --ui-line:#77552a; --ui-ink:#ffe3a9; --ui-muted:#d6a05e; --ui-accent:#ffb82e; --ui-selected:#302515; }
+    .screen[data-theme=phosphor] { --ui-bg:#010703; --ui-panel:#061009; --ui-line:#285333; --ui-ink:#a7f4b4; --ui-muted:#83b491; --ui-accent:#4dff79; --ui-selected:#123c20; }
+    .screen[data-theme=phosphor][data-tone=white] { --ui-bg:#050606; --ui-panel:#0e1010; --ui-line:#414847; --ui-ink:#dce5e3; --ui-muted:#a5b0ae; --ui-accent:#f3f9f7; --ui-selected:#28312f; }
+    .screen[data-theme=phosphor][data-tone=amber] { --ui-bg:#0a0702; --ui-panel:#151005; --ui-line:#5e451f; --ui-ink:#f5d39b; --ui-muted:#c9a776; --ui-accent:#ffbf5b; --ui-selected:#3c2810; }
+    .screen[data-theme=cyberpunk] { --ui-bg:#100e1a; --ui-panel:#21192c; --ui-line:#745180; --ui-ink:#f7ebff; --ui-muted:#c1b5d1; --ui-accent:#72f6ec; --ui-selected:#302037; --ui-live:#ff81cd; }
+    .screen[data-theme]:not([data-theme=classic]) { background:var(--ui-bg); color:var(--ui-ink); --mint:var(--ui-accent); }
+    .screen[data-theme]:not([data-theme=classic]) :is(button:not(.video), select, input) { background:var(--ui-panel); border:1px solid var(--ui-line); color:var(--ui-ink); border-radius:0; }
+    .screen[data-theme]:not([data-theme=classic]) :is(.bar, .badge, .graph) { background:var(--ui-panel); border-color:var(--ui-line); }
+    .screen[data-theme]:not([data-theme=classic]) .bar { border-bottom:1px solid var(--ui-line); margin-bottom:.35em; }
+    .screen[data-theme]:not([data-theme=classic]) :is(.reading,.axis,.metrics,.result,.row span,.log-scroll-hint,.log-start,.log-end,.timeline-row span) { color:var(--ui-muted); }
+    .screen[data-theme]:not([data-theme=classic]) :is(button[aria-pressed=true],.pick:has(.result[data-detected=true])) { background:var(--ui-selected); }
+    .screen[data-theme]:not([data-theme=classic]) .result[data-detected=true] { color:var(--ui-live,var(--ui-accent)); }
+    .screen[data-theme=apostle] .bar { background:#d38b35; color:#080b09; }
+    .screen[data-theme=apostle] .bar .badge { background:#261f10; color:#ffe3a9; }
+    .screen[data-theme=apostle] .pick[data-menu-card] { color:var(--signal); }
+    .screen[data-theme=apostle] :is(.pick,.row), .screen[data-theme=cyberpunk] :is(.pick,.row) {
+      --cut:.45em; position:relative; isolation:isolate; border:0 !important;
+      background:var(--ui-line) !important;
+      clip-path:polygon(var(--cut) 0,100% 0,100% calc(100% - var(--cut)),calc(100% - var(--cut)) 100%,0 100%,0 var(--cut));
+    }
+    .screen[data-theme=apostle] :is(.pick,.row)::after, .screen[data-theme=cyberpunk] :is(.pick,.row)::after {
+      content:""; position:absolute; inset:1px; z-index:-1; background:var(--ui-panel); clip-path:inherit;
+    }
+    .screen[data-theme]:not([data-theme=classic]) :is(.pick,.row):is(:hover,:focus-visible,[aria-pressed=true],:has(.result[data-detected=true]))::after { background:var(--ui-selected); }
+    .screen[data-theme=phosphor] .bar { background:var(--ui-selected); }
+    .screen[data-theme=phosphor] .log-type { color:var(--ui-accent); }
+    .screen[data-theme=cyberpunk] .bar h2 { color:#ff81cd; font-style:italic; }
   </style>
 </head>
 <body>
