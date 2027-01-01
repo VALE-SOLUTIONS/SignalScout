@@ -120,9 +120,11 @@ static void scout_load_alerts(void) {
                 scout_timeout = timeout;
         }
         nvs_get_u8(nvs, "stealth", &stealth);
+        nvs_get_u8(nvs, "vbg_off", &scout_cold.video_bg_off);   /* Display > Video background: 0 = On (default) */
         usb_log_saved = nvs_get_u8(nvs, "usb_log", &usb_log) == ESP_OK;
         nvs_close(nvs);
     }
+    scout_cold.video_bg_off = scout_cold.video_bg_off != 0;
     scout_voice_on = voice && scout_audio_ok;
     scout_flash_on = flash != 0;
     scout_volume = volume < 3 ? volume : 1;
@@ -1173,11 +1175,12 @@ static void scout_alerts_input(int x, int y) {
 
 /* Display rows; the list depends on the board (SD wallpapers, touch calibration). */
 enum { SCOUT_DISP_ORIENTATION, SCOUT_DISP_FLIP, SCOUT_DISP_MIRROR, SCOUT_DISP_WALLPAPER, SCOUT_DISP_NEXT_IMAGE, SCOUT_DISP_OPACITY,
-       SCOUT_DISP_START, SCOUT_DISP_TOUCH_CAL, SCOUT_DISP_SAVER, SCOUT_DISP_TIMEOUT, SCOUT_DISP_WAKE_ALERT, SCOUT_DISP_BATTERY, SCOUT_DISP_CLOCK, SCOUT_DISP_USB_LOG, SCOUT_DISP_BRIGHTNESS, SCOUT_DISP_COLOUR, SCOUT_DISP_ROWS };
+       SCOUT_DISP_START, SCOUT_DISP_TOUCH_CAL, SCOUT_DISP_SAVER, SCOUT_DISP_TIMEOUT, SCOUT_DISP_WAKE_ALERT, SCOUT_DISP_BATTERY, SCOUT_DISP_CLOCK, SCOUT_DISP_USB_LOG, SCOUT_DISP_BRIGHTNESS, SCOUT_DISP_COLOUR, SCOUT_DISP_VIDEO_BG, SCOUT_DISP_ROWS };
 static unsigned scout_display_rows(uint8_t rows[SCOUT_DISP_ROWS]) {
     unsigned n = 0;
     rows[n++] = SCOUT_DISP_BRIGHTNESS;
     rows[n++] = SCOUT_DISP_COLOUR;
+    if (scout_vbg_supported()) rows[n++] = SCOUT_DISP_VIDEO_BG;   /* only boards that keep a decoded picture (PSRAM) */
     rows[n++] = SCOUT_DISP_ORIENTATION;
     rows[n++] = SCOUT_DISP_FLIP;
     rows[n++] = SCOUT_DISP_MIRROR;
@@ -1275,6 +1278,7 @@ static void scout_draw_settings_page(void) {
             switch (ids[i]) {
             case SCOUT_DISP_BRIGHTNESS: rows[i]=(scout_row_t){"Brightness",scout_profile_config.dim?"Dim":"Full",true,false};break;
             case SCOUT_DISP_COLOUR: rows[i]=(scout_row_t){"Color scheme",scout_profile_config.colour_scheme==1?"Amber":scout_profile_config.colour_scheme==2?"Graphite":"Dark",true,false};break;
+            case SCOUT_DISP_VIDEO_BG: rows[i]=(scout_row_t){"Video background",scout_cold.video_bg_off?"Off":"On",!scout_cold.video_bg_off,false};break;
             case SCOUT_DISP_ORIENTATION: rows[i] = (scout_row_t){"Orientation", cyd_landscape() ? "Landscape" : "Portrait", true,false}; break;
             case SCOUT_DISP_FLIP: rows[i] = (scout_row_t){"Flip 180", cyd_flipped() ? "On" : "Off", cyd_flipped(),false}; break;
             case SCOUT_DISP_MIRROR: rows[i] = (scout_row_t){"Mirror display", cyd_mirrored() ? "On" : "Off", cyd_mirrored(),false}; break;
@@ -1366,6 +1370,7 @@ static void scout_settings_input(int x, int y) {
         switch (ids[row]) {
         case SCOUT_DISP_BRIGHTNESS: scout_profile_config.dim^=1;cyd_backlight_dim(scout_profile_config.dim);scout_profile_config_save();break;
         case SCOUT_DISP_COLOUR: scout_profile_config.colour_scheme=(scout_profile_config.colour_scheme+1)%3;scout_profile_config_save();break;
+        case SCOUT_DISP_VIDEO_BG: scout_cold.video_bg_off^=1;scout_alert_save("vbg_off",scout_cold.video_bg_off);break;
         case SCOUT_DISP_ORIENTATION: scout_apply_orientation(!cyd_landscape(), cyd_flipped()); break;
         case SCOUT_DISP_FLIP: scout_apply_orientation(cyd_landscape(), !cyd_flipped()); break;
         case SCOUT_DISP_MIRROR:

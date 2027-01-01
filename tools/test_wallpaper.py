@@ -225,7 +225,7 @@ with tempfile.TemporaryDirectory(prefix="scout-wallpaper-") as d:
         if not cc:
             raise SystemExit("Activate a host C compiler before testing wallpaper")
         exe = temp / "test"
-        command = [cc, "-std=c11", "-O2", *["-I" + str(p) for p in includes],
+        command = [cc, "-std=c11", "-O2", "-UNDEBUG", *["-I" + str(p) for p in includes],
                    str(temp / "test.c"), "-o", str(exe)]
     subprocess.run(command, check=True)
     subprocess.run([exe, png, gif, broken], check=True)

@@ -136,4 +136,53 @@ class Integration(unittest.TestCase):
         for bare in ('scout_log_lost(SCOUT_LOG_ELRS','scout_log_lost(SCOUT_LOG_DJI_CONTROL','scout_log_lost(SCOUT_LOG_ANALOG,scout_current_channel'):
             self.assertNotIn(bare,cy,'receiver hints must use scout_log_lost_timeout so the Detection Timeout is honored')
 
+    def test_no_user_visible_chrono(self):
+        """The mode is called Time everywhere a person can read it; SCOUT_LOG_MODE_CHRONO and the saved values stay."""
+        import re
+        root=F.parent.parent.parent.parent
+        literal=re.compile(r'"(?:[^"\\\n]|\\.)*"')
+        for path in F.glob('*.h'):
+            for m in literal.finditer(path.read_text(errors='replace')):
+                self.assertIsNone(re.search('chrono',m.group(0),re.I),f'{path.name}: user-visible string {m.group(0)}')
+        cy=(F/'cyd_ui.h').read_text()
+        self.assertIn('"Time", chrono ? teal : white',cy);self.assertIn('"Signal", !chrono ? teal : white',cy)
+        self.assertIn('SCOUT_LOG_MODE_CHRONO',(F/'scout_signal_log.h').read_text())
+        texts=[root/'README.md',*sorted((root/'docs').glob('*.md')),root/'tools/offline-simulator/SignalScout-Offline-Simulator.html',root/'tools/offline-simulator/README.md']
+        for path in texts:
+            if path.is_file():
+                for n,line in enumerate(path.read_text(errors='replace').splitlines(),1):
+                    self.assertIsNone(re.search(r'\bChrono(logical)?\b',line),f'{path.name}:{n} still says Chrono')
+    def test_video_background_wiring_adds_no_static_data(self):
+        import re
+        cy=(F/'cyd_ui.h').read_text();vb=(F/'scout_video_bg.h').read_text();pu=(F/'scout_profile_ui.h').read_text();al=(F/'scout_alerts.h').read_text()
+        # Static data: none in the new header (functions only); its flags live in the cold LP-SRAM struct.
+        data=[l for l in vb.splitlines() if l.startswith('static') and '(' not in l]
+        self.assertEqual([],data)
+        cold=cy[cy.index('static SCOUT_ALERT_RAM struct {\n    scout_signal_cal_t cal;'):cy.index('} scout_cold;')]
+        for field in ('body_colour','header_sig','video_bg_off','flash_step','video_bg_active','alert_on','live_shown'):self.assertIn(field,cold)
+        # One text path: cyd_label is routed through scout_label once; no per-screen plaque copies.
+        self.assertIn('#define cyd_label(',vb);self.assertEqual(1,vb.count('(cyd_label)('));self.assertEqual(1,vb.count('scout_round(px, py, pw, ph, 3, SCOUT_PLAQUE_COLOUR)'))
+        for text in (cy,pu,al):self.assertNotIn('SCOUT_PLAQUE_COLOUR',text)
+        self.assertLess(cy.index('#include "scout_video_bg.h"'),cy.index('static void scout_center('))
+        # Body fills go through the shared helper; the header banner never does.
+        self.assertIn('scout_body_fill(0,height,bg)',pu);self.assertGreaterEqual(pu.count('scout_body_fill(scout_profile_top()'),3)
+        self.assertIn('scout_vbg_row(row, 0, width, y + r, bg)',cy);self.assertIn('scout_plaque_row(row',cy)
+        self.assertNotIn('scout_body_fill',pu[pu.index('static void scout_profile_banner'):pu.index('static void scout_profile_footer')])
+        # Gated to boards with a decoded picture buffer, switchable in Settings > Display, default On (0 = not off).
+        self.assertIn('static bool scout_vbg_supported(void) { return sv_picture != NULL; }',vb)
+        self.assertIn('if (scout_vbg_supported()) rows[n++] = SCOUT_DISP_VIDEO_BG;',al);self.assertIn('"Video background"',al)
+        self.assertIn('scout_alert_save("vbg_off"',al);self.assertIn('nvs_get_u8(nvs, "vbg_off"',al)
+        self.assertNotIn('sv_picture =',vb);self.assertNotIn('malloc',vb);self.assertNotIn('heap_caps',vb)
+        # The RF/scan path is untouched: the tick runs in the UI step and only reads flags and counters.
+        self.assertLess(cy.index('scout_ui_tick(esp_timer_get_time());'),cy.index('scout_page_step(esp_timer_get_time());\n    scout_profile_banner'))
+        self.assertNotIn('sv_',pu[pu.index('static void scout_ui_tick'):pu.index('static void scout_draw_home')])
+    def test_live_video_button_wiring(self):
+        cy=(F/'cyd_ui.h').read_text();nav=(F/'scout_navigation.h').read_text();pu=(F/'scout_profile_ui.h').read_text()
+        self.assertIn('SCOUT_NAV_LIVE_VIDEO',nav)
+        action=cy[cy.index('case SCOUT_NAV_LIVE_VIDEO:'):cy.index('case SCOUT_NAV_SCAN:')]
+        self.assertIn('scout_open_video_result(false)',action);self.assertIn('SCOUT_SPECTRUM',action)
+        self.assertIn('case SCOUT_NAV_MENU:',cy)   # Back from the analog display returns to Home
+        self.assertIn('scout_navigation_action(SCOUT_NAV_LIVE_VIDEO)',pu)   # the BOOT-only path
+        self.assertIn('scout_log_row_at(',cy)
+
 if __name__=='__main__': unittest.main()

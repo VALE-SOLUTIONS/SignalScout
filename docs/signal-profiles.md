@@ -167,6 +167,7 @@ Required host tests added to `check-firmware.yml`:
 ```
 python tools/test_signal_profiles.py
 python tools/test_profile_ui_runtime.py
+python tools/test_ui_video_features.py
 python tools/test_profile_storage.py
 python tools/test_profile_integration.py
 python tools/test_auth_devices.py
@@ -195,11 +196,11 @@ screens, live RF strength and timeout behavior, settings across reboot, storage-
 behavior, SD failure handling, and three display-board layouts. Full ESP-IDF matrix
 builds and executable host assertions must be green before calling this complete.
 
-## Timeline entries, Chrono and layout revision
+## Timeline entries, Time list and layout revision
 
 - **Entries per profile.** The default is now **16** (8 on low-memory boards), never 2. The old
   default of 2 evicted a profile's oldest entry at every detection from the third on, so
-  Chrono looked like one entry hopping to the top. Validation (1-48) and the Storage steps
+  the Time list looked like one entry hopping to the top. Validation (1-48) and the Storage steps
   (2, 4, 8, 16, 48) are unchanged. The saved config is version 3; a saved version 1 or 2
   config whose entries-per-profile equals the old default 2 migrates once to 16. Any other saved
   value is kept (an explicit 2 saved at version 3 is kept too). Note that a version-2 config
@@ -217,7 +218,7 @@ builds and executable host assertions must be green before calling this complete
   per profile beyond what the pool can hold is not blocked (that would forbid the defaults);
   a toast "Shared pool holds 48 entries total" appears and the shown total is capped at 48.
   The pool is not sized from the settings: that would grow BSS, which the RF-dump guard forbids.
-- **Chrono is a view.** Chrono rows and a profile's Timeline are both built on demand from the
+- **Time is a view.** Time rows (the Logs toggle reads **Time | Signal**; the internal `SCOUT_LOG_MODE_CHRONO` name and the saved value are unchanged) and a profile's Timeline are both built on demand from the
   same interval records (`scout_log_build_rows`, `scout_log_profile_intervals`); the row buffer
   is transient (heap while the list is open) and never written by anything else, so Forget and
   per-profile limits show identically in both. Row count equals the sum of the timeline lengths.
@@ -241,3 +242,58 @@ builds and executable host assertions must be green before calling this complete
   beyond the name's indent (the ` Lost` name keeps its one-character indent, and its value is
   indented further still). All rows share one pitch tall enough for two lines, so scrolling and
   hit-testing are unchanged. The same indent applies to stacked values in the profile view.
+
+## Analog channel, header signals, alert marker, Live Video and video background
+
+These are one UI batch, implemented in `scout_profile_ui.h`, `scout_video_bg.h`, `cyd_ui.h`, `scout_alerts.h`,
+`scout_navigation.h` and mirrored in the offline simulator.
+
+- **Home analog label.** While Analog Video is detected its label carries the band/channel of the analog scan page's
+  table (`scout_channels`: R4, A6, ...): `Analog video: R4`. The abbreviation ladder (full name, 3-letter words, initials)
+  is applied to the name part only, so the channel is on every rung (`Ana Vid: R4`, `AV: R4`). In a column too narrow
+  even for `AV: R4` the plain ladder label is drawn instead of text over the icon. A frequency with no channel name
+  (a custom manual frequency) and every other type show no suffix. (The firmware type name is `Analog video`; the
+  simulator's is `Analog Video`.)
+- **Header centre (every page).** Between the date/time and the battery, the two strongest *current* types, strongest
+  first, in the small font and each type's colour, at the longest ladder rung that fits both; if both do not fit, the
+  strongest alone; if not even that fits (100 px wide with a battery gauge) nothing. Idle: nothing. The header repaints when
+  the top-two set changes, not only each second. Measured against the date/time and battery extents, so it cannot overlap
+  them at 100, 160 or 240 px.
+- **Alert marker (Home).** While an alert is active (`scout_warning.at` within the last 10 s; a continuing detection keeps
+  refreshing it) the strength icon moves left by half the exclamation point's width plus gap and an exclamation point is
+  drawn on its right (the type labels and the raw readout follow). Its colour steps through the colours of the currently
+  detected types, one colour per 500 ms (at most 2 colour changes a second, below the 3 Hz photosensitivity limit); one type,
+  or none, is a steady colour. Home is redrawn only when the alert starts/ends or the colour step changes. When the
+  alert ends the icon is recentred.
+- **Live Video button (Home).** A 96 px button (`Live Video`, `Live` when narrower) in a slot that is **always reserved**
+  between the icon area and the Signals button, drawn only while Analog Video is detected, so nothing moves when it appears.
+  The Signals button and its notch are unchanged. Tap (`SCOUT_NAV_LIVE_VIDEO`) or, on button-only boards, BOOT focus
+  (Signals, Logs, Settings, then Live Video; the long press opens it) jumps to the analog video display; Back returns to
+  Home. A tap on the empty slot opens the Spectrum like the rest of that area. Screens without room for the slot (32 px
+  buttons and 70 px between the header and the Signals row are required, so landscape on the 172 px panels) have no
+  Live Video button.
+- **Video background.** When analog video has been decoded into the existing PSRAM picture (`sv_picture`, the video
+  decoder's own buffer) and is recent (16 s), the page **body** background (the plain fill below the header) shows that
+  picture, stretched over the body and dimmed to 38 %, on every page except the scanner's own video page, Spectrum, Bench and
+  Signal Calibration. The shared header and every button, row, card, icon and other widget are drawn exactly as before on
+  top: body fills go through one helper (`scout_body_fill` / `scout_strip`), widgets are never touched. Wallpaper
+  takes precedence. **Capability gate:** `sv_picture != NULL`, which only boards with PSRAM allocate, so the Waveshare 1.47
+  (no PSRAM, no fullscreen video) never shows it, never lists the setting and never changes a pixel. **Settings > Display >
+  Video background** On/Off (default On where supported; NVS key `vbg_off`).
+  *Refresh:* the picture is sampled each time a page is drawn (no periodic whole-page redraw, so the RF/scan path and touch
+  handling are not slowed); the background therefore updates when the page redraws, it is not a live animation.
+- **Readability plaques.** Text drawn straight on the body background (no button, plaque or row box of its own) gets a
+  solid dark rounded plaque with 2 px padding around the measured text, clipped to the screen and kept out of the header,
+  only while the video background is active. It is one helper: `cyd_label` is routed through `scout_label()`
+  (`scout_video_bg.h`), which adds the plaque when the label's background colour is the page body colour; labels streamed
+  into background strips use the same rectangle (`scout_plaque_rect`). Text on buttons, plaques and the header is unchanged and
+  with the video background off every call is exactly `cyd_label`.
+- **Memory.** No new static BSS/DATA and no new buffers: 10 bytes of state added to `scout_cold` (LP SRAM on no-PSRAM
+  boards, empty attribute with PSRAM): body colour (2), header signature (2), video-background-off (1), flash step (1) and
+  three flags (3). The picture buffer is the decoder's (PSRAM, allocated once, never freed, written and drawn on the same task).
+- **Time list.** Logs > Time lists every recorded interval (up to the 48-entry pool) as its own card; nothing is condensed.
+  It scrolls by touch drag, BOOT focus or the scrollbar, the hit test is `scout_log_row_at` (correct under scroll, gaps
+  between cards ignored) and the last entry is reachable. The simulator no longer lets flex shrink the cards.
+- **Tests.** `tools/test_ui_video_features.py` (host C against the real headers), the contract tests in
+  `tools/test_profile_integration.py` (the old mode name appears nowhere user-visible, no new static data, wiring) and
+  `tools/offline-simulator/test_ui_controls.py` (`VideoFeatures`).

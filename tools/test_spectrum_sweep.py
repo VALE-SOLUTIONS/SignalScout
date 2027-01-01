@@ -72,7 +72,13 @@ int main(void) {
         assert(scout_log.profile_count==(sweep==1?0:sweep-1));
     }
     assert(scout_log.profiles[0].kind==SCOUT_LOG_DIGITAL && scout_log.profiles[0].last_start.seconds==2);
-    assert(scout_log.profiles[0].last_end.seconds==3);
+    /* The shown-signal change is only a hint: the interval stays open until the configured Detection Timeout has passed
+     * since the last detection (seen at 2 s), then scout_log_expire() closes it at last-seen + timeout. */
+    const unsigned timeout=scout_profile_config.detection_timeout_s;
+    assert(timeout>0 && scout_log.profiles[0].open_interval!=SCOUT_LOG_NONE && scout_log.profiles[0].last_end.seconds==0);
+    scout_log_expire(((int64_t)2+timeout)*1000000-1);assert(scout_log.profiles[0].last_end.seconds==0);
+    scout_log_expire(((int64_t)2+timeout)*1000000);
+    assert(scout_log.profiles[0].last_end.seconds==2+timeout && scout_log.profiles[0].open_interval==SCOUT_LOG_NONE);
     assert(scout_log.profiles[1].kind==SCOUT_LOG_O4 && scout_log.profiles[1].last_start.seconds==3);
     scout.spectrum_step=SCOUT_SWEEP_STEPS-1;
     scout_spectrum_step(4000000);
@@ -103,10 +109,10 @@ with tempfile.TemporaryDirectory(prefix='scout-sweep-') as d:
     t=Path(d);(t/'esp_err.h').write_text('typedef int esp_err_t;\n');(t/'sdkconfig.h').write_text('#define CONFIG_CYD_C5_BAND_LINES 4\n');(t/'test.c').write_text(code)
     inc=[t,F,R/'firmware-src/components/cyd_c5/include'];cl=shutil.which('cl')
     if cl:
-        exe=t/'test.exe';cmd=[cl,'/nologo','/std:c11','/O2']+['/I'+str(p) for p in inc]+[str(t/'test.c'),'/Fe:'+str(exe),'/Fo:'+str(t)+os.sep]
+        exe=t/'test.exe';cmd=[cl,'/nologo','/std:c11','/O2','/UNDEBUG']+['/I'+str(p) for p in inc]+[str(t/'test.c'),'/Fe:'+str(exe),'/Fo:'+str(t)+os.sep]
     else:
         cc=shutil.which('cc') or shutil.which('gcc') or shutil.which('clang');assert cc,'Activate a host C compiler'
-        exe=t/'test';cmd=[cc,'-std=c11','-O2']+['-I'+str(p) for p in inc]+[str(t/'test.c'),'-o',str(exe)]
+        exe=t/'test';cmd=[cc,'-std=c11','-O2','-UNDEBUG']+['-I'+str(p) for p in inc]+[str(t/'test.c'),'-o',str(exe)]
     subprocess.run(cmd,check=True)
     if '--compile-only' not in sys.argv:subprocess.run([str(exe)],check=True)
     else:print("PASS: spectrum sweep harness compiled (execution not attempted)")

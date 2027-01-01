@@ -110,6 +110,11 @@ static SCOUT_ALERT_RAM struct {
     char log_status[40];
     char name_draft[25];
     uint8_t signals_drawn[10];
+    /* UI feature state (10 B of LP SRAM, no new BSS): video background flag + body colour for the text plaque,
+     * the header signal signature, the Home alert flash step and the cached Home alert / Live Video visibility. */
+    uint16_t body_colour, header_sig;
+    uint8_t video_bg_off, flash_step;
+    bool video_bg_active, alert_on, live_shown;
 } scout_cold;
 static struct {
     bool up, host, dirty, touching, boot_down, tuned, manual, auto_rescan;
@@ -155,6 +160,8 @@ static struct {
     fpv_scan_t scan;
 } scout;
 static void scout_draw_home(int64_t now);
+static bool scout_live_video_on(int64_t now);
+static void scout_ui_tick(int64_t now);
 /* The one list-row type shared by cyd_ui.h, scout_alerts.h and scout_profile_ui.h (plain: text only, no button box). */
 typedef struct { const char *name, *value; bool on, plain; } scout_row_t;
 static void scout_profile_banner(int64_t now);
@@ -734,6 +741,10 @@ static void scout_navigation_action(int action) {
         break;
     }
     case SCOUT_NAV_SIGNALS: scout_profile_open_signals(); break;
+    case SCOUT_NAV_LIVE_VIDEO:   /* Home: straight to the analog video display (Back returns to Home); an empty slot opens the Spectrum */
+        if (scout_live_video_on(esp_timer_get_time())) scout_open_video_result(false);
+        else scout_open_page(SCOUT_SPECTRUM);
+        break;
     case SCOUT_NAV_SCAN: scout_open_page(SCOUT_SCAN_PAGE); break;
     case SCOUT_NAV_HOME_ANALOG: scout_open_video_result(false); break;
     case SCOUT_NAV_HOME_DIGITAL: scout_open_video_result(true); break;
@@ -901,12 +912,10 @@ static void scout_log_input(int x, int y) {
         scout_rid_history_open = true; scout_rid_history_page = 0; scout.dirty = true;
     } else {
         const int list_top = 76;
-        if (y >= list_top) {
-            const unsigned row = (unsigned)((y - list_top) / SCOUT_LOG_ROW_H);
-            const unsigned index = scout.log_page + row;
-            if (row < SCOUT_LOG_LIST_ROWS(height) && index < scout.log_row_count &&
-                (y - list_top) % SCOUT_LOG_ROW_H < 32) {
-                scout.log_selection = (int)index;
+        {
+            const int index = scout_log_row_at(y, list_top, SCOUT_LOG_ROW_H, (int)SCOUT_LOG_LIST_ROWS(height), (int)scout.log_page, (int)scout.log_row_count);
+            if (index >= 0) {
+                scout.log_selection = index;
                 scout.profile_kind=scout.log_rows[index].kind;
                 scout.profile_mhz=scout.log_rows[index].mhz;
                 scout.profile_view=scout.ui_scroll=scout.ui_focus=scout.ui_confirm=0;
@@ -1608,6 +1617,7 @@ static int scout_corner_inset(int radius, int row) {
     return inset + 1;
 }
 
+#include "scout_video_bg.h"
 static void scout_round(int x, int y, int w, int h, int radius, uint16_t colour) {
     cyd_fill(x, y + radius, w, h - 2 * radius, colour);
     for (int row = 0; row < radius; row++) {
@@ -1646,6 +1656,8 @@ static bool scout_title_painted;   /* the title bar was painted over: the threat
 static void scout_strip(int from, int to, uint16_t bg, bool wallpaper,
                         const scout_bg_label_t *labels, size_t count) {
     const int width = cyd_width(), height = cyd_height();
+    const bool video = scout_cold.video_bg_active && !wallpaper;
+    if (video) scout_cold.body_colour = bg;
     if (from < 36 && to > 4) scout_title_painted = true;
     uint16_t *band = cyd_band();
     for (int y = from; y < to; y += CYD_BAND_LINES) {
@@ -1653,7 +1665,13 @@ static void scout_strip(int from, int to, uint16_t bg, bool wallpaper,
         for (int r = 0; r < rows; r++) {
             uint16_t *row = band + r * width;
             if (wallpaper) cyd_wallpaper_row(row, width, height, y + r);
+            else if (video && y + r >= scout_header_h()) scout_vbg_row(row, 0, width, y + r, bg);
             else for (int x = 0; x < width; x++) row[x] = bg;
+            if (video && y + r >= scout_header_h()) {
+                for (size_t i = 0; i < count; i++) {
+                    scout_plaque_row(row, 0, y + r, width, labels[i].text, labels[i].x, labels[i].y, labels[i].font);
+                }
+            }
             scout_labels_row(row, 0, y + r, width, labels, count);
         }
         cyd_blit(0, y, width, rows, band);
@@ -2349,14 +2367,14 @@ static void scout_draw_signal_log(int64_t now) {
     cyd_label(width-53,14,"RID",white,button,CYD_FONT_SMALL);
 
     {
-        /* Chrono / Signal mode header */
+        /* Time / Signal mode header */
         const int mode_y = 40, mode_h = 28, mode_w = (width - 36) / 2;
         const bool chrono = scout_log.mode == SCOUT_LOG_MODE_CHRONO;
         const uint16_t chrono_bg = chrono ? CYD_RGB(17,58,53) : button;
         const uint16_t signal_bg = !chrono ? CYD_RGB(17,58,53) : button;
         scout_round(12, mode_y, mode_w, mode_h, 8, chrono_bg);
         scout_round(width / 2 + 6, mode_y, mode_w, mode_h, 8, signal_bg);
-        scout_center(12, mode_y + 7, mode_w, "Chrono", chrono ? teal : white, chrono_bg);
+        scout_center(12, mode_y + 7, mode_w, "Time", chrono ? teal : white, chrono_bg);
         scout_center(width / 2 + 6, mode_y + 7, mode_w, "Signal", !chrono ? teal : white, signal_bg);
 
         if (scout.log_clear_confirm) {
@@ -4526,6 +4544,7 @@ static void cyd_ui_step(void) {
     scout_battery_step(esp_timer_get_time());
     scout_clock_step(esp_timer_get_time());
     scout_rid_log_checkpoint(esp_timer_get_time(),false);
+    scout_ui_tick(esp_timer_get_time());
     scout_page_step(esp_timer_get_time());
     scout_profile_banner(esp_timer_get_time());
     scout_indicator_update(esp_timer_get_time());   /* use this step's loss result before drawing a flash */

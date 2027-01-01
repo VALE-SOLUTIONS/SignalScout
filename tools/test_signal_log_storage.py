@@ -145,7 +145,7 @@ esp_err_t nvs_erase_all(nvs_handle_t);
         cc = shutil.which('cc') or shutil.which('gcc') or shutil.which('clang')
         if not cc:
             raise SystemExit('Activate a host C compiler')
-        command = [cc, '-std=gnu11', '-O2', *['-I' + str(p) for p in includes], 'test.c', '-o', str(exe)]
+        command = [cc, '-std=gnu11', '-O2', '-UNDEBUG', *['-I' + str(p) for p in includes], 'test.c', '-o', str(exe)]
     subprocess.run(command, cwd=folder, check=True)
     if '--compile-only' not in sys.argv:
         subprocess.run([str(exe)], cwd=folder, check=True)

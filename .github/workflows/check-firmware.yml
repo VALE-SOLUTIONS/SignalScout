@@ -29,6 +29,8 @@ jobs:
         if: always()
       - run: python3 tools/test_profile_ui_runtime.py
         if: always()
+      - run: python3 tools/test_ui_video_features.py
+        if: always()
       - run: python3 tools/test_auth_devices.py
         if: always()
       - run: python3 tools/test_profile_storage.py

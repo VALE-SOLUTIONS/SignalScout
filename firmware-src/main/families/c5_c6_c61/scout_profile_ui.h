@@ -61,22 +61,47 @@ static void scout_profile_strength_text(char *out,size_t n,unsigned kind,int32_t
 /* Type label ladder, built on the stack from scout_log_names: the full name; each word cut to 3 letters
  * ("Analog video" -> "Ana Vid"); the first letter of each word ("AV"). The longest rung that fits max_px wins;
  * words split at space, '/' and '-'. All ten initials/3-letter forms are unique (checked by test and docs). */
-static const char *scout_type_label(char out[24],unsigned kind,int max_px) {
+/* One rung of the ladder: 1 = the full name, 2 = each word cut to 3 letters, 3 = the first letter of each word. */
+static const char *scout_type_rung(char out[24],unsigned kind,int rung) {
     const char *name=scout_log_names[kind];
-    if(cyd_label_width(name,CYD_FONT_SMALL)<=max_px){snprintf(out,24,"%s",name);return out;}
-    for(int rung=2;rung<=3;rung++) {
-        size_t n=0;const char *p=name;
-        while(*p && n<16) {
-            while(*p==' ' || *p=='/' || *p=='-')p++;
-            if(!*p)break;
-            const char *e=p;while(*e && *e!=' ' && *e!='/' && *e!='-')e++;
-            if(rung==2 && n)out[n++]=' ';
-            for(const char *c=p;c<e && (rung==2?c-p<3:c==p);c++)out[n++]=(c==p && *c>='a' && *c<='z')?(char)(*c-32):*c;
-            p=e;
-        }
-        out[n]=0;
+    if(rung<=1){snprintf(out,24,"%s",name);return out;}
+    size_t n=0;const char *p=name;
+    while(*p && n<16) {
+        while(*p==' ' || *p=='/' || *p=='-')p++;
+        if(!*p)break;
+        const char *e=p;while(*e && *e!=' ' && *e!='/' && *e!='-')e++;
+        if(rung==2 && n)out[n++]=' ';
+        for(const char *c=p;c<e && (rung==2?c-p<3:c==p);c++)out[n++]=(c==p && *c>='a' && *c<='z')?(char)(*c-32):*c;
+        p=e;
+    }
+    out[n]=0;
+    return out;
+}
+static const char *scout_type_label(char out[24],unsigned kind,int max_px) {
+    for(int rung=1;rung<=3;rung++) {
+        scout_type_rung(out,kind,rung);
         if(rung==3 || cyd_label_width(out,CYD_FONT_SMALL)<=max_px)return out;
     }
+    return out;
+}
+/* The band/channel name of a frequency on the analog scan page's channel table (R4, A6, ...); NULL when it has none. */
+static const char *scout_channel_name(unsigned mhz) {
+    for(unsigned i=0;i<SCOUT_COUNT;i++) {
+        if(scout_channels[i].mhz==mhz){return scout_channels[i].name;}
+    }
+    return NULL;
+}
+/* Home label of a type: analog video carries its channel to the right ("Analog video: R4"). The ladder is applied to
+ * the name part only, so the channel stays visible on every rung ("AV: R4"). */
+static const char *scout_type_label_ch(char out[32],unsigned kind,unsigned mhz,int max_px) {
+    char name[24],suffix[8];
+    const char *ch=kind==SCOUT_LOG_ANALOG?scout_channel_name(mhz):NULL;
+    if(!ch) {snprintf(out,32,"%s",scout_type_label(name,kind,max_px));return out;}
+    snprintf(suffix,sizeof(suffix),": %.5s",ch);
+    scout_type_label(name,kind,max_px-cyd_label_width(suffix,CYD_FONT_SMALL));
+    snprintf(out,32,"%s%s",name,suffix);
+    /* Not even "AV: R4" fits (a very narrow column): the plain ladder label rather than text over the icon. */
+    if(cyd_label_width(out,CYD_FONT_SMALL)>max_px){snprintf(out,32,"%s",scout_type_label(name,kind,max_px));}
     return out;
 }
 /* Back arrow: a shaft and chevron head, 12 px wide and 13 tall, centred on cy. */
@@ -106,11 +131,45 @@ static int scout_battery_icon(int right,int y,int percent,bool charging,uint16_t
 /* The shared header: date and time, battery, and under them the page/menu title (the version on the
  * main menu). Every other page shows a back arrow with the title in the small font; pages draw no title bar or
  * Back button of their own. The arrow's hit area is the top-left corner (x<66, y<34), handled by each page. */
+/* Header centre: the two strongest current signal types, strongest first. */
+static unsigned scout_header_types(int64_t now,unsigned kinds[2]) {
+    scout_type_reading_t t[10];scout_log_type_readings(now,t);
+    unsigned n=0;
+    for(unsigned i=0;i<10 && n<2;i++) {
+        if(t[i].active){kinds[n++]=t[i].kind;}
+    }
+    return n;
+}
+/* Small coloured ladder text centred on the screen, kept inside [left+4, right-4] (the gap between the date/time and the
+ * battery). Both types at the longest rung that fits, else the strongest alone, else nothing. */
+static void scout_header_centre(int64_t now,int left,int right,uint16_t bg) {
+    unsigned kinds[2];
+    const unsigned n=scout_header_types(now,kinds);
+    const int gap=6,avail=right-left-8;
+    char a[24],b[24];
+    for(unsigned use=n;use>=1;use--) {
+        for(int rung=1;rung<=3;rung++) {
+            scout_type_rung(a,kinds[0],rung);
+            const int wa=cyd_label_width(a,CYD_FONT_SMALL);
+            int total=wa;
+            if(use==2){scout_type_rung(b,kinds[1],rung);total+=gap+cyd_label_width(b,CYD_FONT_SMALL);}
+            if(total>avail){continue;}
+            int x=cyd_width()/2-total/2;
+            if(x+total>right-4){x=right-4-total;}
+            if(x<left+4){x=left+4;}
+            cyd_label(x,2,a,scout_log_kind_accent(kinds[0]),bg,CYD_FONT_SMALL);
+            if(use==2){cyd_label(x+wa+gap,2,b,scout_log_kind_accent(kinds[1]),bg,CYD_FONT_SMALL);}
+            return;
+        }
+    }
+}
 static void scout_profile_banner(int64_t now) {
     static int64_t second=-1; static unsigned old_page=UINT32_MAX, old_section=UINT32_MAX;
     if(scout_dark || scout_full_view || scout.video_full)return;
-    if(!scout_title_painted && second==now/1000000 && old_page==scout.page && old_section==scout.ui_section)return;
-    second=now/1000000;old_page=scout.page;old_section=scout.ui_section;scout_title_painted=false;
+    unsigned sig_kinds[2];const unsigned sig_n=scout_header_types(now,sig_kinds);
+    const uint16_t sig=(uint16_t)((sig_n>0?sig_kinds[0]+1:0)|((sig_n>1?sig_kinds[1]+1:0)<<5));
+    if(!scout_title_painted && second==now/1000000 && old_page==scout.page && old_section==scout.ui_section && sig==scout_cold.header_sig)return;
+    second=now/1000000;old_page=scout.page;old_section=scout.ui_section;scout_title_painted=false;scout_cold.header_sig=sig;
     const uint16_t bg=CYD_RGB(40,42,46),fg=CYD_RGB(238,243,250);
     const int width=cyd_width(),h=scout_profile_top()-4;
     cyd_fill(0,0,width,h,bg);
@@ -121,8 +180,10 @@ static void scout_profile_banner(int64_t now) {
     }
     int percent=0;bool charging=false;
     cyd_label(8,2,stamp,fg,bg,CYD_FONT_SMALL);
-    if(scout_battery(&percent,&charging))scout_battery_icon(width-8,2,percent,charging,fg,bg);
-    else cyd_label(width-8-cyd_label_width("USB",CYD_FONT_SMALL),2,"USB",fg,bg,CYD_FONT_SMALL);
+    int centre_right=width-8-cyd_label_width("USB",CYD_FONT_SMALL);
+    if(scout_battery(&percent,&charging))centre_right=scout_battery_icon(width-8,2,percent,charging,fg,bg);
+    else cyd_label(centre_right,2,"USB",fg,bg,CYD_FONT_SMALL);
+    scout_header_centre(now,8+cyd_label_width(stamp,CYD_FONT_SMALL),centre_right,bg);
     const char *name=scout_profile_page_name();
     if(scout.page==SCOUT_MENU && !scout.tuner_open)cyd_label(8,h<30?14:22,name,fg,bg,scout_fit_font(name,width-16));
     else {   /* every other page: a visible back arrow, then the title in the small font */
@@ -148,7 +209,7 @@ static void scout_profile_rows(const scout_row_t *rows,unsigned count) {
     scout.ui_count=count;scout_title_painted=true;
     const uint16_t bg=scout_profile_scheme_bg(),button=scout_profile_scheme_card(),fg=CYD_RGB(238,243,250),dim=CYD_RGB(145,161,182);
     scout_profile_limits(count);
-    cyd_fill(0,scout_profile_top(),cyd_width(),cyd_height()-scout_profile_top(),bg);
+    scout_body_fill(scout_profile_top(),cyd_height(),bg);
     const int pitch=scout_profile_pitch(),top=scout_profile_top();
     for(unsigned r=0;r<scout_profile_visible() && scout.ui_scroll+r<count;r++) {
         const unsigned i=scout.ui_scroll+r; const int y=top+r*pitch;
@@ -189,11 +250,52 @@ static int scout_profile_hit(int x,int y,unsigned count) {
     const unsigned row=scout.ui_scroll+(y-scout_profile_top())/scout_profile_pitch();
     return row<count?(int)row:-1;
 }
+/* Home slot for the Live Video button (0 = this screen has no room for it). Reserved whether or not the button is shown. */
+static int scout_live_slot(void) {
+    const int height=cyd_height(),button_h=height<150?16:32,menu_y=height-button_h*2-12;
+    return SCOUT_LIVE_ROOM(button_h,menu_y)?SCOUT_LIVE_SLOT_H:0;
+}
+/* Live Video is offered only while analog video is currently detected. */
+static bool scout_live_video_on(int64_t now) {
+    if(!scout_live_slot())return false;
+    scout_type_reading_t t[10];scout_log_type_readings(now,t);
+    for(unsigned i=0;i<10;i++) {
+        if(t[i].active && t[i].kind==SCOUT_LOG_ANALOG){return true;}
+    }
+    return false;
+}
+/* An alert is "active" for SCOUT_UI_ALERT_US after its last hit (a continuing detection keeps refreshing it). */
+static bool scout_alert_on(int64_t now) {
+    return scout_warning.at && now>=scout_warning.at && now-scout_warning.at<SCOUT_UI_ALERT_US;
+}
+/* The exclamation point's colour: it steps through the colours of the detected types, SCOUT_UI_FLASH_US each (at most
+ * 2 colour changes a second); one type (or none: amber) stays steady. act[] lists the active kinds, strongest first. */
+static uint16_t scout_alert_colour(const unsigned *act,unsigned n,int64_t now) {
+    if(!n)return CYD_RGB(255,176,32);
+    return scout_log_kind_accent(act[(unsigned)((now/SCOUT_UI_FLASH_US)%n)]);
+}
+/* Called every UI step before the page draws: recomputes the video background flag and the Home alert / Live Video /
+ * flash state, and asks for a redraw only when one of them changed (the flash at most every SCOUT_UI_FLASH_US). */
+static void scout_ui_tick(int64_t now) {
+    bool redraw=scout_vbg_update(now);
+    if(scout.page==SCOUT_MENU && !scout.tuner_open) {
+        const bool alert=scout_alert_on(now),live=scout_live_video_on(now);
+        scout_type_reading_t t[10];scout_log_type_readings(now,t);
+        unsigned n=0;for(unsigned i=0;i<10;i++){if(t[i].active){n++;}}
+        const uint8_t step=(uint8_t)(now/SCOUT_UI_FLASH_US);
+        if(alert!=scout_cold.alert_on || live!=scout_cold.live_shown || (alert && n>=2 && step!=scout_cold.flash_step)){redraw=true;}
+        scout_cold.alert_on=alert;scout_cold.live_shown=live;scout_cold.flash_step=step;
+    }
+    if(redraw){scout.dirty=true;}
+}
 static void scout_draw_home(int64_t now) {
     const int width=cyd_width(),height=cyd_height(),top=scout_profile_top();
     const uint16_t bg=scout_profile_scheme_bg(),button=scout_profile_scheme_card(),white=CYD_RGB(238,243,250),dim=CYD_RGB(100,110,120);
-    const bool buffered=cyd_frame_begin();cyd_fill(0,0,width,height,bg);
+    const bool buffered=cyd_frame_begin();scout_body_fill(0,height,bg);
     int button_h=height<150?16:32,menu_y=height-button_h*2-12;
+    /* The icon area ends above the reserved Live Video slot, whether or not the button is shown, so nothing jumps. */
+    const int live_slot=scout_live_slot(),area_end=menu_y-live_slot;
+    if(scout.ui_focus>=3 && !scout_live_video_on(now)){scout.ui_focus=0;}
     int spectrum_h=(menu_y-top)/3;if(spectrum_h<8){spectrum_h=8;}if(spectrum_h>64)spectrum_h=64;
     scout_spectrum_draw_at(8,top,width-16,spectrum_h,NULL);
     /* The actual configured alert-ignore ranges, projected onto the active scan band. */
@@ -209,25 +311,40 @@ static void scout_draw_home(int64_t now) {
         cyd_fill(x,top,end-x+1,2,dim);cyd_fill(x,top+spectrum_h-2,end-x+1,2,dim);
     }
     scout_type_reading_t types[10];scout_log_type_readings(now,types);
-    int center_y=(top+spectrum_h+menu_y)/2+8;
-    int radius=(menu_y-top-spectrum_h)/2-8;if(radius>26){radius=26;}if(radius<5)radius=5;
+    int center_y=(top+spectrum_h+area_end)/2+8;
+    int radius=(area_end-top-spectrum_h)/2-8;if(radius>26){radius=26;}if(radius<5)radius=5;
     /* White, centred, turned 90 degrees clockwise; the arcs reach right of the dot, so shift left by half. */
-    const int icon_x=width/2-radius/2;
+    /* While an alert is active the icon moves left to make room for the flashing exclamation point on its right. */
+    const bool alert=scout_alert_on(now);
+    const int ex_w=radius/6+3,ex_gap=8,shift=alert?(ex_w+ex_gap+1)/2:0;
+    const int icon_x=width/2-radius/2-shift;
     /* Room under the icon for the raw strength of the strongest current signal (idle: nothing). */
-    int over=center_y+radius+2+10-(menu_y-2);
+    int over=center_y+radius+2+10-(area_end-2);
     if(over>0){radius-=(over+1)/2;if(radius<5){radius=5;}center_y-=over/2;}
     /* Drawn vertical extent of the icon: the outer ring skips its +/-radius tips, so it spans centre +/- ext. */
     int ext=0;while((ext+1)*(ext+1)<=radius*radius-(radius/2)*(radius/2))ext++;
     scout_wifi_icon_cw(icon_x,center_y,radius,types[0].active?types[0].percent:0,white);
-    if(types[0].active && center_y+ext+3+10<=menu_y) {
+    unsigned act[10],active_n=0;
+    for(unsigned i=0;i<10;i++) {
+        if(types[i].active){act[active_n++]=types[i].kind;}
+    }
+    if(types[0].active && center_y+ext+3+10<=area_end) {
         char level[24];scout_profile_strength_text(level,sizeof(level),types[0].kind,types[0].strength);
-        cyd_label(width/2-cyd_label_width(level,CYD_FONT_SMALL)/2,center_y+ext+3,level,white,bg,CYD_FONT_SMALL);
+        cyd_label(width/2-shift-cyd_label_width(level,CYD_FONT_SMALL)/2,center_y+ext+3,level,white,bg,CYD_FONT_SMALL);
+    }
+    if(alert) {
+        const int ex_x=icon_x+radius+ex_gap,ex_top=center_y-ext,ex_h=2*ext+1;
+        const uint16_t ex_c=scout_alert_colour(act,active_n,now);
+        if(ex_x+ex_w<=width-2) {
+            cyd_fill(ex_x,ex_top,ex_w,ex_h-ex_w-3,ex_c);
+            cyd_fill(ex_x,ex_top+ex_h-ex_w,ex_w,ex_w,ex_c);
+        }
     }
     /* Type labels hug the icon's vertical extent (centre +/- ext): a tight column on the left, then the right,
      * each vertically centred on the icon. More labels than fit are not drawn (the Signals menu lists them all). */
     const int line_h=12,rows_per=(2*ext+2)/line_h>0?(2*ext+2)/line_h:1;
-    const int right_x=icon_x+radius+8;
-    unsigned active_n=0,shown=0;for(unsigned i=0;i<10;i++)if(types[i].active)active_n++;
+    const int right_x=icon_x+radius+8+(alert?ex_w+ex_gap:0);
+    unsigned shown=0;
     const unsigned left_n=active_n<(unsigned)rows_per?active_n:(unsigned)rows_per;
     const unsigned right_n=active_n-left_n<(unsigned)rows_per?active_n-left_n:(unsigned)rows_per;
     for(unsigned i=0;i<10;i++)if(types[i].active) {
@@ -238,8 +355,16 @@ static void scout_draw_home(int64_t now) {
         const int x=overflow?right_x:8,y=center_y-(col_n*line_h-2)/2+row*line_h;
         const uint16_t c=scout_log_kind_accent(k);
         /* The type name beside its dot, cut to the room left before the icon (left) or the screen edge (right). */
-        char name[24];const int room=overflow?width-8-(x+7):icon_x-4-(x+7);
-        scout_round(x,y+3,4,4,2,c);cyd_label(x+7,y,scout_type_label(name,k,room),c,bg,CYD_FONT_SMALL);shown++;
+        const int room=overflow?width-8-(x+7):icon_x-4-(x+7);
+        char full[32];
+        scout_round(x,y+3,4,4,2,c);cyd_label(x+7,y,scout_type_label_ch(full,k,types[i].mhz,room),c,bg,CYD_FONT_SMALL);shown++;
+    }
+    if(live_slot && scout_live_video_on(now)) {
+        const int lw=SCOUT_LIVE_W(width),lx=(width-lw)/2,ly=menu_y-live_slot+2;
+        const char *live_text=cyd_label_width("Live Video",CYD_FONT_SMALL)<=lw-8?"Live Video":"Live";
+        scout_round(lx,ly,lw,SCOUT_LIVE_BTN_H,6,button);
+        cyd_label(lx+(lw-cyd_label_width(live_text,CYD_FONT_SMALL))/2,ly+1,live_text,white,button,CYD_FONT_SMALL);
+        if(!SCOUT_TOUCH && scout.ui_focus==3){cyd_fill(lx,ly+SCOUT_LIVE_BTN_H,lw,2,white);}
     }
     scout_round(8,menu_y,width-16,button_h,6,button);
     /* Upside-down trapezoid cut from the top of the Signals button: 11 px deep (was 7) and 75 px wide at
@@ -249,13 +374,13 @@ static void scout_draw_home(int64_t now) {
     if(notch_w<15)notch_w=15;
     int notch_depth=button_h>=32?11:button_h/2;
     if(notch_depth>(notch_w-3)/2+1)notch_depth=(notch_w-3)/2+1;
-    for(int y=0;y<notch_depth;y++)cyd_fill(width/2-notch_w/2+y,menu_y+y,notch_w-y*2,1,bg);
+    for(int y=0;y<notch_depth;y++){scout_body_rect(width/2-notch_w/2+y,menu_y+y,notch_w-y*2,1,bg);}
     scout_center(8,button_h>=32?menu_y+notch_depth+3:menu_y+9,width-16,"Signals",white,button);
     scout_round(8,menu_y+button_h+4,width/2-12,button_h,6,button);
     scout_center(8,menu_y+button_h+9,width/2-12,"Logs",white,button);
     scout_round(width/2+4,menu_y+button_h+4,width/2-12,button_h,6,button);
     scout_center(width/2+4,menu_y+button_h+9,width/2-12,"Settings",white,button);
-    if(!SCOUT_TOUCH) {
+    if(!SCOUT_TOUCH && scout.ui_focus<3) {
         const int x=scout.ui_focus==2?width/2+4:8;
         const int y=scout.ui_focus==0?menu_y+button_h-3:menu_y+button_h*2+1;
         cyd_fill(x,y,scout.ui_focus==0?width-16:width/2-12,2,white);
@@ -299,7 +424,7 @@ static void scout_draw_profile(int64_t now) {
     }
     if(scout.profile_view==2) {
         const uint16_t bg=scout_profile_scheme_bg(),fg=CYD_RGB(238,243,250),button=scout_profile_scheme_card();
-        cyd_fill(0,scout_profile_top(),cyd_width(),cyd_height()-scout_profile_top(),bg);
+        scout_body_fill(scout_profile_top(),cyd_height(),bg);
         cyd_label(8,scout_profile_top(),scout_cold.name_draft,fg,bg,CYD_FONT_SMALL);
         static const char keys[]="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -";
         const int top=scout_profile_top()+22,kh=(cyd_height()-top-36)/5,kw=(cyd_width()-16)/8;
@@ -552,7 +677,7 @@ static void scout_num_input(int x,int y) {
 static void scout_profile_signals_draw(int64_t now) {
     scout_type_reading_t types[10];scout_log_type_readings(now,types);scout_profile_limits(10);
     const uint16_t bg=scout_profile_scheme_bg(),card=scout_profile_scheme_card(),grey=CYD_RGB(100,108,116);
-    cyd_fill(0,scout_profile_top(),cyd_width(),cyd_height()-scout_profile_top(),bg);
+    scout_body_fill(scout_profile_top(),cyd_height(),bg);
     for(unsigned r=0;r<scout_profile_visible() && scout.ui_scroll+r<10;r++) {
         const unsigned i=scout.ui_scroll+r,k=types[i].kind;scout_cold.signals_drawn[i]=k;
         const int y=scout_profile_top()+r*scout_profile_pitch();
@@ -664,8 +789,9 @@ static void scout_profile_settings_input(int x,int y) {
 }
 static bool scout_new_button(bool next,bool right) {
     if(scout.page==SCOUT_MENU) {
-        if(next)scout.ui_focus=(scout.ui_focus+1)%3;
+        if(next)scout.ui_focus=(scout.ui_focus+1)%(scout_live_video_on(esp_timer_get_time())?4:3);
         else if(right){scout.ui_section=0;scout.ui_scroll=scout.ui_focus=0;scout_open_page(SCOUT_SETTINGS);}
+        else if(scout.ui_focus==3 && scout_live_video_on(esp_timer_get_time()))scout_navigation_action(SCOUT_NAV_LIVE_VIDEO);
         else if(scout.ui_focus==0)scout_profile_open_signals();
         else if(scout.ui_focus==1){scout_log_set_mode(SCOUT_LOG_MODE_SIGNAL);scout_open_page(SCOUT_SIGNAL_LOG);}
         else {scout.ui_section=0;scout.ui_scroll=scout.ui_focus=0;scout_open_page(SCOUT_SETTINGS);}

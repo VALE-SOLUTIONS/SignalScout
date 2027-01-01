@@ -5,6 +5,11 @@ R=Path(__file__).resolve().parents[1]; F=R/'firmware-src/main/families/c5_c6_c61
 s=(F/'cyd_ui.h').read_text()
 datetime=s[s.index('static void scout_log_datetime('):s.index('static void scout_log_refresh_rows(void) {')]
 accent=s[s.index('static uint16_t scout_log_kind_accent('):s.index('static void scout_log_title(')]
+# The firmware's own tables and cold-state fields, so the harness cannot drift from them.
+channels=s[s.index('typedef struct { const char *name; unsigned mhz; } scout_channel_t;'):s.index('#define SCOUT_COUNT')]+'#define SCOUT_COUNT (sizeof(scout_channels) / sizeof(scout_channels[0]))'+chr(10)
+vs=(F/'scout_video.h').read_text()
+grey=vs[vs.index('static inline uint16_t sv_grey565'):vs.index('static inline int32_t sv_phase_at')]
+cold_fields=s[s.index('    uint16_t body_colour, header_sig;'):s.index('} scout_cold;')]
 source=r'''
 #include <assert.h>
 #include <stdbool.h>
@@ -32,7 +37,7 @@ static bool touch=true,scout_dark,scout_title_painted;
 static unsigned scout_full_view;
 static int width=240,height=320;
 #define SCOUT_ALERT_RAM
-static struct {char name_draft[25];uint8_t signals_drawn[10];} scout_cold;
+static struct {char name_draft[25];uint8_t signals_drawn[10];'''+cold_fields+r'''} scout_cold;
 static struct {
     unsigned page,ui_section,ui_scroll,ui_focus,ui_confirm,ui_count,profile_kind,profile_mhz,profile_view,return_signals_page;
     bool tuner_open,video_full,spectrum_24,return_signals,dirty;
@@ -55,10 +60,15 @@ static bool cyd_frame_begin(void){return false;}
 static void cyd_frame_end(int a,int b){(void)a;(void)b;}
 typedef struct {int x,y,w,h;unsigned c;} fill_t;
 static fill_t fills[16384],rounds[1024];static unsigned nfills,nrounds,nlabels;
-static struct {int x,y;unsigned fg;int font;char text[64];} labels[2048];
+static struct {int x,y;unsigned fg,bg;int font;char text[64];} labels[2048];
 static void clear_rec(void){nfills=nrounds=nlabels=0;}
-static void cyd_fill(int x,int y,int w,int h,uint16_t c){if(nfills<16384){fills[nfills++]=(fill_t){x,y,w,h,c};}draw_calls++;}
-static void cyd_label(int x,int y,const char *s,uint16_t fg,uint16_t bg,cyd_font_t f){(void)bg;if(nlabels<2048){labels[nlabels].font=f;labels[nlabels].x=x;labels[nlabels].y=y;labels[nlabels].fg=fg;snprintf(labels[nlabels].text,64,"%s",s);nlabels++;}draw_calls++;}
+static uint16_t px_map[320*320];   /* what the screen would show: every fill and blit lands here */
+static void cyd_fill(int x,int y,int w,int h,uint16_t c){if(nfills<16384){fills[nfills++]=(fill_t){x,y,w,h,c};}draw_calls++;for(int j=y<0?0:y;j<y+h && j<height;j++){for(int i=x<0?0:x;i<x+w && i<width;i++){px_map[j*320+i]=c;}}}
+static uint16_t band_buf[320*4];static unsigned blits;
+static uint16_t *cyd_band(void){return band_buf;}
+static void cyd_blit(int x,int y,int w,int h,const uint16_t *p){blits++;for(int j=0;j<h;j++){for(int i=0;i<w;i++){if(y+j>=0 && y+j<height && x+i>=0 && x+i<width){px_map[(y+j)*320+x+i]=p[j*w+i];}}}}
+#define CYD_BAND_LINES 4
+static void cyd_label(int x,int y,const char *s,uint16_t fg,uint16_t bg,cyd_font_t f){if(nlabels<2048){labels[nlabels].font=f;labels[nlabels].x=x;labels[nlabels].y=y;labels[nlabels].fg=fg;labels[nlabels].bg=bg;snprintf(labels[nlabels].text,64,"%s",s);nlabels++;}draw_calls++;}
 static bool has_label(const char *s){for(unsigned i=0;i<nlabels;i++){if(!strcmp(labels[i].text,s))return true;}return false;}
 static int rung_px(unsigned k,int rung);
 static int type_of(const char *t);
@@ -85,13 +95,29 @@ static void scout_log_checkpoint(int64_t t){(void)t;}
 #define SCOUT_LOG_LIST_ROWS(h) ((h)>160?4:1)
 static void scout_log_refresh_rows(void){scout.log_row_count=scout_log_build_rows(scout.log_rows,SCOUT_LOG_INTERVAL_CAP);}
 static void scout_log_button(bool right){(void)right;}
-static void scout_navigation_action(int action){(void)action;}
+static int last_nav;
+static void scout_navigation_action(int action){last_nav=action;}
 static void scout_settings_input(int x,int y){(void)x;(void)y;}
 static void scout_alerts_input(int x,int y){(void)x;(void)y;}
 static void scout_alert_save(const char *key,unsigned value){(void)key;(void)value;}
 typedef struct {unsigned used_entries,total_entries;} nvs_stats_t;
 #define ESP_OK 0
 static int nvs_get_stats(const char *part,nvs_stats_t *stats){(void)part;*stats=(nvs_stats_t){20,100};return 0;}
+'''+channels+r'''
+#define SCOUT_ALL_ANALOG_AGE_US 16000000LL
+#define SCOUT_MAX_VIDEO_H 180
+#undef SCOUT_VIDEO_W
+#undef SCOUT_VIDEO_H
+#define SCOUT_VIDEO_W 240   /* the firmware's own are panel dependent; the host panel is 240 x 320 */
+#define SCOUT_VIDEO_H 180
+static uint8_t video_picture[240*180];
+static uint8_t *sv_picture;
+static struct {unsigned rows;int64_t last_row_us;uint8_t row_seen[SCOUT_MAX_VIDEO_H/8+1];} sv_v;
+static struct {char label[44];unsigned kind;int64_t at;} scout_warning;
+static bool wallpaper_on;
+static bool scout_wallpaper_visible(void){return wallpaper_on;}
+'''+grey+r'''
+#include "scout_video_bg.h"
 '''+datetime+accent+r'''
 #include "scout_auth_devices.h"
 static scout_auth_t auth_store;static unsigned auth_saves;
@@ -100,7 +126,8 @@ static bool scout_auth_save(const scout_auth_t *r){auth_store=*r;auth_saves++;re
 #include "scout_profile_ui.h"
 /* Which type a label belongs to, across all three ladder rungs (full name, 3-letter words, initials); -1 if none. */
 static int rung_px(unsigned k,int rung){return rung==1?9999:rung==2?(int)strlen(scout_log_names[k])*6-1:1;}
-static int type_of(const char *t){char b[24];for(unsigned k=0;k<10;k++){for(int r=1;r<=3;r++)if(!strcmp(scout_type_label(b,k,rung_px(k,r)),t))return (int)k;}return -1;}
+static int type_of(const char *t){char c[40];snprintf(c,sizeof(c),"%s",t);char *sep=strstr(c,": ");if(sep){*sep=0;}   /* analog labels carry ": R4" */
+    char b[24];for(unsigned k=0;k<10;k++){for(int r=1;r<=3;r++){if(!strcmp(scout_type_label(b,k,rung_px(k,r)),c)){return (int)k;}}}return -1;}
 static void tap_row(unsigned row) {
     scout.ui_scroll=row/scout_profile_visible()*scout_profile_visible();
     scout_profile_settings_input(width/2,scout_profile_top()+(row-scout.ui_scroll)*scout_profile_pitch()+6);
@@ -195,7 +222,7 @@ int main(void) {
     {scout_type_reading_t t[10];scout_log_type_readings(now,t);char want[40];snprintf(want,40,"%+ld %s",(long)t[0].strength,scout_log_strength_unit(t[0].kind));
      assert(t[0].active && has_label(want) && label_font(want)==CYD_FONT_SMALL && abs(label_x(want)+(int)strlen(want)*6/2-120)<=1);
      for(unsigned k=0;k<10;k++){bool act=false;for(unsigned i=0;i<10;i++){if(t[i].kind==k&&t[i].active)act=true;}{char b[24];bool any=false;for(int r=1;r<=3;r++){any|=has_label(scout_type_label(b,k,rung_px(k,r)));}assert(!any||act);}   /* never an inactive type; at most the 8 that fit the icon span are drawn */}
-     assert(has_label("Analog video") && has_label("Rem ID Wi Fi"));   /* the full name when it fits, otherwise the next rung down */
+     assert(has_label("Ana Vid: F4") && has_label("Rem ID Wi Fi"));   /* the full name when it fits, otherwise the next rung down */
      {/* The label ladder: full name -> each word cut to 3 letters -> first letters. Every rung unique across the ten types. */
       static const char *const r1[]={"Analog video","Digital signal","Likely DJI O4","Likely Avatar","Likely ExpressLRS","Likely DJI control","Remote ID / Wi-Fi","Remote ID / Bluetooth","DJI-like link","Drone name match"};
       static const char *const r2[]={"Ana Vid","Dig Sig","Lik DJI O4","Lik Ava","Lik Exp","Lik DJI Con","Rem ID Wi Fi","Rem ID Blu","DJI Lik Lin","Dro Nam Mat"};

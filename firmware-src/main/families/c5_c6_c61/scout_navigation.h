@@ -8,7 +8,8 @@ enum { SCOUT_NAV_NONE, SCOUT_NAV_MENU, SCOUT_NAV_SCAN, SCOUT_NAV_SETTINGS,
        SCOUT_NAV_BENCH, SCOUT_NAV_ORIENTATION, SCOUT_NAV_WALLPAPER, SCOUT_NAV_WALLPAPER_MODE,
        SCOUT_NAV_PREVIOUS, SCOUT_NAV_CHANNEL_CENTER, SCOUT_NAV_AUTO_RESCAN, SCOUT_NAV_SPECTRUM,
        SCOUT_NAV_SCAN_DISPLAY, SCOUT_NAV_CONTROL, SCOUT_NAV_REMOTE_ID, SCOUT_NAV_SIGNAL_LOG,
-       SCOUT_NAV_HOME_ANALOG, SCOUT_NAV_START_PAGE, SCOUT_NAV_HOME_DIGITAL, SCOUT_NAV_SIGNAL_CAL, SCOUT_NAV_SIGNALS };
+       SCOUT_NAV_HOME_ANALOG, SCOUT_NAV_START_PAGE, SCOUT_NAV_HOME_DIGITAL, SCOUT_NAV_SIGNAL_CAL, SCOUT_NAV_SIGNALS,
+       SCOUT_NAV_LIVE_VIDEO };
 #if 0 /* Navigation uses the shared responsive C layout; Rust DSP remains enabled. */
 extern int rust_scout_navigation(unsigned,int,int,bool);
 #define scout_navigation rust_scout_navigation
@@ -23,6 +24,10 @@ static int scout_navigation(unsigned page,int x,int y,bool landscape) {
         if(y>=menu_y && y<menu_y+button_h)return SCOUT_NAV_SIGNALS;
         if(y>=menu_y+button_h+4 && y<menu_y+button_h*2+4)
             return x<w/2?SCOUT_NAV_SIGNAL_LOG:SCOUT_NAV_SETTINGS;
+        /* The slot above the Signals button is reserved on every Home so Live Video appearing moves nothing; the
+         * action handler sends a tap on the empty slot to the Spectrum like the rest of this area. */
+        if(SCOUT_LIVE_ROOM(button_h,menu_y) && y>=menu_y-SCOUT_LIVE_SLOT_H+2 && y<menu_y-SCOUT_LIVE_SLOT_H+2+SCOUT_LIVE_BTN_H &&
+           x>=(w-SCOUT_LIVE_W(w))/2 && x<(w+SCOUT_LIVE_W(w))/2)return SCOUT_NAV_LIVE_VIDEO;
         if(y>=44 && y<menu_y)return SCOUT_NAV_SPECTRUM;
     } else {
         if(x>=8 && x<66 && y>=6 && y<34)return SCOUT_NAV_MENU;
@@ -71,4 +76,12 @@ static inline int scout_log_scroll(int first, int count, int rows, int travel, i
     if (next > count - rows) next = count - rows;
     if (next < 0) next = 0;
     return next;
+}
+
+/* Signal Log list hit test under scroll: the entry whose 32-px card is under y when the first card shown is entry
+ * `first`, `visible` cards fit, and the list holds `count` entries; -1 between cards, outside the list, or past the end. */
+static inline int scout_log_row_at(int y, int list_top, int row_h, int visible, int first, int count) {
+    if (y < list_top || row_h <= 0) return -1;
+    const int row = (y - list_top) / row_h, index = first + row;
+    return row < visible && index >= 0 && index < count && (y - list_top) % row_h < 32 ? index : -1;
 }

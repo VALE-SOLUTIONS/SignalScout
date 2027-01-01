@@ -8,10 +8,10 @@
 #include "scout_profile_config.h"
 #include "../../common/wall_clock.h"
 
-/* Profiles = unique kind + band/channel. Intervals = detect start→end (Chrono rows). */
+/* Profiles = unique kind + band/channel. Intervals = detect start→end (Time list rows). */
 enum { SCOUT_LOG_PROFILE_CAP = 24 };
 enum { SCOUT_LOG_INTERVAL_CAP = 48 };
-enum { SCOUT_LOG_CAPACITY = SCOUT_LOG_INTERVAL_CAP }; /* legacy name: max Chrono list depth */
+enum { SCOUT_LOG_CAPACITY = SCOUT_LOG_INTERVAL_CAP }; /* legacy name: max Time list depth */
 #define SCOUT_LOG_NO_LEVEL INT32_MIN
 #define SCOUT_LOG_NONE 0xFFu
 enum {

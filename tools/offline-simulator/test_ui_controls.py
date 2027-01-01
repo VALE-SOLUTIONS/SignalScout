@@ -179,6 +179,10 @@ class RegressionClicks(Base):
 
 
 class BackArrowLabelsAndDevices(Base):
+    def setUp(self):
+        super().setUp()
+        self.page.evaluate('window.__alertMarker=false;state.alertOn=false;render()')   # idle geometry; the alert marker has its own tests
+
     LADDER = {
         'Analog Video': ['Analog Video', 'Ana Vid', 'AV'], 'Digital Video': ['Digital Video', 'Dig Vid', 'DV'],
         'DJI O4': ['DJI O4', 'DJI O4', 'DO'], 'Walksnail Avatar': ['Walksnail Avatar', 'Wal Ava', 'WA'],
@@ -245,7 +249,7 @@ class BackArrowLabelsAndDevices(Base):
         for i in range(items.count()):
             el = items.nth(i)
             text = el.locator('.lbl').inner_text()
-            self.assertIn(text, [x for r in self.LADDER.values() for x in r])
+            self.assertIn(text.split(': ')[0], [x for r in self.LADDER.values() for x in r])   # analog carries ": R4"
             self.assertTrue(el.evaluate("e=>getComputedStyle(e).color")  != 'rgb(255, 255, 255)')   # coloured per type
             b = el.bounding_box(); boxes.append(b)
             self.assertTrue(b['x'] + b['width'] <= icon['x'] + 1 or b['x'] >= icon['x'] + icon['width'] - 1 or b['y'] + b['height'] <= icon['y'] or b['y'] >= icon['y'] + icon['height'], text)
@@ -360,6 +364,10 @@ class BackArrowLabelsAndDevices(Base):
 
 
 class RevisedUI(Base):
+    def setUp(self):
+        super().setUp()
+        self.page.evaluate('window.__alertMarker=false;state.alertOn=false;render()')   # idle geometry; the alert marker has its own tests
+
     def test_header_dark_grey_clock_battery_and_titles(self):
         p = self.page
         header = p.locator('#screen .screen-header')
@@ -641,6 +649,281 @@ class RevisedUI(Base):
         self.assertEqual(p.evaluate('typeof profileSetting'), 'function')
         for action in ['cfg-bands', 'cfg-range', 'cfg-timeout']:
             self.assertNotIn(action, p.content())
+
+
+class VideoFeatures(Base):
+    """Analog channel label, header signals, Home alert marker, Live Video, video background, plaques, Time list."""
+
+    def setUp(self):
+        super().setUp()
+        self.page.evaluate("observe(activeId('analog'));render()")   # the demo analog feed is detected and decoded
+
+    def until(self, expression, timeout=4000):
+        """Poll a page expression (the simulator's CSP forbids wait_for_function's string eval)."""
+        for _ in range(timeout // 100):
+            if self.page.evaluate(expression):
+                return
+            self.page.wait_for_timeout(100)
+        self.fail('timed out waiting for ' + expression)
+
+    def width(self, px):
+        """Make the simulated screen px wide (the frame adds a 7 px border each side)."""
+        self.page.evaluate('(w)=>{document.getElementById("frame").style.width=(w+14)+"px";render();layoutHeader();}', px)
+
+    def rect(self, selector):
+        return self.page.locator(selector).first.bounding_box()
+
+    # ---- 1. analog channel label
+    def test_analog_label_carries_channel_and_keeps_it_on_every_rung(self):
+        p = self.page
+        self.assertEqual(p.locator('.current-summary .bullets i .lbl').first.inner_text().split(': ')[-1], 'R4')
+        font = '12px sans-serif'
+        full = p.evaluate('([f])=>typeLabelCh("Analog Video","R4",500,f)', [font])
+        self.assertEqual(full, 'Analog Video: R4')
+        self.assertEqual(p.evaluate('([f])=>typeLabelCh("Analog Video","R4",labelWidth("Ana Vid: R4",f)+1,f)', [font]), 'Ana Vid: R4')
+        self.assertEqual(p.evaluate('([f])=>typeLabelCh("Analog Video","R4",labelWidth("AV: R4",f)+1,f)', [font]), 'AV: R4')
+        for px in range(120, 40, -4):   # the channel is present on every rung that physically fits
+            text = p.evaluate('([f,px])=>typeLabelCh("Analog Video","R4",px,f)', [font, px])
+            if p.evaluate('([f,t])=>labelWidth(t,f)', [font, text]) <= px and px >= 40:
+                self.assertTrue(text.endswith(': R4'), (px, text))
+        self.assertEqual(p.evaluate('([f])=>typeLabelCh("Digital Video","",500,f)', [font]), 'Digital Video')   # other types: no channel
+        p.evaluate("state.analogId='a6';observe('a6');render()")
+        self.assertTrue(p.locator('.current-summary .bullets i .lbl').first.inner_text().endswith(': A6'))
+
+    # ---- 2. header centre
+    def test_header_shows_two_strongest_types_between_clock_and_battery(self):
+        p = self.page
+        self.assertEqual(p.locator('#screen .header-signals i:not([hidden])').count(), 1)   # analog only
+        self.seed()
+        for page in ['menu', 'signals', 'settings', 'log', 'display', 'spectrum']:
+            p.evaluate(f"open('{page}')")
+            items = p.locator('#screen .header-signals i:not([hidden])')
+            self.assertLessEqual(items.count(), 2)
+            self.assertGreaterEqual(items.count(), 1, page)
+            order = items.evaluate_all('els=>els.map(e=>e.dataset.kind)')
+            want = p.evaluate("currentTypes().filter(t=>t.active).slice(0,2).map(t=>t.id)")
+            self.assertEqual(order, want[:len(order)])   # strongest first
+            colours = items.evaluate_all('els=>els.map(e=>e.style.color)')
+            self.assertEqual(len(set(colours)), len(colours))
+        for width in (100, 160, 240):
+            self.width(width)
+            p.evaluate("open('menu')")
+            clock, battery = self.rect('#screen .device-clock'), self.rect('#screen .device-battery')
+            items = p.locator('#screen .header-signals i:not([hidden])')
+            boxes = [items.nth(i).bounding_box() for i in range(items.count())]
+            self.assertLessEqual(len(boxes), 2)
+            for b in boxes:
+                self.assertGreaterEqual(b['x'], clock['x'] + clock['width'] - 0.5, width)
+                self.assertLessEqual(b['x'] + b['width'], battery['x'] + 0.5, width)
+            for a, b in zip(boxes, boxes[1:]):
+                self.assertLessEqual(a['x'] + a['width'], b['x'] + 0.5)
+            fits = p.evaluate('(() => { const b=document.querySelector(".header-signals"); return b.scrollWidth<=b.clientWidth+1; })()')
+            self.assertTrue(fits, width)
+        self.width(350)
+        for kind in ('analog', 'digital', 'control', 'rid'):
+            p.locator(f'[data-signal={kind}]').uncheck()
+        p.evaluate("open('menu')")
+        self.assertEqual(p.locator('#screen .header-signals i:not([hidden])').count(), 0)   # idle: nothing
+
+    # ---- 3. Home alert marker
+    def test_alert_shifts_icon_and_flashes_exclamation_point(self):
+        p = self.page
+        self.seed()
+        self.until("state.alertOn===true")
+        summary = p.locator('.current-summary')
+        self.assertEqual(summary.get_attribute('data-alert'), 'true')
+        sb, ib, eb = summary.bounding_box(), self.rect('.current-summary .home-strength'), self.rect('#home-excl')
+        self.assertLess(ib['x'] + ib['width'] / 2, sb['x'] + sb['width'] / 2 - 2)   # shifted left
+        self.assertGreater(eb['x'], ib['x'] + ib['width'] - 2)                        # exclamation right of the icon
+        colours = p.evaluate("currentTypes().filter(t=>t.active).map(t=>t.color)")
+        seen, stamps = [], []
+        for _ in range(16):
+            seen.append(p.evaluate("$('home-excl').dataset.colour"))
+            p.wait_for_timeout(200)
+        seen = [c for c in seen if c]
+        self.assertTrue(set(seen) <= set(colours) and len(set(seen)) >= 2, (seen, colours))
+        # Rate: colour changes per second, from the pure step function over 10 s sampled every 10 ms.
+        changes = p.evaluate("(() => { const c=currentTypes().filter(t=>t.active).map(t=>t.color); let n=0,last=null; for(let t=0;t<10000;t+=10){const x=flashColour(c,t);if(last!==null&&x!==last)n++;last=x;} return n; })()")
+        self.assertLessEqual(changes, 2 * 10)
+        self.assertEqual(p.evaluate('FLASH_MS'), 500)
+        # One detected type: a steady colour.
+        for kind in ('digital', 'control', 'rid'):
+            p.locator(f'[data-signal={kind}]').uncheck()
+        p.wait_for_timeout(300)
+        steady = {p.evaluate("$('home-excl')?.dataset.colour") for _ in range(6) if not p.wait_for_timeout(200)}
+        self.assertEqual(len(steady), 1)
+        # The alert ends: the icon is centred again and the exclamation point is gone.
+        p.evaluate("window.__alertMarker=false")
+        self.until("state.alertOn===false")
+        self.assertEqual(summary.get_attribute('data-alert'), 'false')
+        sb, ib = summary.bounding_box(), self.rect('.current-summary .home-strength')
+        self.assertAlmostEqual(ib['x'] + ib['width'] / 2, sb['x'] + sb['width'] / 2, delta=3)
+        self.assertFalse(p.locator('#home-excl').is_visible())
+
+    # ---- 4. Live Video button
+    def test_live_video_button_only_with_analog_fixed_layout_and_back(self):
+        p = self.page
+        p.evaluate('window.__alertMarker=false;state.alertOn=false;render()')
+        live = p.locator('#screen [data-action="live-video"]')
+        expect(live).to_be_visible()
+        before = {k: self.rect(s) for k, s in {'signals': '.home-signals', 'summary': '.current-summary', 'icon': '.home-strength', 'slot': '.home-live-slot', 'bottom': '.home-bottom'}.items()}
+        clip = p.locator('.home-signals').evaluate('e=>getComputedStyle(e).clipPath')
+        lb, sb, ib = live.bounding_box(), before['signals'], before['icon']
+        self.assertLessEqual(lb['y'] + lb['height'], sb['y'] + 1)   # between the icon area and the Signals button
+        self.assertGreaterEqual(lb['y'], before['summary']['y'] + before['summary']['height'] - 1)
+        p.locator('[data-signal=analog]').uncheck()
+        p.evaluate("for(const k of Object.keys(state.seen))delete state.seen[k];render()")
+        self.assertEqual(p.locator('#screen [data-action="live-video"]').count(), 0)
+        after = {k: self.rect(s) for k, s in {'signals': '.home-signals', 'summary': '.current-summary', 'icon': '.home-strength', 'slot': '.home-live-slot', 'bottom': '.home-bottom'}.items()}
+        self.assertEqual(before, after)   # nothing moved or resized
+        self.assertEqual(clip, p.locator('.home-signals').evaluate('e=>getComputedStyle(e).clipPath'))   # notch kept
+        p.locator('[data-signal=digital]').check()
+        p.evaluate("observe(activeId('digital'));render()")
+        self.assertEqual(p.locator('#screen [data-action="live-video"]').count(), 0)   # only analog counts
+        p.locator('[data-signal=analog]').check()
+        p.evaluate("observe(activeId('analog'));render()")
+        self.click('live-video')
+        self.assertEqual(self.page_name(), 'scan')
+        self.assertTrue(p.evaluate('Boolean(state.lock)'))
+        self.assertEqual(p.locator('#screen .video canvas:not([hidden])').count(), 1)
+        self.click('back')
+        self.assertEqual(self.page_name(), 'menu')
+
+    def test_live_video_reachable_from_buttons_only_board(self):
+        p = self.page
+        p.evaluate("$('board').value='lcd147';$('board').dispatchEvent(new Event('change'))")
+        p.evaluate("observe(activeId('analog'));open('menu')")
+        reached = False
+        for _ in range(8):
+            item = p.evaluate("focusRows(true)?.dataset.action")
+            if item == 'live-video':
+                reached = True
+                break
+        self.assertTrue(reached)
+        p.evaluate("bootAction(false)")
+        self.assertEqual(self.page_name(), 'scan')
+
+    # ---- 5. video background
+    def test_video_background_covers_only_the_body(self):
+        p = self.page
+        self.assertEqual(p.locator('#screen').get_attribute('data-videobg'), 'true')
+        canvas = self.rect('#screen > canvas.video-bg')
+        header, screen = self.rect('#screen .screen-header'), self.rect('#screen')
+        self.assertAlmostEqual(canvas['y'], header['y'] + header['height'], delta=1.5)   # starts under the header
+        self.assertAlmostEqual(canvas['y'] + canvas['height'], screen['y'] + screen['height'], delta=1.5)
+        self.assertAlmostEqual(canvas['width'], screen['width'], delta=1.5)
+        self.assertEqual(p.locator('#screen > canvas.video-bg').evaluate('e=>getComputedStyle(e).pointerEvents'), 'none')
+        # Header, buttons and rows: same boxes and colours with the video background on and off, and above the picture.
+        probe = '''(() => [...screen.querySelectorAll(".screen-header, .screen-header *, button")].map(e => { const r=e.getBoundingClientRect(), s=getComputedStyle(e); return [e.tagName+"."+e.className, Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height), s.backgroundColor, s.color]; }))()'''
+        on = p.evaluate(probe)
+        hit = p.evaluate('''(() => { const b=document.querySelector('.home-signals').getBoundingClientRect(); const e=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2); return e.closest('button')?.className||e.tagName; })()''')
+        self.assertIn('home-signals', hit)
+        self.assertEqual(p.evaluate('document.elementFromPoint(%f,%f).closest(".screen-header")!==null' % (header['x'] + 40, header['y'] + 6)), True)
+        p.evaluate('settings.videoBg=false;render()')
+        self.assertEqual(p.locator('#screen').get_attribute('data-videobg'), 'false')
+        self.assertFalse(p.locator('#screen > canvas.video-bg').is_visible())
+        self.assertEqual(on, p.evaluate(probe))
+
+    def test_video_background_on_every_menu_but_not_the_scanner(self):
+        p = self.page
+        for page in ['menu', 'signals', 'settings', 'display', 'alerts', 'detection', 'storage', 'security', 'battery', 'log', 'control', 'rid']:
+            p.evaluate(f"open('{page}')")
+            self.assertEqual(p.locator('#screen').get_attribute('data-videobg'), 'true', page)
+        for page in ['scan', 'spectrum']:
+            p.evaluate(f"open('{page}')")
+            self.assertEqual(p.locator('#screen').get_attribute('data-videobg'), 'false', page)
+
+    def test_video_background_setting_persists_and_is_gated_to_boards_that_can_decode(self):
+        p = self.page
+        self.click('open-settings'); self.click('open-display')
+        expect(p.locator('#screen [data-action="video-bg"]')).to_contain_text('On')   # default On where supported
+        self.click('video-bg')
+        expect(p.locator('#screen [data-action="video-bg"]')).to_contain_text('Off')
+        self.assertEqual(p.locator('#screen').get_attribute('data-videobg'), 'false')
+        p.reload()
+        self.assertEqual(p.evaluate('settings.videoBg'), False)
+        p.evaluate("settings.videoBg=true;persist()")
+        p.reload()
+        p.evaluate("observe(activeId('analog'));open('menu')")
+        self.assertEqual(p.locator('#screen').get_attribute('data-videobg'), 'true')
+        # Boards without PSRAM (LCD 1.47) cannot decode into a picture buffer: no setting, no background.
+        p.evaluate("$('board').value='lcd147';$('board').dispatchEvent(new Event('change'))")
+        p.evaluate("observe(activeId('analog'));open('display')")
+        self.assertEqual(p.locator('#screen [data-action="video-bg"]').count(), 0)
+        p.evaluate("open('menu')")
+        self.assertEqual(p.locator('#screen').get_attribute('data-videobg'), 'false')
+        self.assertFalse(p.locator('#screen > canvas.video-bg').is_visible())
+        # Not decoded (analog off): plain background on a capable board.
+        p.evaluate("$('board').value='cyd';$('board').dispatchEvent(new Event('change'))")
+        p.locator('[data-signal=analog]').uncheck()
+        p.evaluate("for(const k of Object.keys(state.seen))delete state.seen[k];open('menu')")
+        self.assertEqual(p.locator('#screen').get_attribute('data-videobg'), 'false')
+
+    # ---- 6. readability: plaques behind plain text only, over a noisy picture
+    def test_plain_text_gets_solid_plaque_only_over_the_video_background(self):
+        p = self.page
+        p.evaluate('window.__vbgNoise=true;window.__alertMarker=false;state.alertOn=false;render()')
+        noise = p.evaluate('''(() => { const c=document.querySelector('#screen > canvas.video-bg'); const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data; let s=0,s2=0,n=d.length/4; for(let i=0;i<d.length;i+=4){s+=d[i];s2+=d[i]*d[i];} const m=s/n; return Math.sqrt(s2/n-m*m); })()''')
+        self.assertGreater(noise, 10)   # static: the text would be unreadable without a plaque
+        def plaques():
+            return p.evaluate('''(() => [...screen.querySelectorAll('.plain-text')].filter(e=>e.getClientRects().length).map(e => { const s=getComputedStyle(e), r=e.getBoundingClientRect(); return {bg:s.backgroundColor, shadow:s.boxShadow, radius:s.borderTopLeftRadius, x:r.x, y:r.y, r:r.right, b:r.bottom, text:e.textContent.trim().slice(0,20)}; }))()''')
+        for page in ['menu', 'log', 'spectrum']:
+            p.evaluate(f"log.length=0;open('{page}')" if page == 'log' else f"open('{page}')")
+            on = plaques()
+            if page == 'spectrum':   # the scanner/graph pages keep their own look: no plaques
+                self.assertTrue(all(q['bg'] in ('rgba(0, 0, 0, 0)', 'transparent') for q in on))
+                continue
+            self.assertGreater(len(on), 0, page)
+            for q in on:
+                self.assertEqual(q['bg'], 'rgb(6, 9, 14)', q)          # solid, near-opaque dark
+                self.assertIn('2px', q['shadow'])                       # ~2 px of padding around the text
+                self.assertNotEqual(q['radius'], '0px')
+        # Over the plaque the element itself is hit, not the picture; text already on buttons/header has none.
+        p.evaluate("open('menu')")
+        self.assertEqual(p.evaluate('''(() => { const e=document.querySelector('.bullets i'); const r=e.getBoundingClientRect(); return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2).closest('.plain-text')===e; })()'''), True)
+        self.assertEqual(p.locator('#screen button .plain-text, #screen .screen-header .plain-text').count(), 0)
+        # Narrow screens: plain text stays inside the screen.
+        for width in (100, 160, 240):
+            self.width(width)
+            screen = self.rect('#screen')
+            for q in plaques():
+                self.assertGreaterEqual(q['x'], screen['x'] - 0.5, (width, q))
+                self.assertLessEqual(q['r'], screen['x'] + screen['width'] + 0.5, (width, q))
+                if q['y'] < screen['y'] + screen['height']:   # below the fold the content scrolls (and the screen clips it)
+                    self.assertGreaterEqual(q['y'], screen['y'], (width, q))
+        self.width(350)
+        # Off: drawn exactly as before - no background, no shadow, no extra padding.
+        p.evaluate('settings.videoBg=false;render()')
+        for q in plaques():
+            self.assertIn(q['bg'], ('rgba(0, 0, 0, 0)', 'transparent'), q)
+            self.assertEqual(q['shadow'], 'none')
+
+    # ---- 7. Time list
+    def test_time_list_scrolls_to_every_interval(self):
+        p = self.page
+        self.seed()
+        p.evaluate("log.forEach((e,n)=>{for(let i=0;i<8;i++)e.timeline.push({start:Date.now()-(n*9+i+2)*60000,end:Date.now()-(n*9+i+2)*60000+30000});});persist();open('log')")
+        labels = p.locator('#screen .log-mode button').all_inner_texts()
+        self.assertEqual([t.strip() for t in labels], ['Time', 'Signal'])
+        self.assertNotIn('Chrono', p.locator('body').inner_text())
+        rows = p.evaluate('logRows().length')
+        self.assertGreater(rows, 20)
+        cards = p.locator('#screen .log-card')
+        self.assertEqual(cards.count(), rows)   # every interval has its own card: nothing condensed
+        heights = cards.evaluate_all('els=>els.map(e=>Math.round(e.getBoundingClientRect().height))')
+        self.assertLessEqual(max(heights) - min(heights), 2)
+        self.assertGreaterEqual(min(heights), 30)   # not squeezed
+        content = p.locator('#screen .content')
+        self.assertTrue(content.evaluate('e=>e.scrollHeight>e.clientHeight+50'))
+        content.evaluate('e=>{e.scrollTop=e.scrollHeight}')
+        last = cards.nth(rows - 1)
+        lb, cb = last.bounding_box(), content.bounding_box()
+        self.assertLessEqual(lb['y'] + lb['height'], cb['y'] + cb['height'] + 2)   # the last entry is reachable
+        self.assertGreaterEqual(lb['y'], cb['y'] - 2)
+        last_id = last.get_attribute('data-action')
+        last.click()   # hit-testing under scroll: the tapped card is the one opened
+        self.assertEqual(p.evaluate('"log-"+state.logItem'), last_id)
+        expect(p.locator('#screen [data-action="log-mode-chrono"]')).to_have_count(0)
 
 
 if __name__ == '__main__':

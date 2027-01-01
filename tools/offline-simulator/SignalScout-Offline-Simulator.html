@@ -134,6 +134,7 @@
     .timeline-row { display: flex; justify-content: space-between; gap: .5em; font-size: .8em; }
     .timeline-row span:first-child { color: #a9bfd0; }
     .log-scroll-hint { color: #a9bfd0; font-size: .72em; }
+    .screen .log-list { display:flex;flex-direction:column;gap:.36em;flex:none; }
 
     .actions { display: flex; gap: .38em; margin-top: auto; }
     .actions > * { flex: 1; padding: .55em .26em; }
@@ -236,6 +237,25 @@
     .home-signals { --n1:12%;--n2:15%;--n3:85%;--n4:88%;--nd:15%;width:100%;min-height:3em !important;padding-top:.7em;clip-path:polygon(0 0,var(--n1) 0,var(--n2) var(--nd),var(--n3) var(--nd),var(--n4) 0,100% 0,100% 100%,0 100%); }
     @container (max-width:240px) { .home-signals { --n1:5%;--n2:8%;--n3:92%;--n4:95%; } }
     .home-bottom button { min-height:2.8em !important; }
+    /* Home alert: the icon moves left and a flashing exclamation point appears on its right. */
+    .current-summary .home-excl { display:none;position:absolute;left:50%;top:40%;margin:-1.1em 0 0 1.25em;font-weight:800;font-size:2.1em;line-height:1;color:#ffb020; }
+    .current-summary[data-alert=true]>.wifi { left:calc(50% - 1.1em); }
+    .current-summary[data-alert=true] .home-excl { display:block; }
+    /* Live Video: its slot is always reserved above the Signals button, so showing the button moves nothing. */
+    .home-live-slot { flex:none;height:2.3em;display:flex;align-items:center;justify-content:center; }
+    .home-live-slot button.home-live { width:auto;min-width:8em;padding:.15em .9em;min-height:0;font-size:.85em;text-align:center; }
+    /* Header: the two strongest detected types, small and coloured, between the date/time and the battery. */
+    .device-status .header-signals { flex:1;min-width:0;display:flex;justify-content:center;gap:.5em;overflow:hidden;white-space:nowrap;font-size:.9em;padding:0 .5em; }
+    .device-status .header-signals i { font-style:normal; }
+    /* Video background: the decoded picture, dimmed, replaces only the plain body background under the content. */
+    .screen { position:relative; }
+    .screen > .video-bg { position:absolute;left:0;right:0;bottom:0;width:100%;z-index:0;display:none;pointer-events:none;image-rendering:auto; }
+    .screen[data-videobg=true] > .video-bg { display:block; }
+    .screen > .screen-header, .screen > .content { position:relative;z-index:1; }
+    /* Plain text on the body background gets a small solid dark plaque, only while the video background is on. */
+    .screen[data-videobg=true] .plain-text { background:rgb(6,9,14);box-shadow:0 0 0 2px rgb(6,9,14);border-radius:4px;box-decoration-break:clone;-webkit-box-decoration-break:clone; }
+    .screen[data-videobg=true] p.plain-text { width:fit-content;max-width:100%; }
+    .screen .log-card { flex-shrink:0; }
     .screen [data-button-focus] { box-shadow:inset 0 0 0 2px #66e1c8; }
     .profile-title { font-weight:650;font-size:1.15em; }
     .screen .row { flex-shrink:0; }
@@ -374,6 +394,7 @@
     saver: ["Off","Screen","Max"].includes(saved.saver) ? saved.saver : "Screen",
     muted: saved.muted === true,
     gauge: saved.gauge !== false,
+    videoBg: saved.videoBg !== false,   /* Display > Video background: On by default where the board keeps a decoded picture */
     alerts: {}
   };
   const alertOptions = { voice:["On","Off"], repeat:["Single","Continuous","Limited"], minutes:[1,2,5,10,15], style:["Detailed","Simple"], clicks:["Off","On"], pack:["Classic","Cricket","Scritch","Warble","Ticking"], flash:["On","Off"], led:["On","Off"], volume:["Medium","High","Low"], vibration:["Alerts","+ Geiger","Off"], vibeLevel:["High","Low","Medium"], sensitivity:["Medium","High","Low"] };
@@ -435,6 +456,13 @@
     return [name,words.map(w=>up(w.slice(0,3))).join(' '),words.map(w=>w[0].toUpperCase()).join('')];
   }
   function typeLabel(name,maxPx,font){const rungs=typeLadder(name);return rungs.find(r=>labelWidth(r,font)<=maxPx)||rungs[2];}
+  /* Analog video carries its channel to the right ("Analog Video: R4"). The ladder applies to the name part only, so the
+     channel stays visible on every rung ("AV: R4"); in a column too narrow even for that, the plain ladder label. */
+  function typeLabelCh(name,channel,maxPx,font){
+    if(!channel)return typeLabel(name,maxPx,font);
+    const suffix=': '+channel,text=typeLabel(name,maxPx-labelWidth(suffix,font),font)+suffix;
+    return labelWidth(text,font)<=maxPx?text:typeLabel(name,maxPx,font);
+  }
   const strengthText=(level,unit)=>level==null?'Null':level+' '+unit;   /* the Highest Strength format of the profile view */
   const palette=['Default','#ffd200','#ff7800','#00e65a','#286eff','#e85fff'];
   function typeColor(id,kind) {return palette[settings.profile.colours[id]]||colors[kind];}
@@ -570,7 +598,7 @@
     calibration: null, logItem: null, notice: "", pattern: 0, format: "NTSC", ledUntil: 0,
     seen: {}, analogId: "r4", analogQuality: 96, on: { analog: true, digital: false, control: false, rid: false },
     signalKind: "analog", alertPage: 0, toastUntil: 0, friendly: new Set(), zeroUntil: 0, said: {},
-    authIndex: 0, authConfirm: "", dark: false, off: false, battery: 76, charging: false, lastBattery: 0, lastClick: 0, audio: false, wallpaper: 0
+    alertOn: false, authIndex: 0, authConfirm: "", dark: false, off: false, battery: 76, charging: false, lastBattery: 0, lastClick: 0, audio: false, wallpaper: 0
   };
   const sourceId = kind => kind==='analog'?state.analogId:(state.classification?.[kind]||kind);
   const enabledSource = id => {
@@ -796,13 +824,29 @@
     const iconCy=(ir.top+ir.bottom)/2-sr.top;
     const rows=Math.max(1,Math.floor((ir.height+2)/line)),dot=fs*1.4;
     const leftN=Math.min(items.length,rows),rightN=Math.min(items.length-leftN,rows);
-    const leftRoom=ir.left-sr.left-8-4-dot,rightRoom=sr.right-ir.right-8-4-dot,rightX=ir.right-sr.left+8;
+    const excl=sum.dataset.alert==='true'?(sum.querySelector('.home-excl').getBoundingClientRect().width+8):0;   /* the exclamation point sits right of the icon */
+    const leftRoom=ir.left-sr.left-8-4-dot,rightRoom=sr.right-ir.right-8-4-dot-excl,rightX=ir.right-sr.left+8+excl;
     items.forEach((el,i)=>{
       const right=i>=rows,row=right?i-rows:i;
       el.style.display=i>=leftN+rightN?'none':'';
       el.style.left=(right?rightX:8)+'px';el.style.top=(iconCy-(right?rightN:leftN)*line/2+row*line)+'px';
-      el.querySelector('.lbl').textContent=typeLabel(el.dataset.label,right?rightRoom:leftRoom,font);
+      el.querySelector('.lbl').textContent=typeLabelCh(el.dataset.label,el.dataset.channel,right?rightRoom:leftRoom,font);
     });
+  }
+  /* Header centre: both strongest types at the longest ladder rung that fits the gap between date/time and battery, else the
+     strongest alone, else nothing. Same rung order as the Home labels and the firmware (full name, 3-letter words, initials). */
+  function layoutHeader() {
+    const box=screen.querySelector('.header-signals');if(!box)return;
+    const items=[...box.querySelectorAll('i')];if(!items.length)return;
+    const cs=getComputedStyle(box),font=cs.fontSize+' '+cs.fontFamily,room=box.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight),gap=parseFloat(cs.columnGap)||4;
+    for(let use=items.length;use>=1;use--){
+      for(let rung=0;rung<3;rung++){
+        const names=items.slice(0,use).map(el=>typeLadder(el.dataset.label)[rung]);
+        const total=names.reduce((n,s)=>n+labelWidth(s,font),0)+gap*(use-1);
+        if(total<=room){items.forEach((el,i)=>{el.hidden=i>=use;if(i<use)el.textContent=names[i];});return;}
+      }
+    }
+    items.forEach(el=>{el.hidden=true;});
   }
   /* Timeline rows: inline while name + value + a minimum divider and margins (40 px, firmware: 60) fit the row, otherwise stacked. */
   function layoutRows() {
@@ -813,7 +857,7 @@
       if(n.getBoundingClientRect().width+v.getBoundingClientRect().width+40>room)r.classList.add('stacked');
     }
   }
-  window.addEventListener('resize',()=>{if(state.page==='menu')layoutBullets();layoutRows();});
+  window.addEventListener('resize',()=>{if(state.page==='menu')layoutBullets();layoutRows();layoutHeader();});
   function updateMenuReadings() {
     for (const card of screen.querySelectorAll("[data-menu-card]")) {
       const reading = menuReadings(card.dataset.menuCard);
@@ -829,7 +873,7 @@
     return signalTypes.map(([id,label,kind],order) => {
       const sample=activeId(kind), active=Boolean(sample && typeFor(sample)===id);
       const percent=active ? Math.max(1,Math.min(100,Math.round((examples[sample].dbm+100)*2))) : 0;
-      return {id,label,kind,active,percent,order,color:active?typeColor(id,kind):'#646c74',text:active?strengthText(examples[sample].level,examples[sample].unit):'Null'};
+      return {id,label,kind,active,percent,order,channel:active?examples[sample].channel||'':'',color:active?typeColor(id,kind):'#646c74',text:active?strengthText(examples[sample].level,examples[sample].unit):'Null'};
     }).sort((a,b)=>b.percent-a.percent || a.order-b.order);
   }
   function wifi(percent,color) {
@@ -841,8 +885,9 @@
     return currentTypes().map(t=>button(`<span class="sig-text"><strong>${t.label}</strong></span><span class="sig-icon"><span class="sig-wifi">${wifi(t.percent,t.color)}</span><span class="level" data-null="${!t.active}">${t.text}</span></span>`, 'type-'+t.id,`class="row signal-type" data-type="${t.id}" data-active="${t.active}" style="--signal:${t.color};color:${t.color}"`)).join('');
   }
   function menu() {
-    const types=currentTypes(),top=types[0];
-    return graph('sweep',false,'open-spectrum')+bandAxis(false)+`<div class="current-summary">${homeStrength(top.percent)}<div class="bullets" aria-label="Current signals">${types.filter(t=>t.active).map(t=>`<i style="color:${t.color}" title="${t.label}" aria-label="${t.label}" data-label="${t.label}"><b>●</b><span class="lbl">${t.label}</span></i>`).join('')}</div>${top.active?`<div class="home-level" id="home-level">${top.text}</div>`:''}</div>`
+    const types=currentTypes(),top=types[0],analogOn=types.some(t=>t.id==='analog'&&t.active);
+    return graph('sweep',false,'open-spectrum')+bandAxis(false)+`<div class="current-summary" data-alert="${state.alertOn}">${homeStrength(top.percent)}<span class="home-excl" id="home-excl" aria-hidden="true">!</span><div class="bullets" aria-label="Current signals">${types.filter(t=>t.active).map(t=>`<i style="color:${t.color}" title="${t.label}" aria-label="${t.label}" data-label="${t.label}" data-channel="${t.channel}"><b>●</b><span class="lbl">${t.label}</span></i>`).join('')}</div>${top.active?`<div class="home-level" id="home-level"><span class="plain-text">${top.text}</span></div>`:''}</div>`
+      +`<div class="home-live-slot">${analogOn?button('Live Video','live-video','class="home-live"'):''}</div>`
       +button('Signals','open-signals','class="home-signals"')+`<div class="pair home-bottom">${button('Logs','open-log')}${button('Settings','open-settings')}</div>`;
   }
   function video() {
@@ -875,6 +920,7 @@
     return row("Brightness",settings.profile.dim?"Dim":"Full","cfg-dim")+row("Colour Scheme",["Dark","Amber","Graphite"][settings.profile.scheme],"cfg-scheme")+row("Orientation",settings.orientation,"orientation")+row("Flip 180",settings.flipped?"On":"Off","flip")
       +row("Mirror display",settings.mirrored?"On":"Off","mirror")
       +row("Wallpaper",settings.wallpaper,"wallpaper")+(profile().sd?button("Next wallpaper image","next-image",'class="row"'):"")
+      +(videoBgCapable()?row("Video background",settings.videoBg?"On":"Off","video-bg"):"")
       +(profile().psram?row("Button opacity",settings.opacity+"%","opacity"):"")
       +row("Start page",startPages[settings.startup],"startup")
       +(settings.board==="cyd"?button("Calibrate touch","touch-cal",'class="row"'):"")
@@ -971,7 +1017,7 @@
       }
     }
     const chrono = settings.logMode !== "signal";
-    const mode = `<div class="log-mode">${button("Chrono", "log-mode-chrono", `aria-pressed="${chrono}"`)}${button("Signal", "log-mode-signal", `aria-pressed="${!chrono}"`)}</div>`;
+    const mode = `<div class="log-mode">${button("Time", "log-mode-chrono", `aria-pressed="${chrono}"`)}${button("Signal", "log-mode-signal", `aria-pressed="${!chrono}"`)}</div>`;
     const rows = logRows().map(item => {
       const id = item.entry.id;
       const accent = logAccent(id);
@@ -982,8 +1028,8 @@
     }).join("");
     const disabled = log.length ? "" : "disabled";
     const hint = settings.logMode === "chrono" && logRows().length > log.length
-      ? '<p class="log-scroll-hint">Chrono lists each detect interval.</p>' : "";
-    return mode + hint + (rows || '<p class="reading">No detections yet.</p>') +
+      ? '<p class="log-scroll-hint">Time lists each detect interval; scroll for older entries.</p>' : "";
+    return mode + hint + (rows ? `<div class="log-list" id="log-list">${rows}</div>` : '<p class="reading">No detections yet.</p>') +
       (state.notice ? `<p class="reading" role="status">${state.notice}</p>` : "") +
       `<div class="actions">${button("Save CSV", "save-log", disabled)}${button("Clear", "clear-log", disabled)}</div>`;
   }
@@ -1037,7 +1083,9 @@
         ? button(batteryIcon, "open-battery", `class="device-battery" aria-label="${batteryLabel}" data-gauge="${gauge}"`)
         : `<span class="device-battery" role="img" aria-label="${batteryLabel}" data-gauge="${gauge}">${batteryIcon}</span>`;
       const heading = page === "menu" ? `<span class="fw-version">${FW_LABEL}</span>` : `<h2>${button(`<svg class="back-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5M11 5l-7 7 7 7"/></svg><span class="title-small">${title}</span>`, "back", `class="title-btn" aria-label="Back from ${title}"`)}</h2>`;
-      const header = `<div class="screen-header"><div class="device-status"><span class="device-clock">${stamp(Date.now())}</span>${batteryEl}</div><div class="bar">${heading}${badge}</div></div>`;
+      const headerTypes = currentTypes().filter(t=>t.active).slice(0,2);
+      const headerSignals = `<span class="header-signals" id="header-signals" aria-label="Strongest signals">${headerTypes.map(t=>`<i style="color:${t.color}" data-label="${t.label}" data-kind="${t.id}">${t.label}</i>`).join('')}</span>`;
+      const header = `<div class="screen-header"><div class="device-status"><span class="device-clock">${stamp(Date.now())}</span>${headerSignals}${batteryEl}</div><div class="bar">${heading}${badge}</div></div>`;
       const pages = {
         menu, signals: signalsPage, detection:detectionPage, storage:storagePage, security:securityPage, auth:authPage, authdev:authDevPage,
         bands:bandsPage, range:rangePage, timeout:timeoutPage,
@@ -1066,8 +1114,48 @@
     if(!profile().touch&&rowPages.includes(page))focusRows();
     if (page === "menu") { updateMenuReadings(); layoutBullets(); }
     layoutRows();
+    layoutHeader();
+    syncVideoBg();
     audioControls();
     paint();
+  }
+  /* ---- Video background -------------------------------------------------------------------------------------
+     Shown only on boards that keep a decoded picture (PSRAM), while analog video is detected and decoded (the demo analog
+     feed), on every page except the scanner's own video page, and while Display > Video background is On. The canvas sits
+     between the screen's plain background and the content: the header and every button, row and widget are drawn above it. */
+  const videoBgCapable = () => Boolean(profile().psram);
+  const analogDecoded = () => Boolean(activeId('analog') && state.seen.analog);
+  function videoBgOn() {
+    return videoBgCapable() && settings.videoBg && analogDecoded() && !state.dark && !state.off && !state.fullGraph && !state.fullscreen
+      && !['scan','spectrum','calibration'].includes(state.page) && screen.dataset.wallpaper!=='true';
+  }
+  function syncVideoBg() {
+    let canvas=screen.querySelector(':scope > canvas.video-bg');
+    const on=videoBgOn();
+    if(!canvas&&screen.querySelector('.content')){
+      canvas=document.createElement('canvas');canvas.className='video-bg';canvas.width=160;canvas.height=140;canvas.setAttribute('aria-hidden','true');
+      screen.insertBefore(canvas,screen.firstChild);
+    }
+    screen.dataset.videobg=on;
+    if(canvas){const header=screen.querySelector('.screen-header'),top=header?header.offsetHeight:0;canvas.style.top=top+'px';canvas.style.height=Math.max(0,screen.clientHeight-top)+'px';}
+    for(const el of screen.querySelectorAll('.content p, .content .axis span, .content .bullets i, .content .row.info > strong, .content .row.info > span'))el.classList.add('plain-text');
+    if(on)paintVideoBg();
+  }
+  /* The picture: the demo analog feed (colour bars plus the DEMO box) or, for the readability test, static noise; always
+     dimmed to ~38% so the interface stays readable. Drawn on a small canvas stretched over the body area. */
+  function paintVideoBg() {
+    const canvas=screen.querySelector(':scope > canvas.video-bg');if(!canvas)return;
+    const c=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
+    if(window.__vbgNoise){
+      const img=c.createImageData(w,h);let seed=12345;
+      for(let i=0;i<w*h;i++){seed=(seed*1103515245+12345)>>>0;const g=(seed>>>16)&255;img.data.set([g,g,g,255],i*4);}
+      c.putImageData(img,0,0);
+    } else {
+      const shades=["#ebebeb","#c8c8c8","#a7a7a7","#838383","#626262","#414141","#252525","#131313"];
+      shades.forEach((shade,i)=>{c.fillStyle=shade;c.fillRect(i*w/shades.length,0,w/shades.length,h);});
+      c.fillStyle="#111d";c.fillRect(w*.2,h*.39,w*.6,h*.23);c.font="bold 12px system-ui";c.fillStyle="#fff";c.textAlign="center";c.fillText("SignalScout · DEMO",w/2,h*.54);
+    }
+    c.fillStyle="rgba(0,0,0,.62)";c.fillRect(0,0,w,h);   /* dim overlay: the video shows at 38% */
   }
   function frequencyX(mhz, is24) {
     if (is24) return (mhz - 2400) / 90;
@@ -1282,6 +1370,13 @@
       case "mirror": settings.mirrored=!settings.mirrored;persist();break;
       case "flip": settings.flipped=!settings.flipped;persist();break;
       case "saver": settings.saver={Off:"Screen",Screen:"Max",Max:"Off"}[settings.saver];persist();break;
+      case "video-bg": settings.videoBg=!settings.videoBg;persist();break;
+      case "live-video": {   /* straight to the analog video display; Back returns to Home */
+        const id=activeId("analog");
+        open("scan");
+        if(id)tune(presets.find(p=>p.mhz===examples[id].mhz)||state.tune);
+        break;
+      }
       case "opacity": {const values=[100,85,70,55,40];settings.opacity=values[(values.indexOf(settings.opacity)+1)%values.length];persist();break;}
       case "next-image": state.wallpaper=(state.wallpaper+1)%3;screen.style.backgroundColor=["#173846","#37264d","#19402b"][state.wallpaper];toast("Demo wallpaper "+(state.wallpaper+1));break;
       case "touch-cal": toast("Demo touch calibration complete");break;
@@ -1426,7 +1521,7 @@
   function updateGuide() {
     const touch=profile().touch;
     $("guide-title").textContent=profile().name+" · controls";
-    $("guide-screen").textContent=state.off?"Powered off. Press PWR to start again, or press RST to restart.":state.dark?"Display asleep to save power; scanning and alerts continue. Press the main button to wake it.":!touch?"This display has no touch. BOOT changes pages and MAIN is the added button; tapping the display does nothing.":state.fullscreen||state.fullGraph?"Full-screen view: tap the video/plot or swipe left to leave full screen.":state.page==="scan"?"Tap the video for full-screen landscape. Use the buttons below the video to scan or tune. Swipe left for Back.":state.page==="menu"?"Tap a signal card to open it, or swipe left to open the detected signal. Tap Settings for Display and Alerts. Swipe up/down to change pages.":state.page==="log"?"Chrono lists each detect interval; Signal keeps one card per Band/Channel/Type. Tap a card for Timeline details. Swipe left for Back.":"Tap a control to change it. Swipe left for Back; swipe up/down to change pages. Hold the display still for 1.5 s to mute/unmute without tapping a control.";
+    $("guide-screen").textContent=state.off?"Powered off. Press PWR to start again, or press RST to restart.":state.dark?"Display asleep to save power; scanning and alerts continue. Press the main button to wake it.":!touch?"This display has no touch. BOOT changes pages and MAIN is the added button; tapping the display does nothing.":state.fullscreen||state.fullGraph?"Full-screen view: tap the video/plot or swipe left to leave full screen.":state.page==="scan"?"Tap the video for full-screen landscape. Use the buttons below the video to scan or tune. Swipe left for Back.":state.page==="menu"?"Tap a signal card to open it, or swipe left to open the detected signal. Tap Settings for Display and Alerts. Swipe up/down to change pages.":state.page==="log"?"Time lists each detect interval; Signal keeps one card per Band/Channel/Type. Tap a card for Timeline details. Swipe left for Back.":"Tap a control to change it. Swipe left for Back; swipe up/down to change pages. Hold the display still for 1.5 s to mute/unmute without tapping a control.";
     const actions=state.page==="menu"?["open Analog Video","rotate the display"]:state.page==="spectrum"?[state.hold?"resume the plot":"hold the plot","change 2.4 / 5.8 GHz band"]:state.page==="scan"?[state.mode==="auto"?"switch to Manual":"switch to Autoscan",state.mode==="manual"?"step to the next channel":state.lock?"continue scanning":"rescan"]:state.page==="log"?["save CSV","clear the log"]:["no action on this page","no action on this page"];
     $("guide-buttons").textContent=touch?"BOOT is the main button: tap = screen off/on; double press within 0.4 s = mute/unmute; hold 0.8 s = Zero (what is on air becomes friendly). A single tap waits for the double-press window.":`MAIN (the added button): tap = screen off/on; double press = mute/unmute; hold 0.8 s = Zero. BOOT: tap = next page; hold 0.7–2 s then release = ${actions[0]}; hold 2 s = ${actions[1]}.`;
     $("guide-power").textContent=settings.board==="watch"?"PWR: tap = display off/on; hold 3 s = power off (release early to cancel); press while powered off = restart. RST restarts and keeps saved settings.":"RST restarts the device and keeps saved settings. BOOT and RST are the physical controls; no power key on this board.";
@@ -1441,6 +1536,7 @@
   const rowPages=['menu','signals','settings','detection','bands','range','timeout','storage','security','auth','authdev','types','colours','ignored','display','alerts','calibration','signal','log','battery','clock'];
   function focusRows(next=false) {
     const items=[...screen.querySelectorAll('button[data-action]:not([data-action="back"]):not([data-action="open-spectrum"])')];
+    items.sort((a,b)=>(a.dataset.action==='live-video')-(b.dataset.action==='live-video'));   /* firmware order: Signals, Logs, Settings, then Live Video */
     if(!items.length)return;
     const active=items.findIndex(b=>b.dataset.action===state.focusAction);
     const i=next?(active+1)%items.length:Math.max(0,active);
@@ -1548,6 +1644,15 @@
   });
   screen.addEventListener("pointercancel",()=>{state.swallowedClick=true;clearTouch();});
   window.addEventListener("pointerup",()=>{if(touchStart){state.swallowedClick=true;clearTouch();}});
+  /* The exclamation point steps through the colours of the detected types, FLASH_MS each (at most 2 colour changes a
+     second, for photosensitivity); one detected type stays a steady colour. */
+  const FLASH_MS = 500;
+  const flashColour = (colours, now) => colours.length ? colours[Math.floor(now / FLASH_MS) % colours.length] : '#ffb020';
+  function updateExclamation(now) {
+    const el=$("home-excl");if(!el)return;
+    const colour=flashColour(currentTypes().filter(t=>t.active).map(t=>t.color),now);
+    el.style.color=colour;el.dataset.colour=colour;
+  }
   function updateAlerts(now) {
     if(state.toastUntil&&now>=state.toastUntil){$("toast").textContent="";state.toastUntil=0;}
     if(state.off)return;
@@ -1569,6 +1674,9 @@
         if(!settings.muted&&settings.alerts.voice==="On")say(names);
       }
     }
+    const alertOn=active.length>0&&window.__alertMarker!==false;   /* (test hook: __alertMarker=false hides it) Home alert marker: icon moves left, exclamation point flashes through the detected colours */
+    if(alertOn!==state.alertOn){state.alertOn=alertOn;if(state.page==='menu')render();}
+    updateExclamation(now);
     const showing=active[Math.floor(now/600)%active.length];   /* several signals take turns */
     const test=now<state.ledUntil;
     const kind=test?phases[Math.floor((state.ledUntil-now)/750)%4]:showing?.kind;
