@@ -265,7 +265,7 @@ static bool scout_live_video_on(int64_t now) {
     return false;
 }
 /* An alert is "active" for SCOUT_UI_ALERT_US after its last hit (a continuing detection keeps refreshing it). */
-static bool scout_alert_on(int64_t now) {
+static bool scout_ui_alert_active(int64_t now) {
     return scout_warning.at && now>=scout_warning.at && now-scout_warning.at<SCOUT_UI_ALERT_US;
 }
 /* The exclamation point's colour: it steps through the colours of the detected types, SCOUT_UI_FLASH_US each (at most
@@ -279,7 +279,7 @@ static uint16_t scout_alert_colour(const unsigned *act,unsigned n,int64_t now) {
 static void scout_ui_tick(int64_t now) {
     bool redraw=scout_vbg_update(now);
     if(scout.page==SCOUT_MENU && !scout.tuner_open) {
-        const bool alert=scout_alert_on(now),live=scout_live_video_on(now);
+        const bool alert=scout_ui_alert_active(now),live=scout_live_video_on(now);
         scout_type_reading_t t[10];scout_log_type_readings(now,t);
         unsigned n=0;for(unsigned i=0;i<10;i++){if(t[i].active){n++;}}
         const uint8_t step=(uint8_t)(now/SCOUT_UI_FLASH_US);
@@ -315,7 +315,7 @@ static void scout_draw_home(int64_t now) {
     int radius=(area_end-top-spectrum_h)/2-8;if(radius>26){radius=26;}if(radius<5)radius=5;
     /* White, centred, turned 90 degrees clockwise; the arcs reach right of the dot, so shift left by half. */
     /* While an alert is active the icon moves left to make room for the flashing exclamation point on its right. */
-    const bool alert=scout_alert_on(now);
+    const bool alert=scout_ui_alert_active(now);
     const int ex_w=radius/6+3,ex_gap=8,shift=alert?(ex_w+ex_gap+1)/2:0;
     const int icon_x=width/2-radius/2-shift;
     /* Room under the icon for the raw strength of the strongest current signal (idle: nothing). */
