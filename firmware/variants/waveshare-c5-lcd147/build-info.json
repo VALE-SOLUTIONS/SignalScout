@@ -1,10 +1,10 @@
 {
   "board": "waveshare-c5-lcd147",
-  "sourceRef": "a8efa4c9e5df9bcdc764548e52b8892cc35e93c4",
+  "sourceRef": "13e60535f33e29d8bfafa3814dc463487afc158b",
   "idfVersion": "v6.0.2",
-  "version": "1.28.4",
-  "sdkconfigSha256": "be1a6375d7fa2ba470be71517640c1bc430422a08ca6bbc1f2ac2dbac26f5c61",
+  "version": "1.30.0",
+  "sdkconfigSha256": "8dd572e86fe159fce63c110d9e140a47edeac9a2e8b5f7573bec8c29da72f907",
   "embeddedPersonalWallpaper": false,
-  "baseline": "DJI family tracking across channels, fresh-hit alerts, and display mirroring; docs/releases/v1.28.4.md",
+  "baseline": "Watch main screen with waterfall and video, shared scans, themes and screenshots; docs/releases/v1.30.0.md",
   "validation": "CI host tests and firmware build passed; exact hardware validation pending."
 }

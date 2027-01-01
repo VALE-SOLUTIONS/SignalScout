@@ -1,10 +1,10 @@
 {
   "board": "nm-cyd-c5",
-  "sourceRef": "a8efa4c9e5df9bcdc764548e52b8892cc35e93c4",
+  "sourceRef": "13e60535f33e29d8bfafa3814dc463487afc158b",
   "idfVersion": "v6.0.2",
-  "version": "1.28.4",
-  "sdkconfigSha256": "8264f5ce7b6c9aa2f3be86ddda780eb7316708e4df3eb2811cf5343db0fd59a0",
+  "version": "1.30.0",
+  "sdkconfigSha256": "afb4d6ec2302f422d1b207821f0930fe895410e16176856add4bf38174bfe375",
   "embeddedPersonalWallpaper": false,
-  "baseline": "DJI family tracking across channels, fresh-hit alerts, and display mirroring; docs/releases/v1.28.4.md",
+  "baseline": "Watch main screen with waterfall and video, shared scans, themes and screenshots; docs/releases/v1.30.0.md",
   "validation": "CI host tests and firmware build passed; exact hardware validation pending."
 }
