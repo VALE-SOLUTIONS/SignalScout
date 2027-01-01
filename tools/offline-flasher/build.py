@@ -183,7 +183,7 @@ def build(packages, app_path, output, online=False):
         "SIMULATOR": base64.b64encode(simulator_page().encode("utf-8")).decode("ascii"),
         "INSTALLER_RELEASE": (f'<span class="pill" id="installer-version">Installer '
                               f'<a href="https://github.com/VALE-SOLUTIONS/SignalScout/releases/tag/v{INSTALLER_VERSION}">v{INSTALLER_VERSION}</a>'
-                              ' / ' + ('online' if online else 'offline') + '</span>'),
+                              ' / ' + ('online' if online else 'download offline') + '</span>'),
         "OFFLINE_DOWNLOAD": (f'<a class="download" href="{OFFLINE_INSTALLER_NAME}" download>Download offline installer · all four C5 boards</a>'
                              if online else '<p class="note">All four C5 firmware packages are bundled in this file. No internet connection is needed.</p>'),
         "FIRMWARE_HEADING": "Selected firmware",
