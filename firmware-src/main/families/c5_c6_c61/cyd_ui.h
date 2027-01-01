@@ -883,7 +883,10 @@ static void scout_navigation_action(int action) {
 
 #define SCOUT_TUNER_TAB_Y 44
 #define SCOUT_TUNER_KEY_Y (cyd_landscape() ? 101 : 122)
-#define SCOUT_TUNER_KEY_H (cyd_landscape() ? 28 : 42)
+/* Three key rows must end above the Tune button: the 280 px watch has less room than a 320 px screen. */
+#define SCOUT_TUNER_KEY_ROOM ((SCOUT_BUTTON_Y - 6 - SCOUT_TUNER_KEY_Y - 12) / 3)
+#define SCOUT_TUNER_KEY_MAX (cyd_landscape() ? 28 : 42)
+#define SCOUT_TUNER_KEY_H (SCOUT_TUNER_KEY_ROOM >= 24 && SCOUT_TUNER_KEY_ROOM < SCOUT_TUNER_KEY_MAX ? SCOUT_TUNER_KEY_ROOM : SCOUT_TUNER_KEY_MAX)
 #define SCOUT_TUNER_PITCH (SCOUT_TUNER_KEY_H + 6)
 
 static int scout_tuner_edge(int column, int columns) {
@@ -2707,6 +2710,17 @@ static void scout_log_datetime(char *out, size_t n, scout_log_stamp_t stamp) {
              (unsigned long)(stamp.seconds % 60));
 }
 
+/* Signal Log list stamp, from the longest form (style 0) to the shortest (3); the list takes the longest that fits. */
+static void scout_log_stamp_text(char *out, size_t n, unsigned style, const char *tag, scout_log_stamp_t stamp) {
+    char text[36];
+    scout_log_datetime(text, sizeof(text), stamp);
+    const char *time = strstr(text, "/ ");   /* only a stamp without a clock: "Boot 159 / 00:04:34" */
+    if (style == 0) snprintf(out, n, "%s: %s", tag, text);
+    else if (style == 1 || !time) snprintf(out, n, "%s", text);
+    else if (style == 2) snprintf(out, n, "B%lu %s", (unsigned long)stamp.run, time + 2);
+    else snprintf(out, n, "%s", time + 2);
+}
+
 static void scout_log_refresh_rows(void) {
     if (!scout.log_rows) scout.log_rows = malloc(SCOUT_LOG_INTERVAL_CAP * sizeof(*scout.log_rows));
     scout.log_row_count = scout.log_rows ? scout_log_build_rows(scout.log_rows, SCOUT_LOG_INTERVAL_CAP) : 0;
@@ -2751,6 +2765,7 @@ static void scout_draw_signal_log(int64_t now) {
         scout_center(12, mode_y + 7, mode_w, "Time", chrono ? teal : white, chrono_bg);
         scout_center(width / 2 + 6, mode_y + 7, mode_w, "Signal", !chrono ? teal : white, signal_bg);
 
+        char where[40] = "";   /* "1-4 of 24" */
         if (scout.log_clear_confirm) {
             cyd_label(16, 84, "Clear the active log?", white, bg, CYD_FONT_UI);
         } else if (!scout.log_row_count) {
@@ -2761,30 +2776,37 @@ static void scout_draw_signal_log(int64_t now) {
             const bool scrollable = scout.log_row_count > rows;
             const int row_w = scrollable ? width - 34 : width - 24;
             if (scrollable) {
-                char where[40];
                 const unsigned last = start + rows < scout.log_row_count ? start + rows : scout.log_row_count;
                 snprintf(where, sizeof(where), "%u-%u of %u", start + 1, last, scout.log_row_count);
-                cyd_label(16, 70, where, muted, bg, CYD_FONT_SMALL);
+                if (SCOUT_SHORT) cyd_label(16, 70, where, muted, bg, CYD_FONT_SMALL);
             }
             for (unsigned i = 0; i < rows && start + i < scout.log_row_count; ++i) {
                 const scout_log_row_t *e = &scout.log_rows[start + i];
                 const int y = list_top + (int)i * SCOUT_LOG_ROW_H;
                 const uint16_t accent = scout_log_kind_accent(e->kind);
-                char heading[36], start_t[36], end_t[36];
-                scout_log_title(heading, sizeof(heading), e->kind, e->mhz);
-                scout_log_datetime(start_t, sizeof(start_t), e->start);
-                scout_log_datetime(end_t, sizeof(end_t), e->end);
+                char heading[36];
+                const bool narrow = width < 300;
+                if (narrow && e->mhz) snprintf(heading, sizeof(heading), "%u MHz", (unsigned)e->mhz);
+                else scout_log_title(heading, sizeof(heading), e->kind, e->mhz);
+                const char *type = scout_log_names[e->kind];
+                const cyd_font_t head_font = narrow ? CYD_FONT_SMALL : scout_fit_font(heading, row_w / 2 - 20);
+                const cyd_font_t type_font = narrow ? CYD_FONT_SMALL : scout_fit_font(type, row_w / 2 - 20);
                 scout_round(12, y, row_w, 32, 6, card);
                 cyd_fill(12, y + 4, 5, 24, accent);
-                cyd_label(24, y + 1, heading, white, card, scout_fit_font(heading, row_w / 2 - 20));
-                char start_lbl[44];
-                snprintf(start_lbl, sizeof(start_lbl), "Start: %s", start_t);
+                cyd_label(24, y + 1, heading, white, card, head_font);
+                cyd_label(24, y + 15, type, accent, card, type_font);
+                /* The times sit right of the name and type: shorten them until they no longer run into either. */
+                const int head_w = cyd_label_width(heading, head_font), type_w = cyd_label_width(type, type_font);
+                const int room = row_w - (head_w > type_w ? head_w : type_w) - 26;
+                char start_lbl[44], end_lbl[44];
+                for (unsigned style = 0;; ++style) {
+                    scout_log_stamp_text(start_lbl, sizeof(start_lbl), style, "Start", e->start);
+                    scout_log_stamp_text(end_lbl, sizeof(end_lbl), style, "End", e->end);
+                    if (style == 3 || (cyd_label_width(start_lbl, CYD_FONT_SMALL) <= room &&
+                                       cyd_label_width(end_lbl, CYD_FONT_SMALL) <= room)) break;
+                }
                 cyd_label(row_w + 12 - 8 - cyd_label_width(start_lbl, CYD_FONT_SMALL), y + 1, start_lbl, muted, card, CYD_FONT_SMALL);
-                cyd_label(24, y + 17, scout_log_names[e->kind], accent, card,
-                          scout_fit_font(scout_log_names[e->kind], row_w / 2 - 20));
-                char end_lbl[44];
-                snprintf(end_lbl, sizeof(end_lbl), "End: %s", end_t);
-                cyd_label(row_w + 12 - 8 - cyd_label_width(end_lbl, CYD_FONT_SMALL), y + 17, end_lbl, muted, card, CYD_FONT_SMALL);
+                cyd_label(row_w + 12 - 8 - cyd_label_width(end_lbl, CYD_FONT_SMALL), y + 15, end_lbl, muted, card, CYD_FONT_SMALL);
             }
             if (scrollable)
                 scout_draw_scrollbar(width - 10, list_top, (int)rows * SCOUT_LOG_ROW_H, start, rows, scout.log_row_count);
@@ -2793,7 +2815,9 @@ static void scout_draw_signal_log(int64_t now) {
             scout_log_fault ? "Log storage unavailable" :
             scout_log_overflow ? "Oldest history dropped." :
             scout_log_list_count() >= SCOUT_LOG_CAPACITY ? "Log full. Save or clear." : "";
-        if (!scout.log_clear_confirm && status[0] && !SCOUT_SHORT) cyd_label(16, height - 54, status, muted, bg, CYD_FONT_SMALL);
+        /* Under the list: a status message, otherwise which entries are showing. */
+        const char *foot = status[0] ? status : where;
+        if (!scout.log_clear_confirm && foot[0] && !SCOUT_SHORT) cyd_label(16, height - 54, foot, muted, bg, CYD_FONT_SMALL);
         const bool list_scroll = scout.log_row_count > rows;
         const int button_w = list_scroll ? width / 2 - 24 : width / 2 - 18;
         const int right = list_scroll ? width / 2 + 2 : width / 2 + 6;

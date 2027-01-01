@@ -7,7 +7,7 @@ demo signals and works without a network connection or connected board.
 It is also the Simulator section of the installer page, where the board picker and the
 Configurator drive it.
 
-The simulator models **1.30.0**: the Settings hub, per-signal calibration, Display,
+The simulator models **1.30.1**: the Settings hub, per-signal calibration, Display,
 Alerts, Battery, the main button (screen, mute, Zero), and fullscreen video/plots. Choose the
 CYD, Waveshare 1.69 or Waveshare 1.47 profile; controls follow that board's display,
 buttons, speaker, LED and memory capabilities. Headless has no screen profile.

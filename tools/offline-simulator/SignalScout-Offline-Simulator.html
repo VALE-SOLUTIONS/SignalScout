@@ -412,7 +412,7 @@
 <main>
   <header>
     <h1>SignalScout Offline Simulator</h1>
-    <p class="sub">Try the SignalScout <span id="fw-header-version">1.30.0</span> interface and controls with demo signals. No hardware or RF connection.</p>
+    <p class="sub">Try the SignalScout <span id="fw-header-version">1.30.1</span> interface and controls with demo signals. No hardware or RF connection.</p>
     <nav class="tool-links" aria-label="SignalScout tools"><a href="https://vale-solutions.github.io/SignalScout/">Online installer</a><a href="https://vale-solutions.github.io/SignalScout/simulator/">Online simulator</a><a href="https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Offline-Simulator">Simulator guide</a></nav>
     <!-- ONLINE_DOWNLOAD -->
   </header>
@@ -513,7 +513,7 @@
   const patterns = ["Black", "Bars", "Ramp", "Checkerboard", "Moving bar"];
   const profiles = { cyd: {name:"RockBase NM-CYD-C5",touch:true,led:true,click:true,vibe:true,sd:true,psram:true}, watch: {name:"Waveshare C5 Touch LCD 1.69",touch:true,voice:true,click:true,psram:true}, lcd147: {name:"Waveshare C5 LCD 1.47",led:true,sd:true} };
   /* Keep in sync with firmware-src/.../scout_version.h — build.py rewrites these. */
-  const FW_VERSION = "1.30.0";
+  const FW_VERSION = "1.30.1";
   const FW_LABEL = "v" + FW_VERSION;
   const colors = {analog:"#ffd200",digital:"#ff7800",control:"#00e65a",rid:"#286eff"};
   const key = "signalscout-simulator-apostle-1.28";
@@ -1236,11 +1236,11 @@
   function watchTuner() {
     const band = state.tune.channel[0] || 'R', number = Number(state.tune.channel.slice(1)) || 1;
     const key = (label, action, x, y, w, h, on) => button(label, action, `class="w-box${on ? ' on' : ''}" style="left:calc(${x} * var(--u));top:calc(${y} * var(--u));width:calc(${w} * var(--u));height:calc(${h} * var(--u))"`);
-    return `<div class="w-keys">${key('Band / Ch', 'none', 8, 4, 108, 30, true)}${key('Frequency', 'switch-editor', 124, 4, 108, 30)}
-      <div class="w-abs" style="left:0;right:0;top:calc(44 * var(--u));text-align:center;font-size:calc(14 * var(--u))">${band}${number} ${presets.find(p => p.channel === band + number).mhz} MHz</div>
-      ${Object.keys(bands).map((b, i) => key(b, 'w-band-' + b, 8 + i * 38, 68, 34, 40, b === band)).join('')}
-      ${[1,2,3,4,5,6,7,8].map((n, i) => key(String(n), 'w-ch-' + n, 8 + (i % 4) * 57, 116 + Math.floor(i / 4) * 44, 52, 40, n === number)).join('')}
-      ${key('Tune', 'w-tune', 8, 206, 224, 30, true)}</div>`;
+    return `<div class="w-keys">${key('Band / Ch', 'none', 8, 4, 108, 32, true)}${key('Frequency', 'switch-editor', 124, 4, 108, 32)}
+      <div class="w-abs" style="left:0;right:0;top:calc(52 * var(--u));text-align:center;font-size:calc(14 * var(--u))">${band}${number} ${presets.find(p => p.channel === band + number).mhz} MHz</div>
+      ${Object.keys(bands).map((b, i) => key(b, 'w-band-' + b, 8 + i * 38, 82, 34, 34, b === band)).join('')}
+      ${[1,2,3,4,5,6,7,8].map((n, i) => key(String(n), 'w-ch-' + n, 8 + (i % 4) * 57, 122 + Math.floor(i / 4) * 40, 52, 34, n === number)).join('')}
+      ${key('Tune', 'w-tune', 12, 204, 216, 32, true)}</div>`;
   }
   function watchSpectrum() {
     const is24 = state.graph24;
