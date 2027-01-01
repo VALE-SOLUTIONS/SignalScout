@@ -273,6 +273,8 @@ uint16_t *cyd_band(void);
 /* Compose controls and an animated background in PSRAM before touching the LCD. */
 bool cyd_frame_ready(void);
 bool cyd_frame_begin(void);
+/* Called just before a frame is flushed, to draw what must stay on top (NULL: none). */
+void cyd_frame_overlay(void (*draw)(void));
 /* Leave rows [skip_from, skip_to) on the LCD untouched. Use (0, 0) to send all rows. */
 void cyd_frame_end(int skip_from, int skip_to);
 /* Push w*h pixels (wire order) to the rectangle. */

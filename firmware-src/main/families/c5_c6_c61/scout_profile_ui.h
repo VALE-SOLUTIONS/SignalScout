@@ -163,11 +163,41 @@ static void scout_header_centre(int64_t now,int left,int right,int y,uint16_t bg
         }
     }
 }
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+/* What the Home cycle is receiving right now. */
+static void scout_scan_readout(char *out,size_t n) {
+    const unsigned span=(SCOUT_BAND_HIGH-SCOUT_BAND_LOW+SCOUT_SWEEP_KEEP-1)/SCOUT_SWEEP_KEEP;
+    switch(scout.all.phase) {
+    case SCOUT_ALL_ANALOG: snprintf(out,n,"Scan: Analog %u MHz",(unsigned)scout_channels[scout.channel].mhz%10000u);break;
+    case SCOUT_ALL_DIGITAL: snprintf(out,n,"Scan: Digital %u MHz",(SCOUT_BAND_LOW+SCOUT_SWEEP_KEEP/2+(scout.spectrum_step%span)*SCOUT_SWEEP_KEEP)%10000u);break;
+    case SCOUT_ALL_CONTROL: snprintf(out,n,"Scan: Control 2.4 GHz");break;
+    case SCOUT_ALL_RID: snprintf(out,n,"Listen: Remote ID");break;
+    default: snprintf(out,n,"Radio resting");break;
+    }
+}
+#endif
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+static bool scout_header_in_frame;   /* the header is being drawn into a page's own frame */
+static void scout_header_overlay(void) {
+    scout_header_in_frame=true;scout_title_painted=true;
+    scout_profile_banner(esp_timer_get_time());
+    scout_header_in_frame=false;
+}
+#endif
 static void scout_profile_banner(int64_t now) {
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    cyd_frame_overlay(scout_header_overlay);
+#endif
     static int64_t second=-1; static unsigned old_page=UINT32_MAX, old_section=UINT32_MAX;
     if(scout_dark || scout_full_view || scout.video_full)return;
     unsigned sig_kinds[2];const unsigned sig_n=scout_header_types(now,sig_kinds);
     const uint16_t sig=(uint16_t)((sig_n>0?sig_kinds[0]+1:0)|((sig_n>1?sig_kinds[1]+1:0)<<5));
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    static char painted[32];
+    char readout[32]="";
+    if(scout.page==SCOUT_MENU)scout_scan_readout(readout,sizeof(readout));
+    if(strcmp(readout,painted)){strcpy(painted,readout);scout_title_painted=true;}
+#endif
     if(!scout_title_painted && second==now/1000000 && old_page==scout.page && old_section==scout.ui_section && sig==scout_cold.header_sig)return;
     second=now/1000000;old_page=scout.page;old_section=scout.ui_section;scout_title_painted=false;scout_cold.header_sig=sig;
 #if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
@@ -178,6 +208,9 @@ static void scout_profile_banner(int64_t now) {
     const uint16_t chip=bg,title_bg=bg,title_fg=fg;
 #endif
     const int width=cyd_width(),h=scout_profile_top()-4;
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    const bool own_frame=!scout_header_in_frame && cyd_frame_begin();
+#endif
     cyd_fill(0,0,width,h,bg);
     char stamp[32]="Clock not set";
     if(scout_clock_now(now)) {
@@ -197,12 +230,23 @@ static void scout_profile_banner(int64_t now) {
     scout_header_centre(now,side+cyd_label_width(stamp,CYD_FONT_SMALL),centre_right,top_y,chip);
     if(title_bg!=bg)cyd_fill(0,h<30?11:20,width,h-(h<30?11:20),title_bg);
     const char *name=scout_profile_page_name();
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    if(scout.page==SCOUT_MENU && !scout.tuner_open)cyd_label((width-cyd_label_width(readout,CYD_FONT_UI))/2,21,readout,title_fg,title_bg,CYD_FONT_UI);
+#else
     if(scout.page==SCOUT_MENU && !scout.tuner_open)cyd_label(8,h<30?14:22,name,title_fg,title_bg,scout_fit_font(name,width-16));
+#endif
     else {   /* every other page: a visible back arrow, then the title in the small font */
         const int ty=h<30?12:22;
         scout_back_arrow(10,ty+5,title_fg);
         cyd_label(30,ty,name,title_fg,title_bg,CYD_FONT_SMALL);
     }
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    if(own_frame) {
+        cyd_frame_overlay(NULL);
+        cyd_frame_end(h,cyd_height());
+        cyd_frame_overlay(scout_header_overlay);
+    }
+#endif
 }
 static void scout_profile_footer(void) {
     const uint16_t bg=scout_profile_scheme_card(),fg=CYD_RGB(238,243,250);
@@ -371,9 +415,14 @@ static void scout_draw_home(int64_t now) {
         char full[32];
         scout_round(x,y+3,4,4,2,c);cyd_label(x+7,y,scout_type_label_ch(full,k,types[i].mhz,room),c,bg,CYD_FONT_SMALL);shown++;
     }
-    if(live_slot && scout_live_video_on(now)) {
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    const bool live_button=live_slot;
+#else
+    const bool live_button=live_slot && scout_live_video_on(now);
+#endif
+    if(live_button) {
         const int lw=SCOUT_LIVE_W(width),lx=(width-lw)/2,ly=menu_y-live_slot+2;
-        const char *live_text=cyd_label_width("Live Video",CYD_FONT_SMALL)<=lw-8?"Live Video":"Live";
+        const char *live_text=scout_live_video_on(now)?"Live Video":"Analog Video";
         scout_round(lx,ly,lw,SCOUT_LIVE_BTN_H,6,button);
         cyd_label(lx+(lw-cyd_label_width(live_text,CYD_FONT_SMALL))/2,ly+1,live_text,white,button,CYD_FONT_SMALL);
         if(!SCOUT_TOUCH && scout.ui_focus==3){cyd_fill(lx,ly+SCOUT_LIVE_BTN_H,lw,2,white);}

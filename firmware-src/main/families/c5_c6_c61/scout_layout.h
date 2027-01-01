@@ -21,6 +21,15 @@
 #define SCOUT_VIDEO_H (SCOUT_SHORT ? 132 : SCOUT_LOW ? 140 : cyd_landscape() ? 118 : CYD_W < 200 ? CYD_W * 3 / 4 : SCOUT_MAX_VIDEO_H)
 #define SCOUT_VIDEO_X (SCOUT_SHORT ? (cyd_width() - 176) / 2 : SCOUT_LOW ? (CYD_W - 186) / 2 : 0)
 #define SCOUT_VIDEO_Y (SCOUT_SHORT ? 40 : cyd_landscape() ? 82 : 100)
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+/* 240x280 portrait: 4:3 picture that ends above the bottom buttons. */
+#undef SCOUT_VIDEO_W
+#undef SCOUT_VIDEO_H
+#undef SCOUT_VIDEO_X
+#define SCOUT_VIDEO_W (cyd_landscape() ? cyd_width() : 184)
+#define SCOUT_VIDEO_H (cyd_landscape() ? 118 : 138)
+#define SCOUT_VIDEO_X ((cyd_width() - SCOUT_VIDEO_W) / 2)
+#endif
 #define SCOUT_BUTTON_Y (cyd_height() - 36)
 #define SCOUT_BUTTON_H 32
 #define SCOUT_ARROW_W(landscape) ((landscape) ? 32 : 24)

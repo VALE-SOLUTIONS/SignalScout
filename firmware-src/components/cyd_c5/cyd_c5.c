@@ -439,8 +439,17 @@ bool cyd_border_segments(const cyd_border_segment_t *segments, unsigned count, u
     return true;
 }
 
+static void (*frame_overlay)(void);
+void cyd_frame_overlay(void (*draw)(void)) { frame_overlay = draw; }
+
 void cyd_frame_end(int skip_from, int skip_to) {
     if (!frame_open) return;
+    if (frame_overlay) {
+        void (*draw)(void) = frame_overlay;
+        frame_overlay = NULL;
+        draw();
+        frame_overlay = draw;
+    }
     frame_open = false;
     frame_flush(0, skip_from);
     frame_flush(skip_to, cyd_height());

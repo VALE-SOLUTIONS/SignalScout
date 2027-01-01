@@ -156,40 +156,31 @@ static int watch_edge_inset(int radius, int row) {
     return inset;
 }
 
-/* Rasterize a one-pixel ring as outer shape minus inner shape, so there are
- * no gaps on the corner diagonals and no background fill over the content. */
-void cyd_watch_frame(uint16_t stroke) {
-    const int gap = WATCH_BEZEL_GAP, radius = WATCH_PANEL_R - gap;
-    const int w = CYD_W - 2 * gap, h = CYD_H - 2 * gap;
-    for (int row = 0; row < radius; ++row) {
-        const int outer = watch_edge_inset(radius, row);
-        const int band = row ? 1 + watch_edge_inset(radius - 1, row - 1) - outer : w - 2 * outer;
-        const int top = gap + row, bottom = CYD_H - 1 - top;
-        cyd_hline(gap + outer, top, band, stroke);
-        cyd_hline(gap + outer, bottom, band, stroke);
-        if (row) {
-            cyd_hline(CYD_W - gap - outer - band, top, band, stroke);
-            cyd_hline(CYD_W - gap - outer - band, bottom, band, stroke);
-        }
-    }
-    cyd_vline(gap, gap + radius, h - 2 * radius, stroke);
-    cyd_vline(CYD_W - 1 - gap, gap + radius, h - 2 * radius, stroke);
-}
-
 enum { WATCH_EDGE_BAR_R = WATCH_PANEL_R - WATCH_SAFE, WATCH_HEAD_PAD = 16 };
 
-/* A footer button can cover either end of the band. Trim only the pixels that
- * this particular draw touched, so it cannot erase a neighbouring button. */
-static void watch_trim_footer(int x, int w) {
-    for (int row = 0; row < WATCH_HOME_FOOT_H; ++row) {
-        const int y = WATCH_HOME_FOOT_Y + WATCH_HOME_FOOT_H - 1 - row;
-        const int inset = watch_edge_inset(WATCH_EDGE_BAR_R, row);
-        const int left = WATCH_SAFE + inset, right = CYD_W - WATCH_SAFE - inset;
-        const int a = x + w < left ? x + w : left;
-        const int b = x > right ? x : right;
-        if (a > x) cyd_hline(x, y, a - x, WATCH_BG);
-        if (x + w > b) cyd_hline(b, y, x + w - b, WATCH_BG);
+/* Distance from the screen side that keeps a row 4 px inside the rounded glass. */
+enum { WATCH_EDGE_GAP = 4 };
+static int watch_row_limit(int y) {
+    const int from_end = y < CYD_H - 1 - y ? y : CYD_H - 1 - y;
+    if (from_end < WATCH_EDGE_GAP) return CYD_W / 2;
+    return WATCH_EDGE_GAP + watch_edge_inset(WATCH_PANEL_R - WATCH_EDGE_GAP, from_end - WATCH_EDGE_GAP);
+}
+
+/* A box that reaches into the bottom corners: its ends follow the glass curve. */
+static void watch_curved_box(int x, int y, int w, int h, uint16_t fill, uint16_t stroke) {
+    int prev_a = 0, prev_b = 0, last = -1;
+    for (int row = 0; row < h; ++row) {
+        const int limit = watch_row_limit(y + row);
+        const int a = x > limit ? x : limit, b = x + w < CYD_W - limit ? x + w : CYD_W - limit;
+        if (b <= a) continue;
+        cyd_hline(a, y + row, b - a, fill);
+        if (last < 0) { cyd_hline(a, y + row, b - a, stroke); prev_a = a; prev_b = b; }
+        cyd_hline(a, y + row, a > prev_a ? a - prev_a : 1, stroke);
+        const int run = b < prev_b ? prev_b - b : 1;
+        cyd_hline(b - run, y + row, run, stroke);
+        prev_a = a; prev_b = b; last = row;
     }
+    if (last >= 0) cyd_hline(prev_a, y + last, prev_b - prev_a, stroke);
 }
 
 static void watch_header_fill(int x, int w, uint16_t colour) {
@@ -209,13 +200,14 @@ void cyd_watch_back(void) {
 
 void cyd_watch_box(int x, int y, int w, int h, uint16_t fill, uint16_t stroke) {
     if (w <= 0 || h <= 0) return;
+    const int bottom = y + h - 1, limit = bottom >= CYD_H / 2 ? watch_row_limit(bottom) : 0;
+    if (limit > x || CYD_W - limit < x + w) { watch_curved_box(x, y, w, h, fill, stroke); return; }
     cyd_fill(x, y, w, h, fill);
     watch_chamfer_stroke(x, y, w, h, stroke);
-    if (y == WATCH_HOME_FOOT_Y && h == WATCH_HOME_FOOT_H) watch_trim_footer(x, w);
 }
 
 void cyd_watch_chrome(const char *banner, uint16_t banner_ink, const char *foot) {
-    const uint16_t head = CYD_RGB(211,139,53), border = CYD_RGB(151,99,36);
+    const uint16_t head = CYD_RGB(211,139,53);
     const uint16_t status_bg = CYD_RGB(16,26,18), foot_bg = CYD_RGB(38,31,16);
     const int width = CYD_W, height = CYD_H, inner = width - 2 * WATCH_SAFE;
     char upper[40];
@@ -225,7 +217,6 @@ void cyd_watch_chrome(const char *banner, uint16_t banner_ink, const char *foot)
     upper[n] = 0;
 
     cyd_fill(0, 0, width, height, WATCH_BG);
-    cyd_watch_frame(border);
 
     watch_header_fill(WATCH_SAFE, inner, head);
     cyd_label(WATCH_SAFE + WATCH_HEAD_PAD, WATCH_HOME_HEAD_Y + (WATCH_HOME_HEAD_H - 15) / 2,

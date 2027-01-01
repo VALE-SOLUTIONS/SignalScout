@@ -56,7 +56,11 @@ static const scout_channel_t scout_channels[] = {
 };
 #define SCOUT_COUNT (sizeof(scout_channels) / sizeof(scout_channels[0]))
 #define SCOUT_CHANNELS_PER_BAND 8
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+enum { SCOUT_CONTENDERS=3, SCOUT_COMPARE_ROUNDS=2, SCOUT_COMPARE_DWELL_US=32000 };   /* full scan to lock in 0.8 s */
+#else
 enum { SCOUT_CONTENDERS=3, SCOUT_COMPARE_ROUNDS=2, SCOUT_COMPARE_DWELL_US=45000 };
+#endif
 enum { SCOUT_COMPARE_VIDEO_US=12000, SCOUT_COMPARE_VIDEO_MIN=4, SCOUT_NEARBY_MHZ=6 };
 enum { SCOUT_RECHECK_LQ=81, SCOUT_RECHECK_GAIN=12, SCOUT_RECHECK_MIN_CHECKS=6 };
 #define SCOUT_RECHECK_BAD_US 600000LL
@@ -93,6 +97,11 @@ typedef struct {
 
 enum { SCOUT_ALL_ANALOG, SCOUT_ALL_DIGITAL, SCOUT_ALL_CONTROL, SCOUT_ALL_RID, SCOUT_ALL_REST };
 #define SCOUT_ALL_RID_US 4100000LL
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+#define SCOUT_HOME_REFRESH_US 150000
+#else
+#define SCOUT_HOME_REFRESH_US 500000
+#endif
 #define SCOUT_ALL_ANALOG_AGE_US 16000000LL
 typedef struct {
     unsigned phase, analog_channel;
@@ -145,6 +154,7 @@ static struct {
     scout_rf_track_t digital;
     scout_control_t control;
     int64_t spectrum_tick, spectrum_updated;
+    int64_t analog_rf_at;   /* last sync seen by the RF detector (not by decoded rows): drives alerts */
     int16_t spectrum_plot[SCOUT_SPEC_W];
     scout_peak_t spectrum_ever;   /* Spectrum page: the strongest bin since it opened */
     int16_t spectrum_pick;        /* Spectrum page: the peak picked with < >, -1 = the strongest now */
@@ -356,6 +366,10 @@ static bool scout_recheck_due(int64_t now) {
         scout.recheck_bad_at = 0;
         return false;
     }
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    /* A recheck leaves the channel for up to 1.2 s: never interrupt a picture that is still arriving. */
+    if (sv_v.last_row_us && now - sv_v.last_row_us < 500000) { scout.recheck_bad_at = 0; return false; }
+#endif
     if (!scout.recheck_bad_at) scout.recheck_bad_at = now;
     return now >= scout.recheck_after && now - scout.recheck_bad_at >= SCOUT_RECHECK_BAD_US;
 }
@@ -756,8 +770,12 @@ static void scout_navigation_action(int action) {
     }
     case SCOUT_NAV_SIGNALS: scout_profile_open_signals(); break;
     case SCOUT_NAV_LIVE_VIDEO:   /* Home: straight to the analog video display (Back returns to Home); an empty slot opens the Spectrum */
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+        scout_open_video_result(false);   /* the watch always shows the button */
+#else
         if (scout_live_video_on(esp_timer_get_time())) scout_open_video_result(false);
         else scout_open_page(SCOUT_SPECTRUM);
+#endif
         break;
     case SCOUT_NAV_SCAN: scout_open_page(SCOUT_SCAN_PAGE); break;
     case SCOUT_NAV_HOME_ANALOG: scout_open_video_result(false); break;
@@ -1673,21 +1691,6 @@ static void scout_round(int x, int y, int w, int h, int radius, uint16_t colour)
         cyd_hline(x + inset, y + h - row - 1, w - 2 * inset, colour);
     }
 }
-#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
-/* Paint over pixels outside the panel's 4-R5 mm AA (~43 px). */
-static void scout_watch_mask_corners(void) {
-    const int R = SCOUT_WATCH_PANEL_R;
-    const uint16_t ink = CYD_RGB(0, 0, 0);
-    for (int row = 0; row < R; ++row) {
-        const int inset = scout_corner_inset(R, row);
-        if (inset <= 0) continue;
-        cyd_hline(0, row, inset, ink);
-        cyd_hline(CYD_W - inset, row, inset, ink);
-        cyd_hline(0, CYD_H - 1 - row, inset, ink);
-        cyd_hline(CYD_W - inset, CYD_H - 1 - row, inset, ink);
-    }
-}
-#endif
 static void scout_center(int x, int y, int width, const char *text, uint16_t fg, uint16_t bg) {
     cyd_label(x + (width - cyd_label_width(text, CYD_FONT_UI)) / 2, y, text, fg, bg, CYD_FONT_UI);
 }
@@ -1924,10 +1927,11 @@ static void scout_rf_probe(unsigned centre) {
         frequency_mhz = refined_mhz;
         rx_ready = false;
         prepare_rx();
-        for (unsigned attempt = 0; attempt < 4 && kind == SCOUT_RF_UNKNOWN; ++attempt) {
+        unsigned o4_matches = 0;   /* a single capture has matched O4 with none present */
+        for (unsigned attempt = 0; attempt < 6 && kind == SCOUT_RF_UNKNOWN; ++attempt) {
             if (fast_capture(FPV_SAMPLES, 1, &elapsed)) break;
             const uint32_t match = scout_rf_timing(DUMP_BUF, FPV_SAMPLES, profiles, NULL);
-            if (match == SCOUT_TIMING_O4) kind = SCOUT_RF_O4;
+            if (match == SCOUT_TIMING_O4 && ++o4_matches >= 2) kind = SCOUT_RF_O4;
             if (match == SCOUT_TIMING_AVATAR) kind = SCOUT_RF_AVATAR;
             if (match == SCOUT_TIMING_DJI_15) kind = SCOUT_RF_DJI;
         }
@@ -1994,6 +1998,12 @@ static void scout_spectrum_step(int64_t now) {
         scout_rf_probe(centre);
 #endif
     }
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    /* Show each slice as it arrives instead of once per full sweep. Detection still uses whole sweeps. */
+    if (!err && scout.page != SCOUT_SIGNAL_CAL)
+        for (unsigned x = 0; x < SCOUT_SPEC_W; x++)
+            if (scout_cold.spectrum_work[x] != INT16_MIN) scout.spectrum_plot[x] = scout_cold.spectrum_work[x];
+#endif
     frequency_mhz=saved_freq; rx_channel_mode=saved_mode;
     rx_analog_filter=saved_filter; rx_ready=false; prepare_rx();
     if (++scout.spectrum_step>=chunks) {
@@ -2284,6 +2294,10 @@ static void scout_draw(int64_t now) {
         }
     }
     if (buffered) cyd_frame_end(scout.video_live ? video_y : 0, scout.video_live ? video_y + video_h : 0);
+    if (refresh && scout.video_live && SCOUT_VIDEO_X > 0) {   /* the flush skips the video rows: clear beside it */
+        cyd_fill(0, video_y, SCOUT_VIDEO_X, video_h, bg);
+        cyd_fill(SCOUT_VIDEO_X + SCOUT_VIDEO_W, video_y, width - SCOUT_VIDEO_X - SCOUT_VIDEO_W, video_h, bg);
+    }
     scout.last_draw = now;
     scout.dirty = false;
 }
@@ -3527,6 +3541,25 @@ static bool cyd_ui_command(const char *line) {
         return true;
     }
 #endif
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    /* Bench control for tools/watch_lock_loop.py: open Analog Video / go Home, as a tap would. */
+    if (!strcmp(line,"SCOUT VIDEO OPEN")) {
+        scout_open_video_result(false);
+        reply("OK\n");
+        return true;
+    }
+    if (!strcmp(line,"SCOUT VIDEO SCAN")) {   /* Analog Video with a full band scan, not the Home result */
+        scout_open_video_result(false);
+        scout_start_auto(false);
+        reply("OK\n");
+        return true;
+    }
+    if (!strcmp(line,"SCOUT HOME")) {
+        scout_open_page(SCOUT_MENU);
+        reply("OK\n");
+        return true;
+    }
+#endif
     if (!strcmp(line,"SCOUT ACTIVITY?")) {
         const int64_t now = esp_timer_get_time();
         char status[512];
@@ -3874,7 +3907,9 @@ static void scout_detect_channel(void) {
         }
     }
     if (captured) {
+        const int64_t sync_before = scout.scan.last_sync;
         if (fpv_observe(&scout.scan, evidence, esp_timer_get_time())) scout_confirmed();
+        if (scout.scan.last_sync != sync_before) scout.analog_rf_at = scout.scan.last_sync;
     } else if (scout.scan.mode == FPV_VERIFY) {
         fpv_resume(&scout.scan);
     }
@@ -3891,11 +3926,21 @@ static void scout_scan_refresh(int64_t now) {
                              now - scout.scan.last_sync < SCOUT_VIDEO_RECENT_US;
     /* One waterfall row = 20 sweep slices. While held on a channel a slice used to wait 200 ms
      * (4 s per row); 50 ms gives ~1 s per row for a few ms of retune every 50 ms. */
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    /* The bar sweep shares the radio: every 20 ms it doubled the time to find a channel. */
+    const int64_t sweep_period = scout.scan.mode == FPV_SCAN ? 200000 : 50000;
+#else
     const int64_t sweep_period = scout.scan.mode == FPV_SCAN ? 20000 : 50000;
+#endif
     if (scout.scan.mode != FPV_VERIFY && (!held || fresh_video || scout_full_view >= SCOUT_FULL_WATERFALL) &&
         now - scout.spectrum_tick >= sweep_period)
         scout_update_spectrum(now);
-    if (scout.dirty || now - scout.last_draw >= 150000)
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    const int64_t redraw_us = held ? 500000 : 400000;   /* a full redraw costs ~45 ms here and slows the scan */
+#else
+    const int64_t redraw_us = 150000;
+#endif
+    if (scout.dirty || now - scout.last_draw >= redraw_us)
         scout_draw(esp_timer_get_time());
     if (scout.video_live) {
         if (scout.video_full) {
@@ -4075,7 +4120,15 @@ static void scout_compare_step(int64_t now) {
         scout.tuned = false;
         if (++scout.compare_index == scout.candidate_count) {
             scout.compare_index = 0;
-            if (++scout.compare_round == SCOUT_COMPARE_ROUNDS) {
+            bool done = ++scout.compare_round >= SCOUT_COMPARE_ROUNDS;
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+            /* No candidate confirmed yet: look at the same ones again (~0.1 s) rather than rescan (~0.7 s). */
+            if (done && !scout.rechecking && scout.compare_round < SCOUT_COMPARE_ROUNDS + 2) {
+                done = false;
+                for (unsigned i = 0; i < scout.candidate_count; ++i) done |= scout_cold.candidates[i].sync.mode == FPV_HIT;
+            }
+#endif
+            if (done) {
                 scout_finish_comparison(now);
                 return;
             }
@@ -4121,7 +4174,9 @@ static void scout_sweep_step(int64_t now) {
     if (scout.page == SCOUT_SCAN_PAGE && !scout.rechecking && now - scout.sweep_label_at >= 75000) {
         scout_draw_scan_channel(true);
         scout.sweep_label_at = now;
+#if !CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169   /* the watch spends this time finding the channel */
         if (now - scout.spectrum_tick >= 75000) scout_update_spectrum(now);
+#endif
     }
 next_sweep_channel:
     scout.tuned = false;
@@ -4147,7 +4202,9 @@ next_sweep_channel:
         scout.compare_index = scout.compare_round = 0;
         scout.channel = scout_cold.candidates[0].channel;
         scout.dirty = true;
+#if !CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169   /* ~45 ms on the watch; the lock redraws anyway */
         if (scout.page == SCOUT_SCAN_PAGE) scout_draw(now);
+#endif
         scout.compare_start = esp_timer_get_time();
     } else {
         scout.last_compared = 0;
@@ -4157,7 +4214,13 @@ next_sweep_channel:
 }
 
 static void scout_spectrum_page_step(int64_t now) {
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    bool updated = false;
+    for (unsigned i = 0; !scout.spectrum_held && i < 4; ++i) updated |= scout_update_spectrum(esp_timer_get_time());
+    if (!scout.spectrum_held && esp_timer_get_time() - scout.last_draw >= 100000) updated = true;
+#else
     const bool updated = !scout.spectrum_held && scout_update_spectrum(now);
+#endif
     if (scout.dirty || updated) scout_draw_spectrum_page(now);
 }
 
@@ -4240,8 +4303,9 @@ static void scout_control_capture(int64_t now) {
                 const unsigned mhz = ((int)frequency_mhz * 1000 + shape.offset_khz + 500) / 1000;
                 if (mhz >= 2400 && mhz <= 2484) {
                     /* Center the candidate channel at DC and take up to 4 short captures (~1.6 ms)
-                     * to span O2/O3/O4 TDD slots. Two independent OFDM timing locks confirm immediately,
-                     * or a later lock on the same centre and timing profile confirms. */
+                     * to span O2/O3/O4 TDD slots. A visit counts only with two timing locks, and a link
+                     * is confirmed by a second such visit on the same centre and profile. Single locks
+                     * logged "DJI control" at 2479-2484 MHz with no DJI transmitter present. */
                     frequency_mhz = mhz;
                     rx_ready = false;
                     prepare_rx();
@@ -4261,10 +4325,10 @@ static void scout_control_capture(int64_t now) {
                             if (quality.coherence >= best_q.coherence) best_q = quality;
                         }
                     }
-                    if (hits) {
+                    if (hits >= 2) {
                         const bool same = c->dji_matches && c->dji_timing == last_match &&
                                           scout_rf_near(c->dji_mhz,mhz) && now-c->dji_at < SCOUT_CONTROL_AGE_US;
-                        c->dji_matches = (hits >= 2 || same) ? 2 : 1;
+                        c->dji_matches = same ? 2 : 1;
                         c->dji_mhz = (uint16_t)mhz;
                         c->dji_width_khz = (uint16_t)shape.width_khz;
                         c->dji_timing = (uint8_t)last_match;
@@ -4528,7 +4592,7 @@ static void scout_all_step(int64_t now) {
         all->phase = SCOUT_ALL_ANALOG;
         break;
     }
-    if (scout.page == SCOUT_MENU && (scout.dirty || previous_phase != all->phase || now-scout.last_draw>=500000)) scout_draw_all(now);
+    if (scout.page == SCOUT_MENU && (scout.dirty || previous_phase != all->phase || now-scout.last_draw>=SCOUT_HOME_REFRESH_US)) scout_draw_all(now);
 }
 /* The menu cycle under Settings, Alerts or the Signal Log: it scans, the page on screen draws.
  * Its own redraw requests are dropped (the menu redraws whole when it returns). */
@@ -4547,7 +4611,7 @@ static void scout_indicator_update(int64_t now) {
     unsigned hits = 0;
     unsigned hz[CYD_SIGNAL_REMOTE_ID + 1] = {0};
     if (scout.page == SCOUT_SCAN_PAGE) {
-        if (scout_analog_live(scout.scan.last_sync, now))
+        if (scout_analog_live(scout.analog_rf_at, now))
             hz[CYD_SIGNAL_ANALOG] = scout_led_analog_hz;
     } else if (scout.all.analog_at && now - scout.all.analog_at < SCOUT_INDICATOR_LIVE_US) {
         hz[CYD_SIGNAL_ANALOG] = 5;   /* menu: only while the last detect is still fresh */
@@ -4577,7 +4641,7 @@ static void scout_indicator_update(int64_t now) {
             (scout.page == SCOUT_REMOTE_ID && k != CYD_SIGNAL_REMOTE_ID)) hz[k] = 0;
     /* Track/identity grace periods still serve the cards and classifier. Only new receive
      * timestamps can pulse the edge/LED/warble; no random pulses from those retained tracks. */
-    const int64_t analog_at = scout.page == SCOUT_SCAN_PAGE ? scout.scan.last_sync : scout.all.analog_at;
+    const int64_t analog_at = scout.page == SCOUT_SCAN_PAGE ? scout.analog_rf_at : scout.all.analog_at;
     if (hz[CYD_SIGNAL_ANALOG] && scout_hit_new(&consumed[0], analog_at, now)) hits |= 1u;
     if (hz[CYD_SIGNAL_DIGITAL] && scout_hit_new(&consumed[1], scout_digital_hit_at, now) &&
         (scout_rf_near(scout_digital_hit_mhz, rf.mhz) ||
@@ -4631,9 +4695,12 @@ static void scout_indicator_update(int64_t now) {
         if (scout_drfsr_classify_live(now,&result) &&
             (result.cards_fused >= 2 || result.top_prob_pct[0] >= 45 || result.ambiguous_sibling))
             scout_drfsr_format_label(&result,scout_warning.label,sizeof(scout_warning.label));
+        /* A held signal is a "hit" on every pass: redraw only for a new warning. A full redraw each pass
+         * starved the video capture. The 1 s refresh in scout_alerts_step keeps the text current. */
+        const bool new_warning = !scout_warning.at || scout_warning.kind != kind;
         scout_warning.kind = kind;
         scout_warning.at = now;
-        scout_redraw_page();
+        if (new_warning) scout_redraw_page();
 #if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
         if (scout_auto_detail && scout.page == SCOUT_MENU && !scout_dark && !scout.touching && fresh) {
             if (!(fresh & (1u << (kind - 1))))
@@ -4685,10 +4752,6 @@ static void cyd_ui_step(void) {
     scout_smartaudio_active(output);
     if (output) { scout_manual_log_tick(esp_timer_get_time()); scout_smartaudio_poll(esp_timer_get_time()); }
     scout_alerts_step(esp_timer_get_time());   /* after the page drew: the edge flash goes on top */
-#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
-    if (!scout.video_full && !scout_full_view && !scout_dark) cyd_watch_frame(CYD_RGB(151,99,36));
-    scout_watch_mask_corners();   /* panel 4-R5 mm fillet — every page, including video */
-#endif
     if (waiting) vTaskDelay(pdMS_TO_TICKS(10));
 }
 static void scout_page_step(int64_t now) {
@@ -4786,13 +4849,26 @@ static void scout_page_step(int64_t now) {
         if (scout.dirty) scout_draw(now);
         return;
     }
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    /* One channel (or one comparison sample) per UI pass paid the whole pass overhead every time, doubling
+     * the time to lock: work the radio for 60 ms per pass instead. */
+    const int64_t radio_until = esp_timer_get_time() + 60000;
+#else
+    const int64_t radio_until = 0;
+#endif
     if (scout.comparing) {
-        scout_compare_step(now);
+        do scout_compare_step(now = esp_timer_get_time());
+        while (scout.comparing && esp_timer_get_time() < radio_until);
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+        if (scout.dirty && !scout.comparing) scout_draw(now);
+#else
         if (scout.dirty) scout_draw(now);
+#endif
         return;
     }
     if (!scout.manual && scout.scan.mode == FPV_SCAN) {
-        scout_sweep_step(now);
+        do scout_sweep_step(now = esp_timer_get_time());
+        while (!scout.comparing && scout.channel && scout.scan.mode == FPV_SCAN && esp_timer_get_time() < radio_until);
         return;
     }
     if (scout.scan.mode == FPV_VERIFY && now >= scout.scan.deadline) {
@@ -4811,9 +4887,22 @@ static void scout_page_step(int64_t now) {
         scout_detect_channel();
     }
     if (scout.scan.mode == FPV_HIT || scout.scan.mode == FPV_LOCK) {
-        if (!scout_video_capture()) scout.capture_errors++;
-        /* Decoded rows keep the picture (FRAME_HOLD) but must not refresh RF sync timestamps —
-         * otherwise clicks/edge flash linger for seconds after the transmitter is gone. */
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+        /* Vertical sync is ~0.2 ms in every 17 ms and expires unless it is caught again quickly:
+         * capture for a burst on each pass, not once. */
+        const int64_t burst_end = esp_timer_get_time() + 50000;
+#else
+        const int64_t burst_end = 0;
+#endif
+        do {
+            const int64_t previous_row = sv_v.last_row_us;
+            if (!scout_video_capture()) { scout.capture_errors++; break; }
+            /* New decoded rows with a current horizontal pulse train also confirm sync (keeps the lock).
+             * Alerts use analog_rf_at instead, so they stop with the transmitter. */
+            if (sv_v.last_row_us > previous_row && sv_v.last_sync_us == sv_v.last_row_us &&
+                sv_v.last_row_us > scout.scan.last_sync)
+                scout.scan.last_sync = sv_v.last_row_us;
+        } while (esp_timer_get_time() < burst_end);
         now = esp_timer_get_time();
         const int64_t last_sync = scout.scan.last_sync ? scout.scan.last_sync : scout.hold_started;
         const int64_t last_activity = sv_v.last_row_us > last_sync ? sv_v.last_row_us : last_sync;
