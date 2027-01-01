@@ -337,15 +337,30 @@ static void scout_toast(const char *text, uint16_t accent, int64_t now) {
 /* Jamming is reported as its own kind so it never looks like a drone. */
 #define SCOUT_SIGNAL_JAMMING 5
 
-/* Call once per spectrum update with the current plot. Emits a serial line when jamming state changes. */
-static void scout_jamming_step(const int16_t *plot, unsigned n, int64_t now) {
-    static bool was;
-    const bool now_jam = scout_jamming_update(plot, n, now);
-    if (now_jam != was) {
-        printf("SCOUT ALERT jam %s t_us=%lld\n", now_jam ? "on" : "off", (long long)now);
-        if (now_jam) scout_toast("Jamming", CYD_RGB(255,96,96), now);
-        was = now_jam;
+/* Speaks and pops up the warning when a band starts, and emits a serial line when the state changes. */
+static void scout_say(uint8_t clip);
+static void scout_jamming_report(int64_t now) {
+    static const uint8_t clip[] = {0, CYD_VOICE_JAM_24, CYD_VOICE_JAM_58, CYD_VOICE_JAM_BOTH};
+    static const char *was;
+    const unsigned say = scout_jamming_announce(now);
+    if (say && scout_out().voice) {   /* off when muted, in Stealth or with voice alerts off */
+        printf("SCOUT ALERT say jam=%u\n", say);
+        scout_say(clip[say]);
     }
+    const char *text = scout_jamming_text(now);
+    if (text == was) return;
+    printf("SCOUT ALERT jam %s t_us=%lld\n", text ? text : "off", (long long)now);
+    if (text) scout_toast(text, CYD_RGB(255,96,96), now);
+    was = text;
+}
+/* Call once per finished sweep (5.8 GHz) or control pass (2.4 GHz). */
+static void scout_jamming_step(const int16_t *plot, unsigned n, int64_t now) {
+    (void)scout_jamming_update(plot, n, now);
+    scout_jamming_report(now);
+}
+static void scout_jamming_step_24(const int16_t *plot, unsigned n, int64_t now) {
+    (void)scout_jamming_update_24(plot, n, now);
+    scout_jamming_report(now);
 }
 static void scout_redraw_page(void) { scout_menu_stale = true; scout.dirty = true; }
 static void scout_warning_ack(void) {
@@ -873,8 +888,9 @@ static void scout_threat_draw(void) {
                         scout.video_full || scout.tuner_open;
     scout_warning_text(text, sizeof(text), esp_timer_get_time());
     if (hidden) text[0] = 0;
-    const bool jam = !hidden && !text[0] && scout_jamming_active();   /* a drone alert outranks it */
-    if (jam) snprintf(text,sizeof(text),"JAMMING");
+    const char *jamming = scout_jamming_text(esp_timer_get_time());
+    const bool jam = !hidden && jamming;   /* outranks a drone alert, which stays until tapped */
+    if (jam) snprintf(text,sizeof(text),"%s",jamming);
     const bool changed = strcmp(text, shown) != 0;
     if (!changed && !(text[0] && scout_title_painted)) return;
     scout_title_painted = false;

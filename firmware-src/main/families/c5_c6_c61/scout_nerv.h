@@ -45,6 +45,13 @@ static bool scout_nerv_content(int64_t now, scout_nerv_t *n) {
         return true;
     }
     if (scout_nerv_hidden()) return false;
+    const char *jamming = scout_jamming_text(now);
+    if (jamming) {   /* above drone warnings, which stay until tapped and would hide it */
+        n->severity = SCOUT_NERV_EMERGENCY;
+        snprintf(n->line, sizeof(n->line), "%s", jamming);
+        n->line_colour = cream;
+        return true;
+    }
     if (scout_warning.at) {
         const uint16_t kinds[] = {CYD_RGB(255,227,169), CYD_RGB(255,210,0), CYD_RGB(255,120,0),
                                          CYD_RGB(0,230,90), CYD_RGB(40,110,255)};
@@ -65,12 +72,6 @@ static bool scout_nerv_content(int64_t now, scout_nerv_t *n) {
         else if (kind == CYD_SIGNAL_CONTROL)
             snprintf(n->line, sizeof(n->line), "%s", key == 3 ? "ELRS + DJI LINK" : key == 2 ? "DJI CONTROL LINK" : "ELRS CONTROL LINK");
         else snprintf(n->line, sizeof(n->line), "REMOTE ID x%u", key % 1000u);
-        return true;
-    }
-    if (scout_jamming_active()) {
-        n->severity = SCOUT_NERV_EMERGENCY;
-        snprintf(n->line, sizeof(n->line), "RF JAMMING");
-        n->line_colour = cream;
         return true;
     }
     return false;

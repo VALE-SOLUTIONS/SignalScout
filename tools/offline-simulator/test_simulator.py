@@ -175,7 +175,7 @@ def run(site, screenshots=None):
                     page.locator('#frame').screenshot(path=str(screenshots/(mode+'-simulator-alerts.png')))
                 page.locator('[data-action=alerts-more]').click()
                 page.locator('[data-action=test-alerts]').click()
-                assert page.evaluate('voiceCache.get("VOICE_TEST").length > 1000 && voicePack.names.length === 25')
+                assert page.evaluate('voiceCache.get("VOICE_TEST").length > 1000 && voicePack.names.length === 28')
                 # The main button: screen, mute, Zero.
                 page.locator('#boot-press').click(delay=60)
                 expect(page.locator('#screen')).to_contain_text('Screen off')
