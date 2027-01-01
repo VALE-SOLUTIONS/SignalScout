@@ -2,8 +2,8 @@
 
 To install without compiling, use the [online installer](https://vale-solutions.github.io/SignalScout/)
 and select your exact C5 board, or download its universal offline HTML. Both
-contain packages for all four C5 variants. The three display-board packages are firmware 1.28.4, from the stable personal-build
-line (user-reported); 1.28.4 is build-checked and awaits hardware verification. Headless is 1.21.0-headless and remains experimental.
+contain packages for all four C5 variants. The three display-board packages are firmware 1.30.0, from the stable personal-build
+line (user-reported); 1.30.0 is build-checked and awaits hardware verification. Headless is 1.21.0-headless and remains experimental.
 Every package records source, configuration and checksums under [`firmware`](../firmware).
 
 Use [ESP-IDF 6.0.2](https://github.com/espressif/esp-idf/tree/7101770dc6db2667b3c477cc31365dd1acd6db4e) at commit `7101770dc6db2667b3c477cc31365dd1acd6db4e`, with its recursive submodules and ESP32-C5 tools installed. The 1.21.0 release uses Rust 1.100.0 and Espressif's RISC-V GCC 15.2 toolchain (`esp-15.2.0_20251204`). Put Cargo on PATH in the activated ESP-IDF shell. CMake builds the core offline from the committed lockfile.

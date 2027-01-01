@@ -91,8 +91,8 @@ static void apostle_notice_list(const unsigned *kinds, unsigned count) {
 }
 
 static void apostle_monitor(int64_t now) {
-    static const char *const phases[] = {"SCAN / ANALOG", "SCAN / DIGITAL", "SCAN / CONTROL",
-                                        "LISTEN / REMOTE ID", "RECEIVER RESTING"};
+    static const char *const phases[] = {"SCOUTING ANALOG", "SCOUTING DIGITAL", "SCOUTING CONTROL",
+                                        "SCOUTING REMOTE ID", "RECEIVER RESTING"};
     unsigned kinds[CYD_SIGNAL_REMOTE_ID], pending = 0;
     const unsigned count = apostle_notices(now, kinds);
     if (apostle_notice_focus >= count) apostle_notice_focus = 0;

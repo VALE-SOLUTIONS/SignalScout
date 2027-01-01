@@ -2473,7 +2473,7 @@ static void scout_draw(int64_t now) {
     bool error = scout.errors >= 3, lost = locked && (!sync || recovering || scout.rechecking);
     uint16_t accent = error || lost ? amber : teal;
     uint16_t pill = accent;   /* solid, with dark text: readable in sunlight */
-    const char *status = scout.rechecking ? "Rechecking" : error ? "Error" : scout.comparing ? "Comparing" : hit ? "Detected" : locked ? (recovering ? "Recovering" : sync ? "Locked" : scout.scan.last_sync ? "Sync lost" : "Checking") : mode == FPV_VERIFY ? "Checking" : scout.manual ? "Manual" : "Scanning";
+    const char *status = scout.rechecking ? "Rechecking" : error ? "Error" : scout.comparing ? "Comparing" : hit ? "Detected" : locked ? (recovering ? "Recovering" : sync ? "Locked" : scout.scan.last_sync ? "Sync lost" : "Checking") : mode == FPV_VERIFY ? "Checking" : scout.manual ? "Manual" : "Scouting Analog";
     bool ready = scout_wallpaper_visible() && cyd_frame_ready();
     bool animated = ready && cyd_wallpaper_update(now);
     bool refresh = scout.dirty || !scout.last_draw || animated;
@@ -2486,7 +2486,7 @@ static void scout_draw(int64_t now) {
     const int scale_y = SCOUT_SPEC_Y + SCOUT_SPEC_H + 1;
     const char *middle = "5.8 GHz";
 #endif
-    const char *label = scout.comparing ? "Comparing video" : hit || locked ? "Waiting for sync" : scout.manual ? "Monitoring channel" : "Scanning";
+    const char *label = scout.comparing ? "Comparing video" : hit || locked ? "Waiting for sync" : scout.manual ? "Monitoring channel" : "Scouting Analog";
     const char *hint = hit || locked ? "Analog video preview" : "No confirmed video";
     char rf_detail[48], drfsr_label[44];
     const char *hint2 = "";   /* narrow panels: the confidence gets its own line */
@@ -2578,7 +2578,7 @@ static void scout_draw(int64_t now) {
             scout_center(log_x, button_y+7, log_w, "LOG", on ? CYD_RGB(10,14,20) : white, log_bg);
         } else {
             scout_round(12, button_y, button_w, SCOUT_BUTTON_H, 8, button);
-            scout_center(12, button_y+7, button_w, SCOUT_NARROW ? "Auto" : "Auto scan", white, button);
+            scout_center(12, button_y+7, button_w, SCOUT_NARROW ? "Auto" : "Scout Analog", white, button);
         }
         if (scout.manual) {
             const int arrow = SCOUT_ARROW_W(cyd_landscape());
@@ -2925,8 +2925,8 @@ static void scout_draw_calibration(int64_t now) {
             if (tool == SCOUT_CAL_RID) {
                 heading = "Reference broadcast";
                 first = "Power on your Remote ID beacon.";
-                second = "Listen for Wi-Fi and Bluetooth.";
-                action = "Listen";
+                second = "Scouting uses Wi-Fi and Bluetooth.";
+                action = "Scout RID";
             } else {
                 heading = "Quiet baseline";
                 first = tool == SCOUT_CAL_CONTROL ? "Switch off your test controller." : "Switch off your video transmitter.";
@@ -2958,7 +2958,8 @@ static void scout_draw_calibration(int64_t now) {
                 second = measurement;
                 if (cal->result.signal) action = "Use results";
             } else {
-                first = "Listening for the reference signal.";
+                first = tool == SCOUT_CAL_RID ? "Scouting Remote ID." : tool == SCOUT_CAL_CONTROL ? "Scouting Control signal." :
+                        tool == SCOUT_CAL_DIGITAL ? "Scouting Digital signal." : "Scouting Analog signal.";
             }
             break;
         case SCOUT_CAL_REVIEW:
@@ -3016,8 +3017,8 @@ static void scout_draw_calibration(int64_t now) {
             if (tool == SCOUT_CAL_RID) {
                 heading = "Reference broadcast";
                 first = "Power on your Remote ID beacon.";
-                second = "Listen for Wi-Fi and Bluetooth.";
-                action = "Listen";
+                second = "Scouting uses Wi-Fi and Bluetooth.";
+                action = "Scout RID";
             } else {
                 heading = "Quiet baseline";
                 first = tool == SCOUT_CAL_CONTROL ? "Switch off your test controller." : "Switch off your video transmitter.";
@@ -3049,7 +3050,8 @@ static void scout_draw_calibration(int64_t now) {
                 second = measurement;
                 if (cal->result.signal) action = "Use results";
             } else {
-                first = "Listening for the reference signal.";
+                first = tool == SCOUT_CAL_RID ? "Scouting Remote ID." : tool == SCOUT_CAL_CONTROL ? "Scouting Control signal." :
+                        tool == SCOUT_CAL_DIGITAL ? "Scouting Digital signal." : "Scouting Analog signal.";
             }
             break;
         case SCOUT_CAL_REVIEW:
@@ -3362,9 +3364,9 @@ static void scout_draw_remote_id(int64_t now) {
     }
     char status[40];
     if (scout_rid && scout_rid->ble_window)
-        snprintf(status,sizeof(status),"Bluetooth scan");
+        snprintf(status,sizeof(status),"Scouting RID Bluetooth");
     else if (scout_rid)
-        snprintf(status,sizeof(status),scout_rid->ble_enabled ? "Scanning Wi-Fi ch %u" :
+        snprintf(status,sizeof(status),scout_rid->ble_enabled ? "Scouting RID Wi-Fi ch %u" :
                  SCOUT_NARROW ? "Wi-Fi ch %u, no BLE" : "Wi-Fi ch %u / BLE unavailable", scout_rid->channel);
     else
         snprintf(status,sizeof(status),"Radio unavailable");
@@ -3563,7 +3565,7 @@ static void scout_draw_control(bool waterfall_changed) {
         };
         scout_background(0,height,bg,labels,sizeof(labels)/sizeof(labels[0]));
     }
-    char elrs_text[24]="Scanning", dji_text[24]="Scanning";
+    char elrs_text[24]="Scouting ELRS", dji_text[24]="Scouting DJI";
     if (c->elrs_hops == 1) snprintf(elrs_text,sizeof(elrs_text),"Checking SF%u",c->elrs_sf);
     if (c->elrs_hops >= 2) snprintf(elrs_text,sizeof(elrs_text),"Likely ELRS SF%u",c->elrs_sf);
     /* A26: with no ELRS lock the first card shows the link named from burst timing. */
@@ -3821,7 +3823,7 @@ static void cyd_ui_host_command(const char *line) {
     scout.video_full_state = 0;
     const scout_bg_label_t labels[] = {
         {30,80,"USB control",CYD_WHITE,CYD_FONT_TITLE},
-        {30,120,"Scanning resumes when idle",CYD_GREY,CYD_FONT_UI},
+        {30,120,"Scouting resumes when idle",CYD_GREY,CYD_FONT_UI},
     };
     scout_background(0,cyd_height(),CYD_BLACK,labels,sizeof(labels) / sizeof(labels[0]));
 }

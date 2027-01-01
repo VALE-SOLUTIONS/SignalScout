@@ -174,7 +174,9 @@ class Integration(unittest.TestCase):
         self.assertIn('scout_alert_save("vbg_off"',al);self.assertIn('nvs_get_u8(nvs, "vbg_off"',al)
         self.assertNotIn('sv_picture =',vb);self.assertNotIn('malloc',vb);self.assertNotIn('heap_caps',vb)
         # The RF/scan path is untouched: the tick runs in the UI step and only reads flags and counters.
-        self.assertLess(cy.index('scout_ui_tick(esp_timer_get_time());'),cy.index('scout_page_step(esp_timer_get_time());\n    scout_profile_banner'))
+        self.assertLess(cy.index('scout_ui_tick(esp_timer_get_time());'),cy.index('scout_page_step(esp_timer_get_time());'))
+        # The header banner follows the page step (inside its board guard).
+        self.assertRegex(cy,r'scout_page_step\(esp_timer_get_time\(\)\);\n(#if [^\n]*\n)? *scout_profile_banner\(')
         self.assertNotIn('sv_',pu[pu.index('static void scout_ui_tick'):pu.index('static void scout_draw_home')])
     def test_live_video_button_wiring(self):
         cy=(F/'cyd_ui.h').read_text();nav=(F/'scout_navigation.h').read_text();pu=(F/'scout_profile_ui.h').read_text()

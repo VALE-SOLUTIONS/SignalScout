@@ -84,7 +84,7 @@ def run(site, screenshots=None):
                 page.on('request', lambda request:requests.append(request.url))
                 page.goto(url)
                 expect(page.locator('#screen[data-page=menu]')).to_be_visible()
-                expect(page.locator('header .sub')).to_contain_text('1.28.4')
+                expect(page.locator('header .sub')).to_contain_text('1.30.0')
                 expect(page.locator('[data-action=open-signals]')).to_have_text('Signals')
                 assert page.locator('[data-action=open-bench]').count()==0
                 # Default CYD preview must actually emit samples with clicks still Off.
@@ -294,7 +294,7 @@ def run(site, screenshots=None):
             expect(page.locator('#frame')).to_have_attribute('data-orientation','Landscape')
             assert page.evaluate('settings.rescan === false')
             page.locator('#boot-press').dblclick(delay=60)
-            wait_until(page, '() => JSON.parse(localStorage.getItem("signalscout-simulator-1.21"))?.muted === true')
+            wait_until(page, '() => JSON.parse(localStorage.getItem("signalscout-simulator-apostle-1.28"))?.muted === true')
             context.close()
             assert not errors, errors
             browser.close()

@@ -1,7 +1,7 @@
 # SignalScout
 
-[SignalScout 1.28.4](https://github.com/VALE-SOLUTIONS/SignalScout/releases/tag/v1.28.4)
-follows live DJI Mini 3 / O2 signals across channel changes, pulses alerts only on fresh hits, and adds display mirroring. [Release notes](docs/releases/v1.28.4.md).
+[SignalScout 1.30.0](https://github.com/VALE-SOLUTIONS/SignalScout/releases/tag/v1.30.0)
+brings a new main screen with waterfall and video to the watch, wider ELRS scanning and installer-selected colour themes. [Release notes](docs/releases/v1.30.0.md).
 
 **A pocket, receive-only drone signal scanner for the ESP32-C5.** SignalScout listens on 2.4 and 5.8 GHz and tells you, on screen and out loud, when analog FPV video, digital video (DJI / Walksnail), control links (ExpressLRS, DJI) or Remote ID broadcasts are nearby. It never transmits.
 
@@ -78,7 +78,7 @@ Buttons go straight across their two pins, with no GND wire. [Wiring details](do
 
 ## Install in 3 steps
 
-1. **Choose** the [online installer](https://vale-solutions.github.io/SignalScout/), or use its [Download offline installer](https://vale-solutions.github.io/SignalScout/SignalScout-1.28.4-Offline-Flasher.html) link for a self-contained copy with all four board packages.
+1. **Choose** the [online installer](https://vale-solutions.github.io/SignalScout/), or use its [Download offline installer](https://vale-solutions.github.io/SignalScout/SignalScout-1.30.0-Offline-Flasher.html) link for a self-contained copy with all four board packages.
 2. **Open** the online page or downloaded file in desktop **Chrome** or **Edge**. The online installer needs internet; the downloaded installer works offline.
 3. **Select your exact board model.** Try it in the **Simulator** and choose your parts and battery size in the **Configurator** if you like. In the **Flasher**, connect USB, then click **Connect board** and **Install**. Follow the selected board's download-mode instructions. Both installers check the chip, matching flash size, firmware integrity and write verification.
 
@@ -86,12 +86,12 @@ Both tools are available online and as self-contained offline downloads:
 
 | Tool | Open online | Download for offline use |
 |---|---|---|
-| Simulator, Configurator and Flasher | [Open the page](https://vale-solutions.github.io/SignalScout/) | [Offline page — all four C5 boards](https://vale-solutions.github.io/SignalScout/SignalScout-1.28.4-Offline-Flasher.html) |
-| Simulator only | [Try the simulator](https://vale-solutions.github.io/SignalScout/simulator/) | [Offline simulator](https://vale-solutions.github.io/SignalScout/SignalScout-1.28.4-Offline-Simulator.html) |
+| Simulator, Configurator and Flasher | [Open the page](https://vale-solutions.github.io/SignalScout/) | [Offline page — all four C5 boards](https://vale-solutions.github.io/SignalScout/SignalScout-1.30.0-Offline-Flasher.html) |
+| Simulator only | [Try the simulator](https://vale-solutions.github.io/SignalScout/simulator/) | [Offline simulator](https://vale-solutions.github.io/SignalScout/SignalScout-1.30.0-Offline-Simulator.html) |
 
 Each online tool offers its own offline download. The simulator needs no hardware and uses demo signals; it models the Settings, Display, Alerts, Battery and button controls for all three display boards ([guide](https://github.com/VALE-SOLUTIONS/SignalScout/wiki/Offline-Simulator)).
 
-> All three display boards use the stable personal-build line (user-reported), now firmware 1.28.4 (build-checked; hardware verification pending). Headless remains experimental and reports 1.21.0-headless. Every package records its source and configuration under [firmware](firmware). [Build SignalScout yourself](docs/build.md).
+> All three display boards use the stable personal-build line (user-reported), now firmware 1.30.0 (build-checked; hardware verification pending). Headless remains experimental and reports 1.21.0-headless. Every package records its source and configuration under [firmware](firmware). [Build SignalScout yourself](docs/build.md).
 
 ## How to use it
 

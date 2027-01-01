@@ -50,7 +50,7 @@ static const char *scout_profile_page_name(void) {
         return names[scout.ui_section<12?scout.ui_section:0];
     }
     if(scout.page==SCOUT_SIGNAL_LOG && scout.log_selection>=0) return scout.profile_view==1?"Timeline":scout.profile_view==2?"Edit name":"Signal Profile";
-    static const char *const names[]={SCOUT_VERSION_LABEL,"Video Scan","Settings","Composite","Spectrum","Control Links","Remote ID","Logs","Signal Calibration","Alerts","Display","Signal Settings","Battery","Clock"};
+    static const char *const names[]={SCOUT_VERSION_LABEL,"Scouting Analog","Settings","Composite","Spectrum","Control Links","Remote ID","Logs","Signal Calibration","Alerts","Display","Signal Settings","Battery","Clock"};
     return scout.page<sizeof(names)/sizeof(names[0])?names[scout.page]:"SignalScout";
 }
 /* One raw-strength format shared by the profile view, the home readout and the Signals list. */
@@ -172,10 +172,10 @@ static void scout_header_centre(int64_t now,int left,int right,int y,uint16_t bg
 static void scout_scan_readout(char *out,size_t n) {
     const unsigned span=(SCOUT_BAND_HIGH-SCOUT_BAND_LOW+SCOUT_SWEEP_KEEP-1)/SCOUT_SWEEP_KEEP;
     switch(scout.all.phase) {
-    case SCOUT_ALL_ANALOG: snprintf(out,n,"Scan: Analog %u MHz",(unsigned)scout_channels[scout.channel].mhz%10000u);break;
-    case SCOUT_ALL_DIGITAL: snprintf(out,n,"Scan: Digital %u MHz",(SCOUT_BAND_LOW+SCOUT_SWEEP_KEEP/2+(scout.spectrum_step%span)*SCOUT_SWEEP_KEEP)%10000u);break;
-    case SCOUT_ALL_CONTROL: snprintf(out,n,"Scan: Control 2.4 GHz");break;
-    case SCOUT_ALL_RID: snprintf(out,n,"Listen: Remote ID");break;
+    case SCOUT_ALL_ANALOG: snprintf(out,n,"Scouting Analog %u MHz",(unsigned)scout_channels[scout.channel].mhz%10000u);break;
+    case SCOUT_ALL_DIGITAL: snprintf(out,n,"Scouting Digital %u MHz",(SCOUT_BAND_LOW+SCOUT_SWEEP_KEEP/2+(scout.spectrum_step%span)*SCOUT_SWEEP_KEEP)%10000u);break;
+    case SCOUT_ALL_CONTROL: snprintf(out,n,"Scouting Control 2.4 GHz");break;
+    case SCOUT_ALL_RID: snprintf(out,n,"Scouting Remote ID");break;
     default: snprintf(out,n,"Radio resting");break;
     }
 }
@@ -202,7 +202,7 @@ static void scout_profile_banner(int64_t now) {
     char readout[32]="";
     const bool main_screen=scout.page==SCOUT_MENU || (scout.page==SCOUT_SCAN_PAGE && !scout.manual);
     if(scout.page==SCOUT_MENU)scout_scan_readout(readout,sizeof(readout));
-    else if(main_screen)snprintf(readout,sizeof(readout),"%s: %u MHz",scout.scan.mode==FPV_LOCK?"Video":"Scan",
+    else if(main_screen)snprintf(readout,sizeof(readout),"%s %u MHz",scout.scan.mode==FPV_LOCK?"Video:":"Scouting Analog",
                                  (unsigned)scout_current_channel().mhz%10000u);
     if(strcmp(readout,painted)){strcpy(painted,readout);scout_title_painted=true;}
 #endif
