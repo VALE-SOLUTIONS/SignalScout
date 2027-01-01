@@ -65,3 +65,19 @@ Simulator changes on main trigger that deployment. A manual dispatch of
 `deploy-online-installer.yml` also rebuilds the combined site.
 
 Versioned download links are a hosting-only change. The builder preserves the original release index and its hash. Deployment checks reject any installer-page change beyond the single download filename, then use the pinned release verifier for the original assets and every firmware image. The versioned installer copy and simulator files are also checked byte for byte.
+
+## Interface notes and tests
+
+The screen mirrors the firmware layout: a dark-grey header with `MM/DD HH:MM`, a battery
+icon (outline, fill, percent, charging bolt) and the page title under the clock (Home shows
+the version). There is no on-screen back arrow: swipe left, tap the header title, press the
+BOOT/MAIN back action, or use **Back (swipe left)** on the bench. The battery icon uses a
+demo level; untick **Battery gauge fitted** or use Display > Battery icon to see the
+firmware's no-gauge `USB` fallback. Detection > Bands, Freq Range and Timeout Duration open
+sub-menus with exact numeric entry and validation (default timeout 5 s).
+
+```sh
+python tools/offline-simulator/test_profiles.py
+python tools/offline-simulator/test_ui_controls.py   # clicks every control on every page
+python tools/offline-simulator/test_ui_controls.py --html site/SignalScout-<version>-Offline-Simulator.html
+```

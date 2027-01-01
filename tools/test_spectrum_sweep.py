@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the actual sweep helper restores RF settings on success and failure."""
 from pathlib import Path
-import os,shutil,subprocess,tempfile
+import os,shutil,subprocess,tempfile,sys
 R=Path(__file__).resolve().parents[1]
 F=R/'firmware-src/main/families/c5_c6_c61'
 s=(F/'cyd_ui.h').read_text()
@@ -15,12 +15,16 @@ code='''#include <assert.h>
 #include "scout_digital.h"
 #include "scout_signal_log.h"
 #include "scout_signal_cal.h"
+#include "scout_link_timing.h"
+#include "scout_hunt.h"
 #include "fpv_scan.h"
 static unsigned frequency_mhz=5658,rx_channel_mode=20,prepares,captures;
 static int rx_analog_filter=77;
 static bool rx_ready=true,fail_all;
 static int16_t spec_bins[1024];
+#define SCOUT_ALERT_RAM
 static uint32_t scout_occupancy_digital_pass;
+static void scout_jamming_step(const int16_t *plot,unsigned count,int64_t now){(void)plot;(void)count;(void)now;}
 static void prepare_rx(void){prepares++;rx_ready=true;}
 static unsigned rx_bandwidth_phy_mode(unsigned n){return n;}
 static int rx_bandwidth_dcap(unsigned n){return n+100;}
@@ -28,8 +32,8 @@ static const char *spec_compute(unsigned,unsigned,unsigned,int16_t*,uint32_t*);
 '''+state+sweep+'''
 static const char *spec_compute(unsigned rate,unsigned fft,unsigned avg,int16_t *bins,uint32_t *us) {
     captures++;
-    assert(rate==1 && fft==256 && avg==4);
-    const bool cal24=scout.page==SCOUT_SIGNAL_CAL && scout.cal.tool==SCOUT_CAL_CONTROL;
+    assert(rate==1 && fft==256 && avg==8);
+    const bool cal24=scout.page==SCOUT_SIGNAL_CAL && scout_cold.cal.tool==SCOUT_CAL_CONTROL;
     const unsigned low=scout.spectrum_24 || scout.page==SCOUT_CONTROL || cal24 ? SCOUT_BAND_24_LOW:SCOUT_BAND_LOW;
     assert(frequency_mhz==low+15+scout.spectrum_step*30);
     assert(rx_channel_mode==40 && rx_analog_filter==140 && rx_ready);
@@ -65,12 +69,20 @@ int main(void) {
         scout.spectrum_step=SCOUT_SWEEP_STEPS-1;
         scout.digital.best=(scout_rf_hit_t){5800,18000,2100,SCOUT_RF_O4};
         scout_spectrum_step(sweep*1000000);
-        assert(scout_log.count==(sweep>1));
+        assert(scout_log.profile_count==(sweep==1?0:sweep-1));
     }
-    assert(scout_log.entries[0].kind==SCOUT_LOG_O4 && scout_log.entries[0].seen_seconds==3);
+    assert(scout_log.profiles[0].kind==SCOUT_LOG_DIGITAL && scout_log.profiles[0].last_start.seconds==2);
+    /* The shown-signal change is only a hint: the interval stays open until the configured Detection Timeout has passed
+     * since the last detection (seen at 2 s), then scout_log_expire() closes it at last-seen + timeout. */
+    const unsigned timeout=scout_profile_config.detection_timeout_s;
+    assert(timeout>0 && scout_log.profiles[0].open_interval!=SCOUT_LOG_NONE && scout_log.profiles[0].last_end.seconds==0);
+    scout_log_expire(((int64_t)2+timeout)*1000000-1);assert(scout_log.profiles[0].last_end.seconds==0);
+    scout_log_expire(((int64_t)2+timeout)*1000000);
+    assert(scout_log.profiles[0].last_end.seconds==2+timeout && scout_log.profiles[0].open_interval==SCOUT_LOG_NONE);
+    assert(scout_log.profiles[1].kind==SCOUT_LOG_O4 && scout_log.profiles[1].last_start.seconds==3);
     scout.spectrum_step=SCOUT_SWEEP_STEPS-1;
     scout_spectrum_step(4000000);
-    assert(scout_log.entries[0].seen_seconds==3);
+    assert(scout_log.profiles[0].last_start.seconds==2);
     /* An older DJI link: its own log kind, with the 5.8 GHz band and units of the other video links. */
     memset(&scout,0,sizeof(scout));
     scout.page=SCOUT_SCAN_PAGE;
@@ -79,16 +91,16 @@ int main(void) {
         scout.digital.best=(scout_rf_hit_t){5745,18000,2100,SCOUT_RF_DJI};
         scout_spectrum_step(10000000+sweep*1000000);
     }
-    assert(scout.digital.shown.kind==SCOUT_RF_DJI && scout_log.count==2);
-    assert(scout_log.entries[0].kind==SCOUT_LOG_DJI_LINK && scout_log.entries[0].mhz==5745);
+    assert(scout.digital.shown.kind==SCOUT_RF_DJI && scout_log.profile_count==4);
+    assert(scout_log.profiles[3].kind==SCOUT_LOG_DJI_LINK && scout_log.profiles[3].mhz==5745);
     assert(!strcmp(scout_log_band(SCOUT_LOG_DJI_LINK,5745),"5.8 GHz") && !strcmp(scout_log_strength_unit(SCOUT_LOG_DJI_LINK),"dB above floor"));
     assert(!strcmp(scout_log_names[SCOUT_LOG_DJI_LINK],scout_rf_name(SCOUT_RF_DJI)));
     memset(&scout,0,sizeof(scout));
     scout.page=SCOUT_SIGNAL_CAL;
-    scout.cal.tool=SCOUT_CAL_CONTROL;
+    scout_cold.cal.tool=SCOUT_CAL_CONTROL;
     fail_all=true;
     for(unsigned step=0;step<3;step++)scout_spectrum_step(5000000+step*20000);
-    assert(scout.cal.baseline_error && !scout.spectrum_valid && !scout.spectrum_step);
+    assert(scout_cold.cal.baseline_error && !scout.spectrum_valid && !scout.spectrum_step);
     assert(frequency_mhz==5658 && rx_channel_mode==20 && rx_analog_filter==77 && rx_ready);
     puts("PASS: both RF bands, complete 2.4 GHz coverage, receive settings restored on success/error, missing-data handling");
 }
@@ -97,8 +109,10 @@ with tempfile.TemporaryDirectory(prefix='scout-sweep-') as d:
     t=Path(d);(t/'esp_err.h').write_text('typedef int esp_err_t;\n');(t/'sdkconfig.h').write_text('#define CONFIG_CYD_C5_BAND_LINES 4\n');(t/'test.c').write_text(code)
     inc=[t,F,R/'firmware-src/components/cyd_c5/include'];cl=shutil.which('cl')
     if cl:
-        exe=t/'test.exe';cmd=[cl,'/nologo','/std:c11','/O2']+['/I'+str(p) for p in inc]+[str(t/'test.c'),'/Fe:'+str(exe),'/Fo:'+str(t)+os.sep]
+        exe=t/'test.exe';cmd=[cl,'/nologo','/std:c11','/O2','/UNDEBUG']+['/I'+str(p) for p in inc]+[str(t/'test.c'),'/Fe:'+str(exe),'/Fo:'+str(t)+os.sep]
     else:
         cc=shutil.which('cc') or shutil.which('gcc') or shutil.which('clang');assert cc,'Activate a host C compiler'
-        exe=t/'test';cmd=[cc,'-std=c11','-O2']+['-I'+str(p) for p in inc]+[str(t/'test.c'),'-o',str(exe)]
-    subprocess.run(cmd,check=True);subprocess.run([str(exe)],check=True)
+        exe=t/'test';cmd=[cc,'-std=c11','-O2','-UNDEBUG']+['-I'+str(p) for p in inc]+[str(t/'test.c'),'-o',str(exe)]
+    subprocess.run(cmd,check=True)
+    if '--compile-only' not in sys.argv:subprocess.run([str(exe)],check=True)
+    else:print("PASS: spectrum sweep harness compiled (execution not attempted)")

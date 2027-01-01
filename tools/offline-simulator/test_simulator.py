@@ -85,7 +85,7 @@ def run(site, screenshots=None):
                 page.goto(url)
                 expect(page.locator('#screen[data-page=menu]')).to_be_visible()
                 expect(page.locator('header .sub')).to_contain_text('1.28.4')
-                expect(page.locator('[data-action=open-alerts]')).to_have_text('Alerts')
+                expect(page.locator('[data-action=open-signals]')).to_have_text('Signals')
                 assert page.locator('[data-action=open-bench]').count()==0
                 # Default CYD preview must actually emit samples with clicks still Off.
                 page.evaluate('__captureAudio()')
@@ -107,7 +107,8 @@ def run(site, screenshots=None):
                 assert page.evaluate('settings.alerts.clicks === "On"')
                 expect(page.locator('#audio-clicks')).to_be_hidden()
                 page.locator('#audio-enable').click()
-                page.locator('[data-action=view-analog]').click()
+                page.locator('[data-action=open-signals]').click()
+                page.locator('[data-action=type-analog]').click()
                 expect(page.locator('button.video')).to_be_enabled(timeout=10000)
                 page.locator('button.video').click()
                 expect(page.locator('#frame')).to_have_attribute('data-orientation','Landscape')
@@ -117,8 +118,10 @@ def run(site, screenshots=None):
                 expect(page.locator('[data-action=exit-graph]')).to_be_visible()
                 page.locator('[data-action=exit-graph]').click()
                 page.locator('button[data-action=back]').click()
+                expect(page.locator('#screen')).to_have_attribute('data-page','signals')
+                page.locator('button[data-action=back]').click()
                 page.locator('[data-action=open-settings]').click()
-                for label in ('Analog','Digital','Control','Remote ID','Display','Calibration','Alerts & Sound'):
+                for label in ('Display','Detection','Storage','Security','WIPE'):
                     expect(page.locator('#screen')).to_contain_text(label)
                 if screenshots:
                     screenshots.mkdir(parents=True, exist_ok=True)
@@ -157,6 +160,8 @@ def run(site, screenshots=None):
                 wait_until(page, '() => window.__audioPeak > 0.001')
                 # Enabling sound after a live signal was already seen re-arms its callout.
                 wait_until(page, '() => voiceCache.has("ANALOG")', timeout=5000)
+                page.locator('[data-action=open-settings]').click()
+                page.locator('[data-action=open-detection]').click()
                 page.locator('[data-action=open-alerts]').click()
                 expect(page.locator('[data-action=alert-voice]')).to_be_visible()
                 page.locator('[data-action=alert-repeat]').click()
@@ -228,12 +233,13 @@ def run(site, screenshots=None):
                 page.locator('#boot-press').click(delay=60)
                 expect(page.locator('#screen')).to_have_attribute('data-page','menu')
                 assert page.evaluate('!state.dark')
-                page.locator('#boot-press').click(delay=60)
-                expect(page.locator('#screen')).to_have_attribute('data-page','scan')
-                expect(page.locator('button.video')).to_be_disabled()
+                page.locator('#boot-press').click(delay=900)
+                expect(page.locator('#screen')).to_have_attribute('data-page','signals')
                 expect(page.locator('#guide-screen')).to_contain_text('no touch')
                 page.locator('#boot-press').click(delay=900)
-                expect(page.locator('#guide-buttons')).to_contain_text('step to the next channel')
+                expect(page.locator('#screen')).to_have_attribute('data-page','scan')
+                expect(page.locator('button.video')).to_be_disabled()
+                page.locator('#boot-press').click(delay=900)
                 channel_before = page.evaluate('state.tune.channel')
                 page.locator('#boot-press').focus()
                 page.keyboard.down('Space')
@@ -243,22 +249,18 @@ def run(site, screenshots=None):
                 assert page.evaluate('state.tune.channel') != channel_before
                 page.locator('#reset-press').click()
                 page.locator('#boot-press').click(delay=2100)
-                expect(page.locator('#frame')).to_have_attribute('data-orientation','Landscape')
-                for _ in range(4):
-                    page.locator('#boot-press').click(delay=60)
-                expect(page.locator('#screen')).to_have_attribute('data-page','spectrum')
+                expect(page.locator('#screen')).to_have_attribute('data-page','settings')
                 page.locator('#boot-press').click(delay=900)
-                assert page.evaluate('state.hold === true')
-                band_before = page.evaluate('state.graph24')
-                page.locator('#boot-press').click(delay=2100)
-                assert page.evaluate('state.graph24') != band_before
-                assert page.evaluate('state.hold === false')
+                expect(page.locator('#screen')).to_have_attribute('data-page','display')
+                page.locator('#boot-press').click(delay=900)
+                assert page.evaluate('settings.profile.dim === true')
                 if screenshots:
                     page.locator('.device-panel').screenshot(path=str(screenshots/(mode+'-lcd147-controls.png')))
                 page.locator('#board').select_option('cyd')
                 page.locator('#restart').click()
                 expect(page.locator('#guide-title')).to_contain_text('controls')
                 assert page.locator('#boot-double').count() == 0
+                page.evaluate('scrollTo(0,0)')
                 box = page.locator('#screen').bounding_box()
                 x, y = box['x']+box['width']/2, box['y']+box['height']/2
                 page.mouse.move(x, y)

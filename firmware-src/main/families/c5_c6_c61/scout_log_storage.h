@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #pragma once
 #include <errno.h>
+#include <stddef.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -49,13 +50,19 @@ static void scout_log_load(void) {
         scout_log_reset_intervals();
         return;
     }
-    scout_log_t saved;
+    scout_log_t saved = {0};
     size_t size = sizeof(saved);
     const esp_err_t err = nvs_get_blob(nvs, "signal_log_v2", &saved, &size);
     nvs_close(nvs);
-    if (err != ESP_OK || size != sizeof(saved) || !scout_log_validate(&saved)) {
+    if (err != ESP_OK || (size != sizeof(saved) && size != offsetof(scout_log_t, preferences)) || !scout_log_validate(&saved)) {
         scout_log_reset_intervals();
         return;
+    }
+    for (unsigned i = 0; i < saved.profile_count; i++) {
+        saved.preferences[i].name[sizeof(saved.preferences[i].name)-1] = 0;
+        saved.preferences[i].muted = saved.preferences[i].muted == 1;
+        /* A reboot is a new observation session, never continue an old open interval. */
+        saved.profiles[i].open_interval = SCOUT_LOG_NONE;
     }
     scout_log = saved;
     scout_log_intervals_ready = true;
@@ -180,8 +187,6 @@ static void scout_log_save_to_sd(char *status, size_t capacity) {
     char name[13] = "";
     if (cyd_sd_access(scout_log_export,name) != ESP_OK)
         snprintf(status,capacity,"Save failed. Log kept.");
-    else if (!scout_rid_log_clear() || !scout_log_clear())
-        snprintf(status,capacity,"Export saved. Log kept.");
     else
         snprintf(status,capacity,"Saved %s + RID JSONL",name);
 }

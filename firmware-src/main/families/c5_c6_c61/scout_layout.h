@@ -80,3 +80,10 @@
 #define SCOUT_LOG_ROW_H 36
 /* A short screen (172 px) drops the bottom buttons to fit two rows. */
 #define SCOUT_LOG_ROWS(height) (((height) - SCOUT_LOG_ROW_Y - ((height) < 200 ? 4 : 52)) / SCOUT_LOG_ROW_H)
+/* Home: the Live Video button's slot above the Signals button. Always reserved (so the icon never jumps when the
+ * button appears); the button is the middle SCOUT_LIVE_BTN_H px of the slot. Screens under 150 px tall have no slot. */
+#define SCOUT_LIVE_SLOT_H 24
+#define SCOUT_LIVE_BTN_H 18
+#define SCOUT_LIVE_W(w) ((w) < 140 ? (w) - 40 : 96)
+/* The slot exists on tall enough layouts: 32 px buttons and at least 70 px between the Home header and the Signals row. */
+#define SCOUT_LIVE_ROOM(button_h,menu_y) ((button_h) >= 32 && (menu_y) - 44 >= 70)

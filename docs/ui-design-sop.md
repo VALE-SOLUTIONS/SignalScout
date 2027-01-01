@@ -120,7 +120,7 @@ Home / Monitor
 │  └─ Clock
 ├─ Spectrum                             Tool page
 └─ Signal Log                           Tool page
-   ├─ Chrono / Signal                   Two list modes; each opens a log entry detail
+   ├─ Time / Signal                     Two list modes; each opens a log entry detail
    └─ RID History                       Saved records, separate from the live Remote ID lane
 ```
 

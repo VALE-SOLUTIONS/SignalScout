@@ -18,10 +18,10 @@ static uint8_t scout_auto_detail;   /* Off unless explicitly enabled. */
 #else
 static unsigned apostle_settings_focus, apostle_notice_focus, apostle_selected;
 static bool apostle_fault_ack, apostle_notice_open;
-static int64_t apostle_ack[CYD_SIGNAL_REMOTE_ID + 1];
+static SCOUT_ALERT_RAM int64_t apostle_ack[CYD_SIGNAL_REMOTE_ID + 1];
 #endif
 static scout_channel_t apostle_analog_sample;
-static uint16_t apostle_notice_mhz[CYD_SIGNAL_REMOTE_ID + 1];
+static SCOUT_ALERT_RAM uint16_t apostle_notice_mhz[CYD_SIGNAL_REMOTE_ID + 1];
 
 #if !CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
 static unsigned apostle_notices(int64_t now, unsigned kinds[CYD_SIGNAL_REMOTE_ID]) {

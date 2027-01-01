@@ -20,7 +20,8 @@ harness = r'''#include <assert.h>
 typedef struct { int unused; } scout_rf_track_t, scout_control_t;
 static struct { scout_rf_track_t digital; scout_control_t control;
     unsigned spectrum_step; bool spectrum_valid, dirty;
-    int16_t spectrum_plot[SCOUT_SPEC_W]; scout_signal_cal_t cal; } scout;
+    int16_t spectrum_plot[SCOUT_SPEC_W]; } scout;
+static struct { scout_signal_cal_t cal; } scout_cold;
 static int dummy;
 static int *scout_rid = &dummy;
 static int64_t esp_timer_get_time(void) { return 100; }
@@ -32,20 +33,20 @@ static void *heap_caps_malloc(size_t size, unsigned caps) {
     return malloc(size);
 }
 static void scout_cal_finish(bool passed) {
-    scout.cal.stage = passed ? SCOUT_CAL_REVIEW : SCOUT_CAL_FAILED;
+    scout_cold.cal.stage = passed ? SCOUT_CAL_REVIEW : SCOUT_CAL_FAILED;
 }
 '''
 harness += source[start:end] + r'''
 int main(void) {
-    scout.cal.tool = SCOUT_CAL_DIGITAL;
+    scout_cold.cal.tool = SCOUT_CAL_DIGITAL;
     scout_cal_begin();
-    assert(scout.cal.stage == SCOUT_CAL_BASELINE && scout.cal.quiet_plot);
-    for (unsigned i = 0; i < SCOUT_SPEC_W; ++i) assert(scout.cal.quiet_plot[i] == INT16_MIN);
-    free(scout.cal.quiet_plot);
-    scout.cal.quiet_plot = NULL;
+    assert(scout_cold.cal.stage == SCOUT_CAL_BASELINE && scout_cold.cal.quiet_plot);
+    for (unsigned i = 0; i < SCOUT_SPEC_W; ++i) assert(scout_cold.cal.quiet_plot[i] == INT16_MIN);
+    free(scout_cold.cal.quiet_plot);
+    scout_cold.cal.quiet_plot = NULL;
     exhaust = true;
     scout_cal_begin();
-    assert(scout.cal.stage == SCOUT_CAL_FAILED);
+    assert(scout_cold.cal.stage == SCOUT_CAL_FAILED);
 }
 '''
 with tempfile.TemporaryDirectory(dir=os.getenv("TMPDIR")) as work:

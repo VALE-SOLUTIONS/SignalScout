@@ -134,7 +134,7 @@ with tempfile.TemporaryDirectory(prefix='scout-receive-') as tmp:
     (path/'test.c').write_text(harness)
     exe=path/('test.exe' if os.name=='nt' else 'test')
     command=shlex.split(os.environ.get('CC','cc'))
-    command += ['-std=c11','-O2','-I'+str(root/'firmware-src/components/cyd_c5/include'),
+    command += ['-std=c11','-O2','-UNDEBUG','-I'+str(root/'firmware-src/components/cyd_c5/include'),
                 '-I'+str(root/'firmware-src/main/families/c5_c6_c61'),str(path/'test.c'),'-o',str(exe)]
     subprocess.run(command,check=True)
     subprocess.run([str(exe)],check=True)
