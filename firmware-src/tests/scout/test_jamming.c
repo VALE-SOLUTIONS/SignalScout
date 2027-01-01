@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 #include "../../main/families/c5_c6_c61/scout_jamming.h"
 
 #define W 216
@@ -44,6 +45,28 @@ int main(void) {
     scout_jamming_reset(); t = 1;
     fill(INT16_MIN);
     assert(!run(10000000));
+
+    /* 2.4 GHz: a wide Wi-Fi channel (half the band) is not jamming; the whole band rising is, and it is named. */
+    scout_jamming_reset(); t = 1;
+    fill(-9000);
+    for (int i = 0; i < 20; i++) { scout_jamming_update_24(plot, W, t); t += 7000000; }
+    for (unsigned i = 0; i < W / 2; i++) plot[i] = -6000;
+    for (int i = 0; i < 4; i++) { assert(!scout_jamming_update_24(plot, W, t)); t += 7000000; }
+    fill(-7000);
+    assert(!scout_jamming_update_24(plot, W, t)); t += 7000000;   /* one measurement is not enough */
+    assert(scout_jamming_update_24(plot, W, t));
+    assert(!strcmp(scout_jamming_text(t), "2.4 GHz JAMMING"));
+    for (int i = 0; i < 3; i++) { scout_jamming_update(plot, W, t); t += 1000000; }
+    assert(!scout_jamming_text(t + SCOUT_JAM_STALE_US + 1));        /* not measured for a while: say nothing */
+
+    /* The 80-channel form used by boards without the wide looks, then both bands at once. */
+    scout_jamming_reset(); t = 1;
+    fill(-9000);
+    scout_jamming_update_24(plot, 80, t); scout_jamming_update(plot, W, t); t += 7000000;
+    fill(-7000);
+    scout_jamming_update_24(plot, 80, t); scout_jamming_update(plot, W, t); t += 7000000;
+    scout_jamming_update_24(plot, 80, t); scout_jamming_update(plot, W, t);
+    assert(!strcmp(scout_jamming_text(t), "2.4 + 5.8 GHz JAMMING"));
     puts("jamming ok");
     return 0;
 }

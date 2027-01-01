@@ -2138,6 +2138,7 @@ static void scout_rf_probe(unsigned centre) {
 }
 #endif
 static void scout_jamming_step(const int16_t *plot, unsigned n, int64_t now);   /* scout_alerts.h */
+static void scout_jamming_step_24(const int16_t *plot, unsigned n, int64_t now);
 #if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
 /* One turn on the watch: analog (every channel), digital (every slice), control links, then a second, shorter
  * video check (digital from 5350 MHz up, analog on the channels that slice sweep found busy), then Remote ID.
@@ -4763,6 +4764,9 @@ enum { SCOUT_CONTROL_LOOKS = 8 };   /* wide ELRS looks per block (32 a pass, eac
 enum { SCOUT_CONTROL_LOOKS = 20 };   /* single-channel ELRS looks per block */
 #endif
 enum { SCOUT_CONTROL_STEPS = 4 * (SCOUT_CONTROL_LOOKS + 1) };
+#if !CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+static SCOUT_ALERT_RAM int16_t scout_jam_levels[80];   /* 2.4 GHz level per hop channel */
+#endif
 static void scout_control_capture(int64_t now) {
     scout_control_t *c = &scout.control;
     const unsigned block = c->step / (SCOUT_CONTROL_LOOKS + 1), channel = c->step % (SCOUT_CONTROL_LOOKS + 1);
@@ -4832,13 +4836,14 @@ static void scout_control_capture(int64_t now) {
             c->errors++;
         } else {
             unsigned mhz;
-            scout_history_t *h = scout_history_on_screen() ? scout_history_get() : NULL;
+            scout_history_t *h = scout_history_get();   /* its 2.4 GHz levels also feed the jamming check */
             const unsigned sf = scout_elrs_wide_look(DUMP_BUF, tune, &mhz, &quality, h ? h->plot24 : NULL);
             if (h) {
                 int floor = INT16_MAX;
                 for (unsigned x = 0; x < SCOUT_SPEC_W; ++x)
                     if (h->plot24[x] != INT16_MIN && h->plot24[x] < floor) floor = h->plot24[x];
-                (void)scout_history_add(1, h->plot24, floor + 400, 5000);   /* 4 dB over the quietest column: peaks of noise stay dark */
+                if (scout_history_on_screen())
+                    (void)scout_history_add(1, h->plot24, floor + 400, 5000);   /* 4 dB over the quietest column: peaks of noise stay dark */
             }
             scout_cycle.elrs_looks++;
             scout_cycle.elrs_hits += sf != 0;
@@ -4862,6 +4867,10 @@ static void scout_control_capture(int64_t now) {
         if (!ddc_snapshot(16,1600,2,10,400000,&elapsed,&got)) {
             c->errors++;
         } else {
+            const int16_t *iq = (const int16_t *)DUMP_BUF;   /* this channel's level, for the jamming check */
+            uint64_t power = 0;
+            for (unsigned i = 0; i < 2 * got; ++i) power += (uint64_t)((int32_t)iq[i] * iq[i]);
+            scout_jam_levels[(frequency_mhz - 2400) % 80] = (int16_t)db100_u64(got ? power / got : 0);
             unsigned sf = scout_elrs_chirps(DUMP_BUF,got,sin_tab,&quality);
             if (sf) {
                 if (c->elrs_sf != sf) c->elrs_hops = 0;
@@ -4886,6 +4895,13 @@ static void scout_control_capture(int64_t now) {
         c->dji.history = (c->dji.history << 1) | c->dji.seen;
         c->elrs.seen = c->dji.seen = false;
         c->passes++;
+        if (scout.page != SCOUT_SIGNAL_CAL) {
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+            if (scout_history) scout_jamming_step_24(scout_history->plot24, SCOUT_SPEC_W, now);
+#else
+            scout_jamming_step_24(scout_jam_levels, 80, now);
+#endif
+        }
     }
 }
 #endif
