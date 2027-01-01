@@ -9,6 +9,7 @@
 #include "cyd_wallpaper.h"
 #include "scout_version.h"
 #include "fpv_scan.h"
+#include "button_gesture.h"
 #include "scout_video.h"
 #if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
 #include "scout_shots.h"
@@ -984,14 +985,55 @@ static void scout_log_input(int x, int y) {
 
 #if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
 static char scout_shot_note[32];
-static int64_t scout_shot_note_until, scout_full_tap_at;   /* a full-screen tap waiting for a second one */
+static int64_t scout_shot_note_until;
 static void scout_shot_take(void) {
     const uint32_t seq = scout_shot_save(scout_current_channel().mhz);
-    if (seq) snprintf(scout_shot_note, sizeof(scout_shot_note), "SCREENSHOT %lu SAVED", (unsigned long)seq);
-    else strcpy(scout_shot_note, "SCREENSHOT FAILED");
+    /* The 1.69 has no card slot (Waveshare's board file: SD pins not connected): say so; the copy stays in flash. */
+    strcpy(scout_shot_note, seq ? "NO SD - KEPT ON WATCH" : "NO SD");
     printf("SCOUT SHOT saved=%lu\n", (unsigned long)seq);
     scout_shot_note_until = esp_timer_get_time() + 2000000;
     scout_video_invalidate();
+}
+/* Full-screen video touch: its own 8 ms timer, because the UI step (~70 ms here) merged or missed quick taps,
+ * and a stressed user taps fast. "SCOUT TAPS n gap" feeds the same detector for a bench check. */
+static int64_t scout_sim_at;
+static unsigned scout_sim_taps, scout_sim_gap_ms;
+static touch_tap2_t scout_taps;
+static volatile int scout_tap_event;
+static void scout_full_sample(void *arg) {
+    (void)arg;
+    const int64_t now = esp_timer_get_time();
+    int x, y;
+    bool raw = cyd_touch(&x, &y);
+    if (scout_sim_at) {
+        const unsigned ms = (unsigned)((now - scout_sim_at) / 1000), period = 40 + scout_sim_gap_ms;
+        if (ms >= scout_sim_taps * period) scout_sim_at = 0;
+        else raw = ms % period < 40;
+    }
+    const int event = touch_tap2_step(&scout_taps, raw, now);
+    if (event != TAP2_NONE) scout_tap_event = event;
+}
+/* Runs the sampler only while the video is full screen, and acts on what it saw. */
+static void scout_full_touch(void) {
+    static esp_timer_handle_t timer;
+    static bool running;
+    if (scout_full_view != SCOUT_FULL_VIDEO) {
+        if (running) { esp_timer_stop(timer); running = false; }
+        return;
+    }
+    if (!running) {
+        const esp_timer_create_args_t args = {.callback = scout_full_sample, .name = "taps"};
+        if (!timer && esp_timer_create(&args, &timer) != ESP_OK) return;
+        memset(&scout_taps, 0, sizeof(scout_taps));
+        scout_taps.quiet_until = esp_timer_get_time() + 500000;   /* the taps that opened the view */
+        scout_tap_event = TAP2_NONE;
+        running = esp_timer_start_periodic(timer, 8000) == ESP_OK;
+        return;
+    }
+    const int event = scout_tap_event;
+    scout_tap_event = TAP2_NONE;
+    if (event == TAP2_DOUBLE) scout_shot_take();
+    else if (event == TAP2_SINGLE) scout_full_set(SCOUT_FULL_NONE);
 }
 #endif
 static void scout_toggle_fullscreen(void) {
@@ -1425,6 +1467,9 @@ static void scout_manual_log_tick(int64_t now) {
 }
 
 static void scout_input(void) {
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    scout_full_touch();
+#endif
     int x, y;
     bool down = scout_touch_gate(cyd_touch(&x, &y), &x, &y);   /* taps on release; 1.5 s hold = mute; dark screen rules */
 #if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
@@ -1438,19 +1483,17 @@ static void scout_input(void) {
         scout_warning_ack();
         return;
     }
-#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
-    if (scout_full_tap_at && esp_timer_get_time() - scout_full_tap_at >= SCOUT_DOUBLE_TAP_US) {
-        scout_full_tap_at = 0;
-        if (scout_full_view == SCOUT_FULL_VIDEO) scout_full_set(SCOUT_FULL_NONE);
-    }
-#endif
     if (scout_plot_tap_at && esp_timer_get_time() - scout_plot_tap_at >= SCOUT_DOUBLE_TAP_US) {
         scout_plot_tap_at = 0;   /* no second tap: it was a single one */
         if (scout.page == SCOUT_SCAN_PAGE && !scout_full_view) scout_navigation_action(SCOUT_NAV_SCAN_DISPLAY);
     }
     if (scout_swipe) {
-        const uint8_t swipe = scout_swipe;
+        uint8_t swipe = scout_swipe;
         scout_swipe = SCOUT_SWIPE_NONE;
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+        /* Two hurried taps in different spots look like a swipe; in full-screen video taps are read on their own. */
+        if (scout_full_view == SCOUT_FULL_VIDEO) swipe = SCOUT_SWIPE_NONE;
+#endif
         static const char *const swipes[] = {"", "left", "right", "up", "down"};
         printf("SCOUT INPUT swipe=%s page=%u\n", swipes[swipe], scout.page);
         if ((swipe==SCOUT_SWIPE_UP || swipe==SCOUT_SWIPE_DOWN) &&
@@ -1558,13 +1601,7 @@ static void scout_input(void) {
     } else if (down && !scout.touching && scout.page == SCOUT_SCAN_PAGE &&
         (scout_full_view || (scout.video_live && y >= SCOUT_VIDEO_Y && y < SCOUT_VIDEO_Y + SCOUT_VIDEO_H))) {
 #if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
-        if (scout_full_view == SCOUT_FULL_VIDEO) {   /* two taps: screenshot; one (once no second follows): back */
-            const int64_t now = esp_timer_get_time();
-            if (scout_full_tap_at && now - scout_full_tap_at < SCOUT_DOUBLE_TAP_US) {
-                scout_full_tap_at = 0;
-                scout_shot_take();
-            } else scout_full_tap_at = now;
-        } else
+        if (scout_full_view != SCOUT_FULL_VIDEO)   /* full screen: scout_full_touch() reads the taps */
 #endif
         scout_full_set(scout_full_view ? SCOUT_FULL_NONE : SCOUT_FULL_VIDEO);   /* video tap: full video; any full view: back */
     } else if (down && !scout.touching) {
@@ -3693,6 +3730,20 @@ static bool cyd_ui_command(const char *line) {
     if (!strcmp(line, "SCOUT VIDEO FULL") && scout.page == SCOUT_SCAN_PAGE && (scout.video_full || scout.video_live)) {
         scout_toggle_fullscreen();
         reply("OK\n");
+        return true;
+    }
+    if (!strncmp(line, "SCOUT TAPS ", 11)) {   /* simulated taps for the full-screen detector */
+        char *end;
+        scout_sim_taps = strtoul(line + 11, &end, 10);
+        scout_sim_gap_ms = strtoul(end, NULL, 10);
+        scout_sim_at = esp_timer_get_time();
+        reply("OK\n");
+        return true;
+    }
+    if (!strcmp(line, "SCOUT TAPS?")) {
+        char text[24];
+        snprintf(text, sizeof(text), "TAPS full=%u\n", scout.video_full);
+        reply(text);
         return true;
     }
     if (!strcmp(line, "SCOUT SHOT TAKE")) {

@@ -28,20 +28,22 @@ def main():
     ap.add_argument("--all", action="store_true"); ap.add_argument("--out", default=".")
     a = ap.parse_args()
     s = serial.Serial(a.port, 115200, timeout=1)
-    for _ in range(10):   # opening the port can restart the watch: ask until it answers
+    text = ""
+    for _ in range(12):   # opening the port can restart the watch: ask until the list itself starts
         s.reset_input_buffer(); s.write(b"SCOUT SHOTS?\r\n")
-        time.sleep(0.5)
-        if s.in_waiting:
+        end = time.time() + 2
+        while time.time() < end and not text.startswith(("SHOT ", "END", "ERR")):
+            text = s.readline().decode("ascii", "replace").strip()
+        if text.startswith(("SHOT ", "END", "ERR")):
             break
-        time.sleep(1)
+    else:
+        sys.exit("no reply from the watch")
     have = []
-    while True:
-        text = line(s, ("SHOT ", "END", "ERR"))
+    while text != "END":
         if text.startswith("ERR"):
             sys.exit(text)
-        if text == "END":
-            break
         have.append(int(text.split()[1]))
+        text = line(s, ("SHOT ", "END", "ERR"))
     wanted = have if a.all else a.numbers or sorted(have)[-1:]
     if not wanted:
         print("no screenshots stored")

@@ -41,3 +41,33 @@ static inline bool touch_lift_step(touch_lift_t *t, bool raw, int64_t now) {
     }
     return t->down;
 }
+
+/* Single or double tap from raw contact samples taken every few ms (capacitive panel: a short lift is a real
+ * lift, unlike TOUCH_LIFT_US above). A contact already there when the detector starts does not count; one
+ * held for TAP2_HOLD_US is not a tap. SINGLE is reported once no second tap can follow. */
+#define TAP2_LIFT_US 12000LL
+#define TAP2_QUIET_US 800000LL   /* after a double: extra panic taps do nothing (one alone would be a SINGLE) */
+#define TAP2_HOLD_US 600000LL
+#define TAP2_GAP_US 500000LL
+typedef struct { bool armed, down, lost; int64_t down_at, lost_at, first_at, quiet_until; } touch_tap2_t;
+enum { TAP2_NONE, TAP2_SINGLE, TAP2_DOUBLE };
+static inline int touch_tap2_step(touch_tap2_t *t, bool raw, int64_t now) {
+    if (now < t->quiet_until) { t->armed = t->down = t->lost = false; t->first_at = 0; return TAP2_NONE; }
+    if (!t->armed) { t->armed = !raw; return TAP2_NONE; }
+    if (raw) {
+        if (!t->down) { t->down = true; t->down_at = now; }
+        t->lost = false;
+    } else if (t->down) {
+        if (!t->lost) { t->lost = true; t->lost_at = now; }
+        else if (now - t->lost_at >= TAP2_LIFT_US) {
+            t->down = t->lost = false;
+            if (t->lost_at - t->down_at >= TAP2_HOLD_US) t->first_at = 0;
+            else if (t->first_at && t->down_at - t->first_at < TAP2_GAP_US) {
+                t->first_at = 0; t->quiet_until = now + TAP2_QUIET_US; return TAP2_DOUBLE;
+            }
+            else t->first_at = t->lost_at;
+        }
+    }
+    if (!t->down && t->first_at && now - t->first_at >= TAP2_GAP_US) { t->first_at = 0; return TAP2_SINGLE; }
+    return TAP2_NONE;
+}
