@@ -81,3 +81,7 @@ python tools/offline-simulator/test_profiles.py
 python tools/offline-simulator/test_ui_controls.py   # clicks every control on every page
 python tools/offline-simulator/test_ui_controls.py --html site/SignalScout-<version>-Offline-Simulator.html
 ```
+
+The Waveshare 1.69 view draws the watch's own screens in 240x280 device units, with an Inter subset and the firmware's theme shading.
+Use **Jammer demo** for the jamming warnings; double-tap full-screen video for the screenshot message. Inside the installer,
+the whole page takes on the theme chosen in the Configurator.

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
   <title>SignalScout Offline Simulator</title>
   <style>
     :root { color-scheme: dark; font: 16px/1.5 system-ui, sans-serif; color: #eef3fa; background: #0a0e14; --mint: #66e1c8; --muted: #a7b6c8; }
@@ -68,34 +68,92 @@
     .device-body[data-board=watch] .frame { border-radius: 26px; border-width: 9px; }
     .device-body[data-board=watch] .screen { border-radius: 17px; }
     .device-body[data-board=watch]::before, .device-body[data-board=watch]::after { display: none; }
-    /* Apostle chrome (watch 1.69) — pure HTML/CSS, no images */
-    .screen.apostle { background: #070B09; color: #FFE3A9; font-family: ui-monospace, Consolas, monospace; }
-    .screen.apostle .bar { display: none; }
-    .screen.apostle .content { padding: 0; overflow: hidden; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-    .screen.apostle .ap-shell { flex: 1; min-height: 0; margin: 2.4%; border: 1px solid #976324; display: flex; flex-direction: column; background: #070B09; }
-    .screen.apostle .ap-banner { background: #D38B35; color: #080B09; display: flex; justify-content: space-between; align-items: center; padding: .45em .6em; font: 800 clamp(12px, 4.6cqw, 18px)/1 ui-monospace, monospace; letter-spacing: .04em; clip-path: polygon(0 0, 100% 0, 100% 100%, 36% 100%, 32% 78%, 0 78%); }
-    .screen.apostle .ap-status { margin: .55em 3.5% 0; padding: .55em .45em; border: 1.4px solid var(--ap-accent, #74DE91); background: #101A12; color: var(--ap-accent, #74DE91); text-align: center; font: 800 clamp(12px, 4.4cqw, 17px)/1.1 ui-monospace, monospace; clip-path: polygon(0 0, 92% 0, 100% 30%, 100% 100%, 8% 100%, 0 70%); }
-    .screen.apostle .ap-grid { flex: 1; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: .45em; padding: .7em 3.5% .4em; min-height: 0; }
-    .screen.apostle .ap-tile { margin: 0; border: 1px solid #559768; background: #112019; color: #CC9B49; border-radius: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .4em; padding: .45em .3em; font: 800 clamp(14px, 5.4cqw, 22px)/1.05 ui-monospace, monospace; clip-path: polygon(8% 0, 100% 0, 100% 78%, 92% 100%, 0 100%, 0 22%); }
-    .screen.apostle .ap-tile .label { color: var(--signal, #CC9B49); }
-    .screen.apostle .ap-tile .dot { width: .7em; height: .7em; border-radius: 50%; background: #3a4a40; }
-    .screen.apostle .ap-tile[data-hit=true] { border-color: #74DE91; }
-    .screen.apostle .ap-tile[data-hit=true] .dot { background: #74DE91; box-shadow: 0 0 6px #74de9188; }
-    .screen.apostle .ap-tile .state { font-size: .78em; color: #74DE91; font-weight: 800; letter-spacing: .02em; }
-    .screen.apostle .ap-tile .state[data-off=true] { color: #6a7a68; }
-    .screen.apostle .ap-tile:hover, .screen.apostle .ap-tile:focus-visible, .screen.apostle .ap-tile.touch-active { filter: brightness(1.15); outline: 1px solid #FFB82E; }
-    .screen.apostle .ap-foot { margin: .35em 3.5% 3%; padding: .55em .45em; background: #261F10; border: 1px solid #A16C2D; text-align: center; color: #FFB82E; font: 800 clamp(11px, 3.8cqw, 15px)/1.25 ui-monospace, monospace; }
-    .screen.apostle .ap-foot small { display: block; color: #A07840; font-weight: 700; font-size: .9em; margin-top: .25em; }
-    .screen.apostle .ap-title { margin: .65em 3.5% .4em; color: #FFB82E; font: 800 clamp(16px, 5.5cqw, 22px)/1.1 ui-monospace, monospace; }
-    .screen.apostle .ap-rows { display: grid; gap: .42em; padding: 0 3.5% .5em; }
-    .screen.apostle .ap-row { display: flex; justify-content: space-between; align-items: center; margin: 0; padding: .7em .75em; border: 1px solid #A16C2D; background: #182016; color: #D5A15B; font: 800 clamp(13px, 4.8cqw, 18px)/1 ui-monospace, monospace; border-radius: 0; clip-path: polygon(0 0, 94% 0, 100% 28%, 100% 100%, 0 100%); }
-    .screen.apostle .ap-row[data-on=true], .screen.apostle .ap-row:focus-visible, .screen.apostle .ap-row.touch-active { background: #B77D30; color: #080B09; }
-    .screen.apostle .ap-panel { margin: .55em 3.5% 3%; padding: .75em .7em; border: 1px solid #A16C2D; background: #101A12; flex: 1; display: flex; flex-direction: column; gap: .55em; min-height: 0; }
-    .screen.apostle .ap-hero { text-align: center; color: #6FCCC4; font: 800 clamp(22px, 7.5cqw, 32px)/1.1 ui-monospace, monospace; margin: .4em 0 .2em; }
-    .screen.apostle .ap-meta { display: grid; gap: .45em; color: #6FCCC4; font: 700 clamp(11px, 3.8cqw, 15px)/1.2 ui-monospace, monospace; }
-    .screen.apostle .ap-meta div { display: flex; justify-content: space-between; gap: .5em; }
-    .screen.apostle .ap-actions { display: grid; grid-template-columns: 1fr 1fr; gap: .35em; }
-    .screen.apostle .ap-actions button { margin: 0; border: 1px solid #A16C2D; background: #182016; color: #D5A15B; font: 800 clamp(12px, 4.2cqw, 16px)/1.1 ui-monospace, monospace; border-radius: 0; min-height: 2.4em; }
+    /* Waveshare 1.69 watch: the firmware's own screens in 240x280 device units (--u), HTML only. */
+    @font-face { font-family: "Scout Inter"; font-weight: 400 600; src: url(data:font/woff2;base64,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) format("woff2"); } /* Inter subset, SIL OFL 1.1 */
+    .screen.watch { --u: calc(100cqw / 240); position: relative; background: var(--w-bg); color: var(--w-ink); font: 400 calc(12 * var(--u))/calc(15 * var(--u)) "Scout Inter", system-ui, sans-serif; }
+    .frame[data-orientation=Landscape] .screen.watch { --u: calc(100cqw / 280); }
+    .device-body[data-board=watch] .screen.watch { border-radius: calc(38 * var(--u)); }
+    .screen.watch button, .screen.watch select, .screen.watch input { font-family: inherit; }
+    .screen.watch .content { flex: 1; min-height: 0; padding: 0; margin: 0; position: relative; display: block; overflow: hidden auto; scrollbar-width: none; }
+    .screen.watch .content::-webkit-scrollbar { display: none; }
+    .w-head { position: relative; flex: none; height: calc(40 * var(--u)); background: var(--w-header); color: var(--w-hfg); }
+    .w-head .w-clock { position: absolute; left: calc(26 * var(--u)); top: calc(5 * var(--u)); white-space: nowrap; }
+    .w-head .w-battery { position: absolute; right: calc(26 * var(--u)); top: calc(5 * var(--u)); display: flex; align-items: center; gap: calc(4 * var(--u)); }
+    .screen.watch .w-head .device-battery { position: static; display: flex; align-items: center; gap: calc(3 * var(--u)); margin: 0; padding: 0; min-height: 0; border: 0; background: none; color: inherit; font: inherit; }
+    .screen.watch .device-battery svg { width: calc(22 * var(--u)); height: calc(11 * var(--u)); }
+    .screen.watch .header-signals { position: absolute; left: calc(100 * var(--u)); right: calc(78 * var(--u)); top: calc(5 * var(--u)); display: flex; justify-content: center; gap: calc(3 * var(--u)); overflow: hidden; white-space: nowrap; }
+    .screen.watch .header-signals i { font-style: normal; background: var(--w-low); padding: 0 calc(2 * var(--u)); }
+    .w-sub { position: absolute; left: 0; right: 0; top: calc(20 * var(--u)); height: calc(20 * var(--u)); background: var(--w-low); color: var(--w-accent); }
+    .screen.watch .w-readout, .screen.watch .w-back { position: absolute; margin: 0; padding: 0; min-height: 0; border: 0; border-radius: 0; background: none; color: var(--w-accent); }
+    .screen.watch .w-readout { inset: 0; width: 100%; font-size: calc(14 * var(--u)); font-weight: 500; line-height: calc(20 * var(--u)); }
+    .screen.watch .w-back { left: calc(9 * var(--u)); top: calc(1 * var(--u)); display: flex; align-items: center; gap: calc(6 * var(--u)); font-size: calc(12 * var(--u)); line-height: calc(18 * var(--u)); }
+    .screen.watch .w-back svg { width: calc(14 * var(--u)); height: calc(12 * var(--u)); fill: none; stroke: currentColor; stroke-width: 3; }
+    /* Absolutely placed page parts; top values are the firmware's screen y minus the 40-unit header. */
+    .w-abs { position: absolute; margin: 0; }
+    .screen.watch canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+    .screen.watch .w-plain { padding: 0; min-height: 0; border: 0; border-radius: 0; background: none; color: inherit; }
+    /* Apostle box: 6-unit chamfer top-left and bottom-right with a stroke. */
+    .screen.watch :is(.w-box, .row, .pair > button, .actions > button, form button) { position: relative; isolation: isolate; border: 0; border-radius: 0; background: var(--w-line); color: var(--w-ink); box-shadow: none;
+      clip-path: polygon(calc(6 * var(--u)) 0, 100% 0, 100% calc(100% - 6 * var(--u)), calc(100% - 6 * var(--u)) 100%, 0 100%, 0 calc(6 * var(--u))); }
+    .screen.watch :is(.w-box, .row, .pair > button, .actions > button, form button)::before { content: ""; position: absolute; z-index: -1; inset: calc(1 * var(--u)); background: var(--w-panel);
+      clip-path: polygon(calc(5.6 * var(--u)) 0, 100% 0, 100% calc(100% - 5.6 * var(--u)), calc(100% - 5.6 * var(--u)) 100%, 0 100%, 0 calc(5.6 * var(--u))); }
+    .screen.watch :is(.w-box, button.row, .pair > button, .actions > button)[aria-pressed=true]::before, .screen.watch .w-box.on::before { background: var(--w-selected); }
+    .screen.watch .row::after { content: none; }
+    .screen.watch .w-abs.w-box { position: absolute; }
+    .screen.watch button:focus-visible { outline: 2px solid var(--w-accent); outline-offset: -2px; }
+    .w-foot { position: absolute; left: calc(8 * var(--u)); right: calc(8 * var(--u)); top: calc(204 * var(--u)); height: calc(32 * var(--u)); display: flex; gap: calc(4 * var(--u)); }
+    .screen.watch .w-foot > button { flex: 1; min-width: 0; min-height: 0; height: 100%; margin: 0; padding: 0; font-size: calc(14 * var(--u)); font-weight: 500; }
+    .screen.watch .w-foot > button:first-child { clip-path: none; border: calc(1 * var(--u)) solid var(--w-line); border-radius: 0 0 0 calc(34 * var(--u)); background: var(--w-panel); text-indent: calc(5 * var(--u)); }
+    .screen.watch .w-foot > button:last-child { clip-path: none; border: calc(1 * var(--u)) solid var(--w-line); border-radius: 0 0 calc(34 * var(--u)) 0; background: var(--w-panel); text-indent: calc(-4 * var(--u)); }
+    .screen.watch .w-foot > button:is(:first-child, :last-child)::before { content: none; }
+    .w-axis { left: calc(12 * var(--u)); right: calc(12 * var(--u)); display: flex; justify-content: space-between; color: var(--w-muted); height: calc(17 * var(--u)); }
+    .screen.watch .w-bars { left: calc(99 * var(--u)); width: calc(42 * var(--u)); height: calc(17 * var(--u)); display: flex; align-items: flex-end; gap: calc(3 * var(--u)); }
+    .w-bars i { width: calc(6 * var(--u)); background: var(--w-off); }
+    .w-bars i[data-lit=true] { background: var(--w-accent); }
+    .w-tags { left: 0; right: 0; display: grid; justify-items: center; gap: calc(4 * var(--u)); font-size: calc(14 * var(--u)); line-height: calc(20 * var(--u)); pointer-events: none; }
+    .w-tags b { font-weight: 500; background: #000; padding: 0 calc(3 * var(--u)); }
+    .screen.watch .video.w-video { position: absolute; left: calc(28 * var(--u)); top: calc(60 * var(--u)); width: calc(184 * var(--u)); height: calc(138 * var(--u)); min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: #000; }
+    .screen.watch .w-video canvas { height: 100%; }
+    .screen.watch .w-video .overlay { display: none; }
+    .screen.watch .full { position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: #000; }
+    .screen.watch .full .video { width: 100%; height: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; background: #000; }
+    .screen.watch .full .overlay { display: none; }
+    .w-shot { position: absolute; left: 0; right: 0; bottom: calc(14 * var(--u)); text-align: center; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; pointer-events: none; }
+    /* Settings-style lists. */
+    .screen.watch .w-list { padding: calc(4 * var(--u)) calc(12 * var(--u)) calc(6 * var(--u)) calc(8 * var(--u)); display: flex; flex-direction: column; gap: calc(4 * var(--u)); }
+    .screen.watch .w-list .row { flex: none; display: flex; align-items: center; gap: calc(6 * var(--u)); width: 100%; min-height: calc(34 * var(--u)); margin: 0; padding: 0 calc(8 * var(--u)); text-align: left; font-size: calc(12 * var(--u)); }
+    .screen.watch .w-list button.row:has(> strong:only-child), .screen.watch .w-list > button.row:not(:has(*)) { font-size: calc(14 * var(--u)); font-weight: 500; }
+    .screen.watch .w-list .row strong { font-weight: 400; }
+    .screen.watch .w-list .row .rule { display: block; flex: 1; min-width: calc(10 * var(--u)); height: 0; border: 0; border-top: calc(1 * var(--u)) solid var(--w-line); }
+    .screen.watch .w-list .row > span { color: var(--w-accent); text-align: right; }
+    .screen.watch .w-list :is(.reading, p, label) { margin: 0; color: var(--w-muted); font-size: calc(12 * var(--u)); line-height: calc(15 * var(--u)); }
+    .screen.watch .w-list .row.signal-type { min-height: calc(34 * var(--u)); justify-content: space-between; border-left: 0; }
+    .screen.watch .w-list .signal-type strong { font-size: calc(13 * var(--u)); color: var(--w-muted); }
+    .screen.watch .w-list .signal-type[data-active=true] strong { color: var(--signal, var(--w-ink)); }
+    .screen.watch .w-list .sig-icon { display: grid; justify-items: center; font-size: calc(11 * var(--u)); line-height: calc(12 * var(--u)); color: var(--w-muted); }
+    .screen.watch .w-list .sig-icon svg { width: calc(16 * var(--u)); height: calc(14 * var(--u)); transform: rotate(90deg); }
+    .screen.watch .w-list :is(.pair, .actions) { display: flex; gap: calc(4 * var(--u)); }
+    .screen.watch .w-list :is(.pair, .actions, form) > button { flex: 1; min-height: calc(30 * var(--u)); }
+    .screen.watch .w-list :is(input, select) { width: 100%; background: var(--w-panel); color: var(--w-ink); border: 1px solid var(--w-line); border-radius: 0; font-size: calc(12 * var(--u)); }
+    .screen.watch .w-list .graph { height: calc(60 * var(--u)); background: none; border: 0; padding: 0; }
+    .screen.watch .w-page { flex: none; display: flex; gap: calc(4 * var(--u)); padding: calc(4 * var(--u)) calc(8 * var(--u)) calc(6 * var(--u)); }
+    .screen.watch .w-page > button { flex: 1; min-height: 0; height: calc(24 * var(--u)); margin: 0; padding: 0; font-size: calc(13 * var(--u)); }
+    /* Tune, Control Links and Remote ID. */
+    .screen.watch .w-keys > button { position: absolute; margin: 0; min-height: 0; padding: 0; font-size: calc(14 * var(--u)); font-weight: 500; }
+    .w-card { left: calc(8 * var(--u)); right: calc(8 * var(--u)); height: calc(66 * var(--u)); background: var(--w-panel); padding: calc(6 * var(--u)) calc(9 * var(--u)); }
+    .w-card div { display: flex; justify-content: space-between; margin-bottom: calc(14 * var(--u)); }
+    .w-card div:first-child { font-size: calc(14 * var(--u)); }
+    .w-card .dim { color: var(--w-muted); }
+    /* Warning plate: every popup, jamming and threat uses it. */
+    .w-plate, .frame[data-board=watch] .toast { position: absolute; z-index: 5; left: calc(8 / 240 * 100%); right: calc(8 / 240 * 100%); margin: 0; padding: .1em 7% .25em; border-radius: 0; text-align: center; pointer-events: none;
+      font: 400 clamp(9px, 5cqw, 15px)/1.25 "Scout Inter", system-ui, sans-serif; color: #ffe3a9; border: 1px solid var(--plate, #ffb82e);
+      background: repeating-linear-gradient(135deg, var(--plate, #ffb82e) 0 5px, transparent 5px 10px) left / 5% 100% no-repeat, repeating-linear-gradient(135deg, var(--plate, #ffb82e) 0 5px, transparent 5px 10px) right / 5% 100% no-repeat, #080604; }
+    .w-plate::before, .frame[data-board=watch] .toast::before { content: attr(data-word); display: block; color: var(--plate, #ffb82e); font-size: 1.17em; font-weight: 500; }
+    .frame[data-board=watch] .toast::before { content: "NOTICE"; }
+    .w-plate { pointer-events: auto; cursor: pointer; }
+    .w-plate[hidden] { display: none; }
+    .w-plate { top: calc(41 / 280 * 100%); }
+    .frame[data-board=watch] .toast { top: calc(41 / 280 * 100%); bottom: auto; }
     .device-body[data-board=lcd147] { max-width: 305px; background: #153659; border-color: #30648c; }
     .device-body[data-board=lcd147] .device-brand { color: #d9e6f2; }
     .device-body[data-orientation=Landscape] { max-width: none; }
@@ -340,6 +398,14 @@
     .screen[data-theme=phosphor] .bar { background:var(--ui-selected); }
     .screen[data-theme=phosphor] .log-type { color:var(--ui-accent); }
     .screen[data-theme=cyberpunk] .bar h2 { color:#ff81cd; font-style:italic; }
+    body.themed { background: var(--w-bg); color: var(--w-ink); }
+    body.themed .panel, body.themed fieldset { background: var(--w-panel); border-color: var(--w-line); color: var(--w-ink); }
+    body.themed :is(h1, h2, legend, strong) { color: var(--w-ink); }
+    body.themed :is(header .sub, .hint, .device-note, .control-guide p, small, footer, footer a, .tool-links a) { color: var(--w-muted); }
+    body.themed :is(.bench, .control-guide, header) :is(button, select, input[type=number]) { background: var(--w-low); border-color: var(--w-line); color: var(--w-ink); }
+    body.themed :is(.bench, .source, .control-guide) { border-color: var(--w-line); }
+    body.themed .source { background: var(--w-low); }
+    body.themed input { accent-color: var(--w-accent); }
   </style>
 </head>
 <body>
@@ -358,6 +424,7 @@
         <span class="led" id="led" aria-hidden="true"></span>
         <div class="screen" id="screen"></div>
         <div class="toast" id="toast" role="status" aria-live="polite"></div>
+        <div class="w-plate" id="plate" role="alert" hidden></div>
         <span class="touch-mark" id="touch-mark" hidden></span>
         <div class="power-countdown" id="power-countdown" hidden><strong>Powering off</strong><span id="power-count"></span><progress id="power-progress" max="3000" value="0"></progress></div>
       </div>
@@ -373,6 +440,7 @@
       <fieldset id="preview-themes"><legend>Themes</legend>
         <label for="preview-theme">Theme</label>
           <select id="preview-theme" name="preview-theme">
+            <option value="board">Board default</option>
             <option value="classic">Classic Clean (Chrome OG)</option>
             <option value="apostle">Apostle</option>
             <option value="phosphor">Phosphor</option>
@@ -395,6 +463,7 @@
       <p id="audio-status" class="hint" role="status"></p>
       <p id="callout" class="hint" aria-live="polite"></p>
       <div class="sources" id="sources"></div>
+      <fieldset id="jammers"><legend>Jammer demo</legend><label><input type="checkbox" id="jam24"> 2.4 GHz jammer</label> <label><input type="checkbox" id="jam58"> 5.8 GHz jammer</label></fieldset>
       <div id="battery-controls" hidden><label>Demo battery <output id="battery-value">76%</output><input id="battery" type="range" min="0" max="100" value="76"></label><label><input id="charging" type="checkbox"> Charging</label><label><input id="gauge" type="checkbox" checked> Battery gauge fitted <small>(off: header shows USB)</small></label></div>
       <button id="sim-back" type="button" title="Same as swiping left on the display">Back (swipe left)</button>
       <button id="restart" type="button">Restart simulated board</button>
@@ -453,10 +522,10 @@
     catch { return {}; }
   }
   const saved = load();
-  const themeChoices = ["classic", "apostle", "phosphor", "cyberpunk"];
+  const themeChoices = ["board", "classic", "apostle", "phosphor", "cyberpunk"];
   const toneChoices = ["green", "white", "amber"];
   const settings = {
-    theme: themeChoices.includes(saved.theme) ? saved.theme : "classic",
+    theme: themeChoices.includes(saved.theme) ? saved.theme : "board",
     tone: toneChoices.includes(saved.tone) ? saved.tone : "green",
     logMode: saved.logMode === "signal" ? "signal" : "chrono",
     orientation: saved.orientation === "Landscape" ? "Landscape" : "Portrait",
@@ -953,12 +1022,6 @@
     }
     const phase = document.getElementById("menu-phase");
     if (phase) phase.textContent = phaseText();
-    const status = screen.querySelector(".ap-status");
-    if (status && settings.board === "watch" && state.page === "menu") {
-      const st = apostleStatus();
-      status.textContent = st.text;
-      screen.querySelector(".ap-shell")?.style.setProperty("--ap-accent", st.accent);
-    }
   }
   const phaseText = () => state.zeroUntil ? "Zeroing: learning signals" : `Checking ${tools[phases[state.phase]].toLowerCase()}…` + (state.friendly.size ? ` / ${state.friendly.size} friendly` : "");
   function typeFor(id) { return examples[id].type || {analog:'analog',digital:'digital',control:'elrs',rid:'ble'}[examples[id].kind]; }
@@ -1007,10 +1070,10 @@
       + `<div class="actions">${button(state.mode === "auto" ? "Manual" : "Autoscan", "mode", 'class="primary"')}${action}</div>`;
   }
   function config() {
-    return ['Display','Detection','Storage','Security'].map(name=>button(name,'open-'+name.toLowerCase(),'class="row"')).join('')+button('WIPE / Reset Defaults','factory-reset','class="row"');
+    return ['Display','Detection','Storage','Security'].map(name=>button(name,'open-'+name.toLowerCase(),'class="row"')).join('')+button(settings.board==='watch'?'WIPE':'WIPE / Reset Defaults','factory-reset','class="row"');
   }
   function displaySettings() {
-    return row("Brightness",settings.profile.dim?"Dim":"Full","cfg-dim")+row("Colour Scheme",["Dark","Amber","Graphite"][settings.profile.scheme],"cfg-scheme")+row("Orientation",settings.orientation,"orientation")+row("Flip 180",settings.flipped?"On":"Off","flip")
+    return row("Brightness",settings.profile.dim?"Dim":"Full","cfg-dim")+row("Colour Scheme",[settings.board==="watch"?"Apostle":"Dark","Amber","Graphite"][settings.profile.scheme],"cfg-scheme")+row("Orientation",settings.orientation,"orientation")+row("Flip 180",settings.flipped?"On":"Off","flip")
       +row("Mirror display",settings.mirrored?"On":"Off","mirror")
       +row("Wallpaper",settings.wallpaper,"wallpaper")+(profile().sd?button("Next wallpaper image","next-image",'class="row"'):"")
       +(videoBgCapable()?row("Video background",settings.videoBg?"On":"Off","video-bg"):"")
@@ -1127,15 +1190,157 @@
       `<div class="actions">${button("Save CSV", "save-log", disabled)}${button("Clear", "clear-log", disabled)}</div>`;
   }
   let graphColors;
+
+  /* ---- Waveshare 1.69 watch: the firmware's screens, colours and wording --------------------------------------- */
+  const themeHex = { classic:'0a0e14 1a2535 454e58 eef3fa 91a1b6 40dabe 113a35', apostle:'070b09 112019 3c3420 ffe3a9 c58f43 ffb82e 4a3416',
+    'phosphor-green':'010703 061009 285333 a7f4b4 83b491 4dff79 123c20', 'phosphor-white':'050606 0e1010 414847 dce5e3 a5b0ae f3f9f7 28312f',
+    'phosphor-amber':'0a0702 151005 5e451f f5d39b c9a776 ffbf5b 3c2810', cyberpunk:'100e1a 21192c 745180 f7ebff c1b5d1 72f6ec 302037' };
+  /* The same shades scout_theme.h derives from the seven flashed colours. */
+  const rgb = hex => [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16));
+  const cssRgb = c => `rgb(${c.join(',')})`;
+  const mixRgb = (a, b, part) => a.map((v, i) => Math.floor((v * (255 - part) + b[i] * part + 127) / 255));
+  const themeShown = () => settings.theme !== 'board' ? settings.theme : settings.board === 'watch' ? 'apostle' : 'classic';
+  function watchColours() {
+    /* Board default (nothing flashed) is the firmware's built-in Apostle, a few shades of which differ from the flashed one. */
+    if (settings.theme === 'board') return { bg:'#070b09', low:'#101a12', panel:'#112019', line:'#77552a', off:'#3c3420', ink:'#ffe3a9', muted:'#c58f43', accent:'#ffb82e', header:'#d38b35', hfg:'#080b09', selected:'#4a3416' };
+    const name = themeShown() === 'phosphor' ? 'phosphor-' + settings.tone : themeShown();
+    const [bg, panel, line, ink, muted, accent, selected] = (themeHex[name] || themeHex.apostle).split(' ').map(rgb);
+    const colour = { bg, low:mixRgb(bg, panel, 128), panel, line, off:line, ink, muted, accent, header:mixRgb(accent, bg, 40), hfg:bg, selected };
+    return Object.fromEntries(Object.entries(colour).map(([key, value]) => [key, cssRgb(value)]));
+  }
+  const jamText = () => state.jam24 && state.jam58 ? '2.4 + 5.8 GHZ JAMMING' : state.jam58 ? '5.8 GHZ JAMMING' : state.jam24 ? '2.4 GHZ JAMMING' : '';
+  const watchLive = () => { const id = activeId('analog'); return id && !isFriendly(id) ? id : null; };
+  /* Which band the waterfall is on: a held video channel stays on 5.8 GHz, otherwise it follows the scan turn. */
+  const watchBand24 = () => !watchLive() && phases[state.phase] === 'control';
+  function watchReadout() {
+    const live = watchLive();
+    if (live) return `Video: ${examples[live].mhz} MHz`;
+    return { analog:`Scouting Analog ${presets[state.phase * 5 % 40].mhz} MHz`, digital:'Scouting Digital 5843 MHz', control:'Scouting Control 2.4 GHz', rid:'Scouting Remote ID' }[phases[state.phase]];
+  }
+  const wfBuffers = [0, 1].map(() => Object.assign(document.createElement('canvas'), { width:216, height:100 }));
+  const plot = (mode, y, height, action = '') => action
+    ? button(`<canvas aria-hidden="true" width="216" height="${height}" data-graph="${mode}"></canvas>`, action, `class="w-abs w-plain graph" style="left:calc(12 * var(--u));width:calc(216 * var(--u));top:calc(${y} * var(--u));height:calc(${height} * var(--u))" aria-label="Open spectrum"`)
+    : `<div class="w-abs graph" role="img" aria-label="${mode === 'waterfall' ? 'Waterfall' : 'Spectrum sweep'}" style="left:calc(12 * var(--u));width:calc(216 * var(--u));top:calc(${y} * var(--u));height:calc(${height} * var(--u))"><canvas aria-hidden="true" width="216" height="${height}" data-graph="${mode}"></canvas></div>`;
+  const wAxis = (y, low, high, mid = '') => `<div class="w-abs w-axis" style="top:calc(${y} * var(--u))"><span>${low}</span>${mid ? `<span>${mid}</span>` : ''}<span>${high}</span></div>`;
+  const wFoot = parts => `<div class="w-foot">${parts}</div>`;
+  function watchHome() {
+    const live = watchLive(), top = currentTypes()[0], bars = top.active ? Math.max(1, Math.ceil(top.percent / 20)) : 0;
+    const barsY = live ? 39 : 181, is24 = watchBand24();
+    const tags = live ? '' : currentTypes().filter(t => t.active).slice(0, 5).map(t => `<b style="color:${t.color}">${t.label}${t.channel ? ': ' + t.channel : ''}</b>`).join('');
+    const picture = live ? button(`<canvas width="320" height="240" data-picture="analog"></canvas>`, 'fullscreen', 'class="video w-video" aria-label="Open fullscreen video"') : '';
+    return plot('waterfall', -2, live ? 40 : 182, 'open-spectrum') + `<div class="w-abs w-tags" style="top:calc(66 * var(--u))">${tags}</div>`
+      + wAxis(barsY, is24 ? '2.400' : '4.990', is24 ? '2.490' : '5.945')
+      + button([0,1,2,3,4].map(i => `<i data-lit="${i < bars}" style="height:calc(${4 + i * 3} * var(--u))"></i>`).join(''), 'signal-detail', `class="w-abs w-plain w-bars" style="top:calc(${barsY} * var(--u))" aria-label="Signal strength ${bars} of 5"`)
+      + picture + wFoot(button('Signals', 'open-signals', 'class="w-box"') + button('Logs', 'open-log', 'class="w-box"') + button('Settings', 'open-settings', 'class="w-box"'));
+  }
+  function watchTuner() {
+    const band = state.tune.channel[0] || 'R', number = Number(state.tune.channel.slice(1)) || 1;
+    const key = (label, action, x, y, w, h, on) => button(label, action, `class="w-box${on ? ' on' : ''}" style="left:calc(${x} * var(--u));top:calc(${y} * var(--u));width:calc(${w} * var(--u));height:calc(${h} * var(--u))"`);
+    return `<div class="w-keys">${key('Band / Ch', 'none', 8, 4, 108, 30, true)}${key('Frequency', 'switch-editor', 124, 4, 108, 30)}
+      <div class="w-abs" style="left:0;right:0;top:calc(44 * var(--u));text-align:center;font-size:calc(14 * var(--u))">${band}${number} ${presets.find(p => p.channel === band + number).mhz} MHz</div>
+      ${Object.keys(bands).map((b, i) => key(b, 'w-band-' + b, 8 + i * 38, 68, 34, 40, b === band)).join('')}
+      ${[1,2,3,4,5,6,7,8].map((n, i) => key(String(n), 'w-ch-' + n, 8 + (i % 4) * 57, 116 + Math.floor(i / 4) * 44, 52, 40, n === number)).join('')}
+      ${key('Tune', 'w-tune', 8, 206, 224, 30, true)}</div>`;
+  }
+  function watchSpectrum() {
+    const is24 = state.graph24;
+    return plot('sweep', -2, 60) + wAxis(60, is24 ? '2.400' : '4.990', is24 ? '2.490' : '5.945', is24 ? '2.4 GHz' : '5.8 GHz')
+      + `<div class="w-abs w-axis" style="top:calc(75 * var(--u))"><span>Waterfall</span><span>${state.hold ? 'Held' : 'Live'}</span><span></span></div>` + plot('waterfall', 92, 106)
+      + wFoot(button(state.hold ? 'Resume' : 'Hold', 'hold', 'class="w-box"') + button('Next', 'none', 'class="w-box"') + button(is24 ? '5.8 GHz' : '2.4 GHz', 'spectrum-band', 'class="w-box"'));
+  }
+  function watchControl() {
+    const on = Boolean(activeId('control'));
+    const card = (y, name, status, cells) => `<div class="w-abs w-card" style="top:calc(${y} * var(--u))"><div><span>${name}</span><span class="dim">${status}</span></div><div class="dim">${cells}</div></div>`;
+    return card(4, 'ELRS LoRa', on ? 'Likely ELRS' : 'Scouting ELRS', on ? '<span>Prob 84%</span><span>RSSI -53dB</span><span>LQ 88%</span>' : '<span>Prob --</span><span>RSSI --</span><span>LQ --</span>')
+      + wAxis(76, '2400', '2490', '2.4 GHz waterfall') + plot('waterfall', 92, 70)
+      + card(170, 'DJI OcuSync', 'Scouting DJI', '<span>Prob --</span><span>RSSI --</span><span>LQ --</span>');
+  }
+  function watchRemoteId() {
+    const on = Boolean(activeId('rid'));
+    return `<div class="w-abs" style="left:calc(8 * var(--u));top:calc(4 * var(--u));color:var(--w-muted)">${on ? 'Bluetooth / -61 dBm' : 'Scouting RID Wi-Fi ch 6'}</div>
+      <div class="w-abs w-box" style="right:calc(8 * var(--u));top:calc(2 * var(--u));width:calc(62 * var(--u));height:calc(20 * var(--u));text-align:center">Fleet</div>
+      <div class="w-abs" style="left:calc(8 * var(--u));top:calc(34 * var(--u));font-size:calc(14 * var(--u))">${on ? 'SIM-DEMO-01' : 'No Remote ID or drone names'}</div>`;
+  }
+  const watchTitles = { settings:'Settings', signals:'Signals', detection:'Detection', storage:'Storage', security:'Security', display:'Display', alerts:'Alerts', battery:'Battery', calibration:'Signal Calibration',
+    log:'Logs', spectrum:'Spectrum', control:'Control Links', rid:'Remote ID', types:'Signal Types', colours:'Signal Type Colors', ignored:'Ignore Ranges', bands:'Bands', range:'Freq Range', timeout:'Timeout Duration',
+    auth:'Authorized Devices', authdev:'Device', signal:'Analog options', clock:'Clock' };
+  /* The whole watch screen: header, then either a device-drawn page or the shared list pages in the watch's style. */
+  const alertPresets = { Normal:['Everything', {voice:'On', flash:'On', led:'On', repeat:'Single', volume:'Medium'}], Quiet:['Flash + LED', {voice:'Off', clicks:'Off', flash:'On', led:'On'}],
+    Stealth:['Vibrate only', {voice:'Off', clicks:'Off', flash:'Off', led:'Off'}], Loud:['Repeat, max', {voice:'On', flash:'On', led:'On', repeat:'Continuous', volume:'High'}] };
+  /* The watch opens Alerts on the four presets; every individual setting is under Advanced. */
+  function watchAlerts() {
+    const active = Object.keys(alertPresets).find(name => Object.entries(alertPresets[name][1]).every(([key, value]) => settings.alerts[key] === value));
+    return Object.entries(alertPresets).map(([name, [what]]) => button(`<strong>${name}</strong><i class="rule"></i><span>${what}</span>`, 'w-preset-' + name, `class="row" aria-pressed="${name === active}"`)).join('')
+      + button('Test alerts', 'test-alerts', 'class="row"') + button(active ? 'Advanced' : 'Advanced (custom)', 'w-advanced', 'class="row"');
+  }
+  function watchScreen(page, batteryEl, headerSignals, pages) {
+    const home = page === 'menu' || page === 'scan' && !state.editor;
+    const title = page === 'scan' ? 'Tune channel' : watchTitles[page] || 'SignalScout';
+    const now = new Date(), two = v => String(v).padStart(2, '0');
+    const clock = `${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}:${two(now.getMinutes())}`;
+    const back = `<svg viewBox="0 0 14 12" aria-hidden="true"><path d="M13 6H3M7 1L2 6l5 5"/></svg>`;
+    const header = `<div class="w-head"><span class="w-clock">${clock}</span>${headerSignals}<span class="w-battery">${batteryEl}</span>
+      <div class="w-sub">${home ? button(watchReadout(), 'edit-channel', 'class="w-readout" aria-label="Tune channel"') : button(back + `<span>${title}</span>`, 'back', `class="w-back" aria-label="Back from ${title}"`)}</div></div>`;
+    const device = { spectrum:watchSpectrum, control:watchControl, rid:watchRemoteId };
+    let body, footer = '';
+    if (home) body = watchHome();
+    else if (page === 'scan' && state.editor === 'preset') body = watchTuner();
+    else if (device[page]) body = device[page]();
+    else {
+      body = `<div class="w-list">${page === 'alerts' && !state.alertsAdvanced ? watchAlerts() : pages[page]()}</div>`;
+      if (page !== 'log') footer = `<div class="w-page">${button('Previous', 'w-prev', 'class="w-box"')}${button('Next', 'w-next', 'class="w-box"')}</div>`;
+    }
+    return header + `<div class="content">${body}</div>` + footer;
+  }
+  /* The watch has one warning plate: a popup first, then jamming, then the live threat. */
+  function updatePlate(now) {
+    const plate = $('plate'), home = state.page === 'menu' || state.page === 'scan' && !state.editor;
+    let word = '', line = '', colour = '#ff3b30';
+    if (settings.board === 'watch' && !state.off && !state.dark && !state.fullscreen && !state.fullGraph && !state.toastUntil) {
+      if (jamText()) { word = 'EMERGENCY'; line = jamText(); }
+      else {
+        const threat = phases.map(kind => ({ kind, id:activeId(kind), level:alertLevel(kind) })).filter(t => t.id && alertAllowed(t.kind, t.level)).sort((a, b) => b.level - a.level)[0];
+        if (threat && window.__alertMarker !== false) {
+          word = ['', 'CAUTION', 'ALERT', 'WARNING', 'EMERGENCY'][threat.level]; colour = ['', '#ffb82e', '#ff8a1e', '#ff3b30', '#ff3b30'][threat.level];
+          line = { analog:`ANALOG VIDEO ${examples[threat.id].mhz} MHz`, digital:'DIGITAL VIDEO 5843 MHz', control:'ELRS CONTROL LINK', rid:'REMOTE ID x1' }[threat.kind];
+        }
+      }
+    }
+    const flashOff = home && Math.floor(now / 500) % 2 === 1 && !reducedMotion.matches;
+    const rank = ['', 'CAUTION', 'ALERT', 'WARNING', 'EMERGENCY'].indexOf(word);
+    if (!word) state.dismissed = null;
+    plate.dataset.rank = rank;
+    plate.hidden = !word || flashOff || Boolean(state.dismissed && state.dismissed.line === line && rank <= state.dismissed.rank);
+    plate.style.top = (home ? 41 : 214) / 2.8 + "%";
+    if (word) { plate.dataset.word = word; plate.textContent = line; plate.style.setProperty('--plate', colour); }
+    const alarm = $('jam-alarm');
+    if (alarm) alarm.hidden = !jamText() || settings.board === 'watch';
+  }
+  /* Same rule as the firmware: a band speaks when it starts, again only after 30 s clear. */
+  const jamHeard = {};
+  function updateJamming(now) {
+    const bandsOn = [state.jam58 && '58', state.jam24 && '24'].filter(Boolean);
+    let fresh = false;
+    for (const band of bandsOn) { if (jamHeard[band] === undefined || now - jamHeard[band] > 30000) fresh = true; jamHeard[band] = now; }
+    if (!fresh) return;
+    const clip = bandsOn.length === 2 ? 'JAM_BOTH' : state.jam58 ? 'JAM_58' : 'JAM_24';
+    if (profile().voice && !settings.muted && settings.alerts.voice === 'On') say([clip]);
+    if (settings.board !== 'watch') toast(jamText().replace('GHZ', 'GHz'));
+  }
   function renderTheme() {
-    screen.dataset.theme = settings.theme;
+    screen.dataset.theme = themeShown();
     screen.dataset.tone = settings.tone;
+    const shades = watchColours();
+    for (const [key, value] of Object.entries(shades)) { screen.style.setProperty('--w-' + key, value); document.documentElement.style.setProperty('--w-' + key, value); }
+    /* The page around the device wears the theme too, except for a screen board left on its stock look. */
+    document.body.classList.toggle("themed", settings.theme !== "board" || settings.board === "watch");
     $("preview-theme").value = settings.theme;
     $("preview-tone").value = settings.tone;
     $("preview-tone-field").hidden = settings.theme !== "phosphor";
     const palette = getComputedStyle(screen);
     const color = (name, fallback) => palette.getPropertyValue(name).trim() || fallback;
-    graphColors = { bg:color("--ui-bg", "#0a1119"), grid:color("--ui-line", "#1c3441"), trace:color("--ui-accent", "#66e1c8"), themed:settings.theme !== "classic" };
+    graphColors = { bg:color("--ui-bg", "#0a1119"), grid:color("--ui-line", "#1c3441"), trace:color("--ui-accent", "#66e1c8"), themed:themeShown() !== "classic" };
+    if (settings.board === "watch") { const w = watchColours(); graphColors = { bg:w.bg, grid:w.off, trace:w.accent, themed:true }; }
   }
   for (const [id, key] of [["preview-theme", "theme"], ["preview-tone", "tone"]]) $(id).addEventListener("change", event => {
     settings[key] = event.target.value;
@@ -1169,18 +1374,16 @@
     screen.dataset.flipped = settings.flipped;
     screen.style.setProperty("--opacity",settings.opacity/100);
     screen.dataset.page = page;
+    screen.classList.toggle("watch", settings.board === "watch" && !state.off && !state.dark);
     screen.dataset.scheme=['dark','amber','graphite'][settings.profile.scheme];
     screen.style.filter=settings.profile.dim?'brightness(.45)':'';
     screen.dataset.wallpaper = profile().sd && (settings.wallpaper === "All" || (settings.wallpaper === "Main" && page === "menu"));
     if (state.off || state.dark) {
-      screen.classList.remove("apostle");
       screen.innerHTML='<div class="screen-off">'+(state.off?"Powered off — press PWR to start":"Screen off — press the main button to wake")+'</div>';
     } else if(state.fullGraph) {
-      screen.classList.remove("apostle");
       screen.innerHTML=graph(state.fullGraph,true,"exit-graph");
     } else if (page === "scan" && state.fullscreen && state.lock) {
-      screen.classList.remove("apostle");
-      screen.innerHTML = `<div class="full">${video()}</div>`;
+      screen.innerHTML = `<div class="full">${video()}${settings.board === "watch" ? `<span class="w-shot">${performance.now() < state.shotUntil ? "NO SD - KEPT ON WATCH" : "DOUBLE TAP TO SCREENSHOT"}</span>` : ""}</div>`;
     } else {
       const title = ({detection:"Detection",storage:"Storage",security:"Security",types:"Signal Types",colours:"Signal Type Colors",ignored:"Ignore Ranges",bands:"Bands",range:"Freq Range",timeout:"Timeout Duration",log:"Logs",auth:"Authorized Devices",authdev:"Device"})[page==="log"&&state.logItem?"":page] || (page === "log" && state.logItem ? (state.profileView==="timeline"?"Timeline":state.profileView==="name"?"Edit name":"Signal Profile") : page === "calibration" && state.calibration ? tools[state.calibration.kind] : page==="signal"?tools[state.signalKind]:titles[page]);
       const badge = page === "scan" && !state.editor ? `<span class="badge">${state.status}</span>`
@@ -1207,31 +1410,15 @@
         ignored:()=>row('Ignore 5725–5750 MHz',settings.profile.ignored.length?'On':'Off','cfg-ignore')+'<p class="reading">Demo advanced alert muting. Grey brackets mark this range on Home; detection still records it.</p>',
         scan: scanner, settings: config, display: displaySettings, battery: batteryPage, alerts: alertsPage, calibration, log: signalLog,
         signal: () => (state.signalKind==="analog"?row("Auto rescan",settings.rescan?"On":"Off","auto-rescan"):"")+button("Calibrate "+tools[state.signalKind],"calibrate-kind",'class="row"'),
-        spectrum: () => settings.board === "watch" ? apostleShell("SPECTRAL ANALYSIS", "#FFB82E",
-            `<div class="ap-panel">${graph("sweep", true)}${graph("waterfall", true)}
-              <div class="ap-actions">${button(state.hold ? "RESUME" : "HOLD", "hold")}${button(state.graph24 ? "5.8 GHz" : "2.4 GHz", "spectrum-band")}</div>
-              <div class="ap-meta"><div><span>STATUS</span><span>${state.hold ? "HELD / PAUSED" : state.graph24 ? "LIVE / 2.4 GHz" : "LIVE / 5.8 GHz"}</span></div></div>
-            </div>`,
-            `TAP CONTROLS<small>Swipe / Back leaves spectrum</small>`)
-          : graph("sweep", true) + graph("waterfall", true) + bandAxis(state.graph24)
+        spectrum: () => graph("sweep", true) + graph("waterfall", true) + bandAxis(state.graph24)
           + `<div class="actions">${button(state.hold ? "Resume" : "Hold", "hold")}${button(state.graph24 ? "5.8 GHz" : "2.4 GHz", "spectrum-band")}</div>`,
         control: () => `<p>${state.on.control ? "Likely ELRS" : "Scouting ELRS 2.4 GHz"}</p>
           <p class="reading">${state.on.control ? "84% · RSSI −53 dBFS · LQ 88%" : "No matching waveform"}</p>`
           + graph("waterfall", true) + bandAxis(true) + "<p>Scouting DJI OcuSync</p>",
-        rid: () => settings.board === "watch" ? apostleShell("IDENTIFICATION", "#6FCCC4",
-            `<div class="ap-panel">
-              <div class="ap-hero">${state.on.rid ? "VALID" : "WAITING"}</div>
-              <div class="ap-meta">
-                <div><span>BASIC ID</span><span>${state.on.rid ? "SIM-DEMO-01" : "UNAVAILABLE"}</span></div>
-                <div><span>STATUS</span><span>${state.on.rid ? "DECODED" : "NOT RECEIVED"}</span></div>
-                <div><span>OPERATOR</span><span>${state.on.rid ? "OP-DEMO" : "UNAVAILABLE"}</span></div>
-              </div>
-            </div>`,
-            `SCOUTING REMOTE ID<small>Wi-Fi + Bluetooth</small>`)
-          : (state.on.rid ? `<p class="accent">SIM-DEMO-01</p><p class="reading">Bluetooth · −61 dBm</p><p class="reading">Scouting Remote ID on Wi-Fi and Bluetooth</p>`
+        rid: () => (state.on.rid ? `<p class="accent">SIM-DEMO-01</p><p class="reading">Bluetooth · −61 dBm</p><p class="reading">Scouting Remote ID on Wi-Fi and Bluetooth</p>`
           : '<p class="reading">Scouting Remote ID over Wi-Fi and Bluetooth…</p>'),
       };
-      const html = header + `<div class="content">${pages[page]()}</div>`;
+      const html = settings.board === "watch" ? watchScreen(page, batteryEl, headerSignals, pages) : header + `<div class="content">${pages[page]()}</div>`;
       /* Only touch the DOM when the screen changed: a periodic refresh must never replace a button
          between mouse-down and mouse-up (that silently dropped clicks) or wipe a half-typed field. */
       if (html !== state.lastHtml) { screen.innerHTML = html; state.lastHtml = html; }
@@ -1298,6 +1485,25 @@
     for (const canvas of screen.querySelectorAll("[data-graph]")) {
       const c = canvas.getContext("2d"), w = canvas.width, h = canvas.height;
       const waterfall = canvas.dataset.graph === "waterfall";
+      if (waterfall && settings.board === "watch") {   /* each band keeps its own history across switches and redraws */
+        const band = (state.page === "menu" || state.page === "scan") ? Number(watchBand24()) : Number(state.page === "control" || state.graph24);
+        const buffer = wfBuffers[band], b = buffer.getContext("2d");
+        if (!state.hold) {
+          b.drawImage(buffer, 0, 1);
+          b.fillStyle = graphColors.bg; b.fillRect(0, 0, buffer.width, 1);
+          const heard = (band ? ["control", "rid"] : ["analog", "digital"]).map(activeId).filter(Boolean), jam = band ? state.jam24 : state.jam58;
+          b.fillStyle = graphColors.trace;
+          for (let x = 0; x < buffer.width; x++) {
+            let power = jam ? .45 + .4 * Math.random() : .06 * Math.random();
+            for (const id of heard) power += .9 * Math.exp(-((x / buffer.width - frequencyX(examples[id].mhz || 2478, Boolean(band))) ** 2) / .0004) * (.6 + .4 * Math.random());
+            b.globalAlpha = Math.min(power, 1); b.fillRect(x, 0, 1, 1);
+          }
+          b.globalAlpha = 1;
+        }
+        c.fillStyle = graphColors.bg; c.fillRect(0, 0, w, h);
+        c.drawImage(buffer, 0, 0, w, h, 0, 0, w, h);
+        continue;
+      }
       if (waterfall) c.drawImage(canvas, 0, 2);
       else {
         c.fillStyle = graphColors.bg; c.fillRect(0, 0, w, h);
@@ -1439,6 +1645,23 @@
     if(!profile().touch&&!state.buttonInput)return;
     const action = event.target.closest("button[data-action]")?.dataset.action;
     if (!action) return;
+    if (action === "none") return;
+    if (action === "w-advanced") { state.alertsAdvanced = true; state.alertPage = 0; render(); return; }
+    if (action.startsWith("w-preset-")) { Object.assign(settings.alerts, alertPresets[action.slice(9)][1]); persist(); toast(action.slice(9)); render(); return; }
+    if (action === "fullscreen" && settings.board === "watch") {
+      if (!state.fullscreen) { if (state.page === "menu") { state.page = "scan"; state.mode = "manual"; } state.lock = watchLive(); state.fullscreen = true; render(); return; }
+      /* One tap leaves, a double tap saves a screenshot (the 1.69 has no SD slot). */
+      if (state.shotTap) { clearTimeout(state.shotTap); state.shotTap = 0; state.shots = (state.shots || 0) + 1; state.shotUntil = performance.now() + 2000; toast(`Screenshot ${state.shots} saved`); render(); setTimeout(render, 2100); }
+      else state.shotTap = setTimeout(() => { state.shotTap = 0; state.fullscreen = false; open("menu"); }, 450);
+      return;
+    }
+    if (action === "signal-detail") { const t = currentTypes()[0]; toast(t.active ? `${t.label} ${t.text}` : "No signal"); return; }
+    if (action === "w-prev" || action === "w-next") { const c = screen.querySelector(".content"); c.scrollBy(0, (action === "w-next" ? .7 : -.7) * c.clientHeight); return; }
+    if (action.startsWith("w-band-") || action.startsWith("w-ch-")) {
+      const band = action.startsWith("w-band-") ? action.slice(7) : state.tune.channel[0], number = action.startsWith("w-ch-") ? action.slice(5) : state.tune.channel.slice(1);
+      state.tune = presets.find(p => p.channel === band + number) || presets[0]; render(); return;
+    }
+    if (action === "w-tune") { state.editor = ""; state.mode = "manual"; tune(state.tune); render(); return; }
     if(action==="form-save")return;   /* the form's own submit handler validates and saves */
     if(action==="form-cancel"){state.formError="";open("detection");return;}
     if(/^(cfg-|policy-|enable-|colour-|band-)/.test(action)||action==="factory-reset"){profileSetting(action);return;}
@@ -1446,6 +1669,7 @@
     if(action.startsWith("signal-")){state.signalKind=action.slice(7);open("signal");return;}
     if(action.startsWith("alert-")){const name=action.slice(6),values=alertOptions[name];settings.alerts[name]=values[(values.indexOf(settings.alerts[name])+1)%values.length];persist();render();return;}
     if (action.startsWith("open-")) {
+      state.alertsAdvanced = false;
       state.calibration = null;
       open(action.slice(5));
       return;
@@ -1499,7 +1723,7 @@
       case "switch-graph":
         if(profile().psram){const now=performance.now();if(state.lastPlotTap&&now-state.lastPlotTap<400){state.fullGraph=state.waterfall?"waterfall":"sweep";state.lastPlotTap=0;}else{state.waterfall=!state.waterfall;state.lastPlotTap=now;}}
         break;
-      case "edit-channel": state.editor = "preset"; break;
+      case "edit-channel": if (state.page === "menu") { state.page = "scan"; state.mode = "manual"; } state.editor = "preset"; break;
       case "switch-editor": state.editor = state.editor === "preset" ? "frequency" : "preset"; break;
       case "auto-rescan": settings.rescan = !settings.rescan; persist(); break;
       case "orientation": nextOrientation(); break;
@@ -1608,6 +1832,8 @@
     if(activeId(kind))observe(activeId(kind));
     render();
   }
+  $("plate").addEventListener("click", () => { state.dismissed = { line:$("plate").textContent, rank:Number($("plate").dataset.rank) }; $("plate").hidden = true; });
+  for (const band of ["jam24", "jam58"]) $(band).addEventListener("change", event => { state[band] = event.target.checked; if (!event.target.checked) { $("toast").textContent = ""; state.toastUntil = 0; } render(); });
   $("sources").addEventListener("change", event => {
     const kind = event.target.dataset.signal;
     if (kind) {
@@ -1796,8 +2022,10 @@
   }
   function updateAlerts(now) {
     if(state.toastUntil&&now>=state.toastUntil){$("toast").textContent="";state.toastUntil=0;}
-    if(state.off)return;
+    if(state.off){$("plate").hidden=true;return;}
     updateZero(now);
+    updateJamming(now);
+    updatePlate(now);
     const active=[];
     for(const kind of phases){
       const id=activeId(kind),level=alertLevel(kind);
@@ -1842,13 +2070,13 @@
     if (now - scanCycle >= 1250) {
       scanCycle = now;
       for(const kind of phases){const live=activeId(kind);if(live)observe(live);}
-      if(["menu","signals"].includes(state.page)&&!state.dark&&!touchStart&&!pointerHeld)render();
+      if((["menu","signals"].includes(state.page)||settings.board==="watch"&&state.page==="scan"&&!state.editor&&!state.fullscreen)&&!state.dark&&!touchStart&&!pointerHeld)render();
       const kind = state.page === "menu" ? phases[state.phase] : state.page;
       const id = activeId(kind);
       if (id) observe(id);
       if (state.page === "scan" && isActive(state.lock)) observe(state.lock);
       if (state.page === "scan" && state.status === "Digital signal" && state.on.digital) observe("digital");
-      if (state.page === "menu") {
+      if (state.page === "menu" || settings.board === "watch" && state.page === "scan") {
         state.phase = (state.phase + 1) % phases.length;
         const phaseLabel=$("menu-phase");
         if(phaseLabel)phaseLabel.textContent = phaseText();

@@ -124,7 +124,10 @@ def run(site, screenshots=None):
                     page.locator('#tab-simulator').click()
                     expect(glass).to_have_attribute('data-theme', name)
                     expect(glass).to_have_css('background-color', background)
+                    # The installer page wears the same colours and lists the seven that will be written.
+                    expect(page.locator('html')).to_have_css('background-color', background)
                     page.locator('#tab-configurator').click()
+                    expect(page.locator('#swatches li')).to_have_count(7)
                 theme.select_option('phosphor')
                 for color, background in [('white', 'rgb(5, 6, 6)'), ('green', 'rgb(1, 7, 3)'), ('amber', 'rgb(10, 7, 2)')]:
                     tone.select_option(color)
@@ -136,8 +139,11 @@ def run(site, screenshots=None):
                 page.locator('#tab-configurator').click()
                 expect(theme).to_have_value('phosphor')
                 expect(tone).to_have_value('amber')
-                theme.select_option('classic')
                 page.locator('#board').select_option('waveshare-c5-touch169')
+                theme.select_option('board')   # nothing is written; the watch shows its built-in Apostle
+                expect(page.locator('#swatches li')).to_have_count(0)
+                expect(page.locator('html')).to_have_css('background-color', 'rgb(7, 11, 9)')
+                theme.select_option('classic')
                 expect(glass).to_have_attribute('data-theme', 'classic')
                 page.locator('#option-battery').fill('20')
                 expect(page.locator('#config-status')).to_contain_text('50 to 20000')

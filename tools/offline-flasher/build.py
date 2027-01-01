@@ -173,10 +173,10 @@ def build(packages, app_path, output, online=False):
                   for image in board["images"]]
         manifest["boards"].append({**board, "images": images})
     replacements = {
-        "CSP": ("default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; "
+        "CSP": ("default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; font-src data:; "
                 "connect-src 'self'; base-uri 'none'; form-action 'none'"
                 if online else
-                "default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; "
+                "default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; font-src data:; "
                 "connect-src 'none'; base-uri 'none'; form-action 'none'"),
         "INSTALLER_LABEL": ("Online Installer" if online else "Offline Installer") + f" v{INSTALLER_VERSION}",
         "INSTALLER_SUBTITLE": "Try it, set it up, flash it.",
