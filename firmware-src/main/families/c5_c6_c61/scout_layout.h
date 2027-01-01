@@ -23,26 +23,6 @@
 #define SCOUT_VIDEO_Y (SCOUT_SHORT ? 40 : cyd_landscape() ? 82 : 100)
 #define SCOUT_BUTTON_Y (cyd_height() - 36)
 #define SCOUT_BUTTON_H 32
-#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
-#include "cyd_apostle.h"
-#define SCOUT_SCAN_PLOT_Y(landscape) ((landscape) ? SCOUT_SPEC_Y : WATCH_CONTENT_Y)
-#define SCOUT_SCAN_PLOT_H(landscape) ((landscape) ? SCOUT_SPEC_H : 23)
-#define SCOUT_SCAN_BUTTON_Y(landscape) ((landscape) ? CYD_W - 36 : WATCH_HOME_FOOT_Y)
-#define SCOUT_SCAN_BUTTON_H(landscape) ((landscape) ? SCOUT_BUTTON_H : WATCH_HOME_FOOT_H)
-#undef SCOUT_VIDEO_W
-#undef SCOUT_VIDEO_H
-#undef SCOUT_VIDEO_X
-#undef SCOUT_VIDEO_Y
-#define SCOUT_VIDEO_W (cyd_landscape() ? cyd_width() : 144)
-#define SCOUT_VIDEO_H (cyd_landscape() ? 118 : 108)
-#define SCOUT_VIDEO_X ((cyd_width() - SCOUT_VIDEO_W) / 2)
-#define SCOUT_VIDEO_Y (cyd_landscape() ? 82 : WATCH_CONTENT_Y + 45)
-#else
-#define SCOUT_SCAN_PLOT_Y(landscape) SCOUT_SPEC_Y
-#define SCOUT_SCAN_PLOT_H(landscape) SCOUT_SPEC_H
-#define SCOUT_SCAN_BUTTON_Y(landscape) (((landscape) ? CYD_W : CYD_H) - 36)
-#define SCOUT_SCAN_BUTTON_H(landscape) SCOUT_BUTTON_H
-#endif
 #define SCOUT_ARROW_W(landscape) ((landscape) ? 32 : 24)
 #define SCOUT_RESCAN_Y 44
 #define SCOUT_SETTING_H 32
@@ -62,15 +42,8 @@
 #define SCOUT_CAL_ROW_Y 48
 #define SCOUT_CAL_ROW_H 32
 #define SCOUT_CAL_ROW_PITCH 37
-#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
-/* 1.69 watch: rows sit between the shared chrome's status banner and footer
- * (WATCH_CONTENT_Y = 76, WATCH_HOME_FOOT_Y = 238 in cyd_apostle.h). */
-#define SCOUT_SETUP_ROW_Y 76
-#define SCOUT_SETUP_FOOT_Y 238
-#define SCOUT_SETUP_ROW_PITCH_MAX 30
-#define SCOUT_SETUP_CHAMFER 6
-#elif CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
-/* Apostle-style setup lists (Display/Alerts/Calibration/…) on T-Display. */
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY
+/* Apostle-style setup lists on the T-Display (Display/Alerts/Calibration/…). */
 #define SCOUT_SETUP_ROW_Y 100
 #define SCOUT_SETUP_FOOT_Y 258
 #define SCOUT_SETUP_ROW_PITCH_MAX 38
@@ -80,3 +53,10 @@
 #define SCOUT_LOG_ROW_H 36
 /* A short screen (172 px) drops the bottom buttons to fit two rows. */
 #define SCOUT_LOG_ROWS(height) (((height) - SCOUT_LOG_ROW_Y - ((height) < 200 ? 4 : 52)) / SCOUT_LOG_ROW_H)
+/* Home: the Live Video button's slot above the Signals button. Always reserved (so the icon never jumps when the
+ * button appears); the button is the middle SCOUT_LIVE_BTN_H px of the slot. Screens under 150 px tall have no slot. */
+#define SCOUT_LIVE_SLOT_H 24
+#define SCOUT_LIVE_BTN_H 18
+#define SCOUT_LIVE_W(w) ((w) < 140 ? (w) - 40 : 96)
+/* The slot exists on tall enough layouts: 32 px buttons and at least 70 px between the Home header and the Signals row. */
+#define SCOUT_LIVE_ROOM(button_h,menu_y) ((button_h) >= 32 && (menu_y) - 44 >= 70)

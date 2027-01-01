@@ -158,7 +158,7 @@ static int watch_edge_inset(int radius, int row) {
 
 /* Rasterize a one-pixel ring as outer shape minus inner shape, so there are
  * no gaps on the corner diagonals and no background fill over the content. */
-static void watch_bezel_frame(uint16_t stroke) {
+void cyd_watch_frame(uint16_t stroke) {
     const int gap = WATCH_BEZEL_GAP, radius = WATCH_PANEL_R - gap;
     const int w = CYD_W - 2 * gap, h = CYD_H - 2 * gap;
     for (int row = 0; row < radius; ++row) {
@@ -225,7 +225,7 @@ void cyd_watch_chrome(const char *banner, uint16_t banner_ink, const char *foot)
     upper[n] = 0;
 
     cyd_fill(0, 0, width, height, WATCH_BG);
-    watch_bezel_frame(border);
+    cyd_watch_frame(border);
 
     watch_header_fill(WATCH_SAFE, inner, head);
     cyd_label(WATCH_SAFE + WATCH_HEAD_PAD, WATCH_HOME_HEAD_Y + (WATCH_HOME_HEAD_H - 15) / 2,
@@ -305,14 +305,14 @@ void cyd_apostle_home(const char *status, uint16_t status_ink, const char *actio
 }
 #else
 void cyd_apostle_home(const char *status, uint16_t status_ink, const char *action,
-                      const char *const values[4], const char *const ages[4], unsigned pending) {
+                      const char *const values[], const char *const ages[], unsigned pending) {
     const uint16_t amber = CYD_RGB(255,184,46), dim = CYD_RGB(197,143,67);
     apostle_label_t labels[14] = {
         {86,43,status,status_ink,APOSTLE_9_BOLD,APOSTLE_CENTER},
         {86,301,action,amber,APOSTLE_9_BOLD,APOSTLE_CENTER},
     };
     size_t count = 2;
-    for (unsigned i = 0; i < WATCH_HOME_LANE_COUNT; ++i) {
+    for (unsigned i = 0; i < 4; ++i) {
         const int y = 66 + 49 * i;
         const bool received = values[i][0] != '\0';
         labels[count++] = (apostle_label_t){14,y+32,received ? values[i] : "No recent hit",

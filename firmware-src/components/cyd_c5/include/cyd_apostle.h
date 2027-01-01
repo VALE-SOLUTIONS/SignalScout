@@ -73,6 +73,7 @@ typedef struct {
 void cyd_watch_box(int x, int y, int w, int h, uint16_t fill, uint16_t stroke);
 void cyd_watch_chrome(const char *banner, uint16_t banner_ink, const char *foot);
 void cyd_watch_back(void);
+void cyd_watch_frame(uint16_t stroke);
 int cyd_watch_wrap(int x, int y, int w, const char *text, uint16_t fg, uint16_t bg,
                    cyd_font_t font, int line_h, int max_lines);
 static inline int apostle_screen_to_art_x(int x) { return x - APOSTLE_X0; }
