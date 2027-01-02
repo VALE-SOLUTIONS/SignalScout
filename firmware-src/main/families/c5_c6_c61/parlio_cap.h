@@ -28,14 +28,17 @@
  * PARLIO path (VFMSRC 0, STRSRC 0, no PCAP/PRUN/PDIAG) on a board that has anything connected to those pins.
  */
 #pragma once
-#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY || CONFIG_CYD_C5_BOARD_LILYGO_T_DONGLE
-/* These boards do not have eight free pads. Use the internal dump engine. */
+#if CONFIG_CYD_C5_BOARD_LILYGO_T_DISPLAY || CONFIG_CYD_C5_BOARD_LILYGO_T_DONGLE || CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+/* These boards do not have eight verified idle pads. On Touch169 the old pin map would
+ * drive live codec inputs and the RTC interrupt. Keep all receive commands on the dump engine. */
 static bool parlio_command(char *line) {
     if (!strcmp(line, "STRSRC?")) reply("STRSRC 0 DUMP\n");
     else if (!strcmp(line, "VFMSRC?")) reply("VFMSRC 0 DUMP\n");
     else if (!strcmp(line, "STRSRC 0") || !strcmp(line, "VFMSRC 0")) reply("OK\n");
     else if (!strncmp(line, "STRSRC ", 7) || !strncmp(line, "VFMSRC ", 7) ||
-             !strncmp(line, "VCDATA", 6)) reply("ERR board_no_parlio\n");
+             !strncmp(line, "VCDATA", 6) || !strncmp(line, "PCAP", 4) || !strncmp(line, "PRUN", 4) ||
+             !strncmp(line, "PDIAG", 5) || !strcmp(line, "PBENCH") || !strncmp(line, "PPINS", 5))
+        reply("ERR board_no_parlio\n");
     else return false;
     return true;
 }
@@ -56,11 +59,6 @@ static bool parlio_command(char *line) {
 /* Waveshare ESP32-C5-LCD-1.47: 6/7/23/24/26 LCD, 10 backlight, 8 WS2812.  TF CS 4 / MISO 5 as on the CYD;
  * 2 and 12 (UART0 RX; the burst UART bridge is off on this board) were not in the loopback measurement above. */
 static int8_t pc_pins[8] = {0, 1, 2, 3, 4, 5, 9, 12};
-#elif CONFIG_ESPSOUP_CYD_UI && CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
-/* Waveshare ESP32-C5-Touch-LCD-1.69: 7/23/24/26/27 LCD, 8/9 I2C, 5 touch INT, 2 is the ES8311's ASDOUT.
- * 0/1/3/10 are codec inputs (MCLK/BCLK/LRCK/DSDIN, codec never configured), 6 the RTC's open-drain INT
- * (alarm off), 4/11/12 bare pads. 6/11/12 were not in the loopback measurement above. */
-static int8_t pc_pins[8] = {0, 1, 3, 4, 6, 10, 11, 12};
 #elif CONFIG_ESPSOUP_CYD_UI
 /* RockBase NM-CYD-C5: 7 (SPI MOSI) and 23 (LCD CS) belong to the display.  Use pads the UI never drives
  * through a peripheral: 0, 3, header 4/5/8/9 (GPS / I2C connectors - leave nothing driving them during a

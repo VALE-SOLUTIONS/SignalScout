@@ -16,15 +16,18 @@ static int64_t now_us;
 static int pal, polarity;
 static double start_us;
 static unsigned drawn;
+static double eq_us=2.35;
 static bool blank_signal, weak_field_sync, bad_line_sync, verify_picture;
 static bool verify_interpolation;
 static bool progressive;
 static bool changed_scene;
 static uint8_t picture[320*180];
 enum { MALLOC_CAP_SPIRAM=1, MALLOC_CAP_8BIT=2 };
+static uint8_t spare[320*180];
 static void *heap_caps_malloc(size_t n,unsigned caps) {
     assert(n<=sizeof(picture) && caps==(MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
-    return picture;
+    static unsigned calls;
+    return calls++ ? (void *)spare : (void *)picture;   /* the picture first, then its spare */
 }
 static const char *fast_capture(unsigned n,unsigned div,uint32_t *elapsed);
 static int64_t esp_timer_get_time(void) { return now_us; }
@@ -67,7 +70,7 @@ static const char *fast_capture(unsigned n,unsigned div,uint32_t *elapsed) {
     for(unsigned j=0;j<n;j++) {
         double t=fmod(start_us+j/(double)sv_RATE,field),line=fmod(t,T),half=fmod(t,T/2);
         double level;
-        if(t<part || (t>=2*part && t<3*part)) level=half<2.35?-1:0;
+        if(t<part || (t>=2*part && t<3*part)) level=half<eq_us?-1:0;
         else if(t<2*part) level=half<T/2-4.7?-1:0;
         else level=line<4.7?(bad_line_sync?-3.5:-1):line<10?0:(t<field/2)!=changed_scene?0.15:0.75;
         if (weak_field_sync && t<3*part) level=0;
@@ -124,6 +127,136 @@ int main(void) {
         scout_video_render(200000);
         verify_interpolation=false;
     }
+    /* Changing the view size (full screen in and out) carries the picture over, row for row. */
+    landscape=false;
+    scout_video_init();
+    sv_fit_picture();
+    const int old_w=SCOUT_VIDEO_W, old_h=SCOUT_VIDEO_H;
+    for(int y=0;y<old_h;y++) { memset(picture+y*old_w,y,old_w); sv_v.row_seen[y/8]|=1u<<(y%8); }
+    sv_v.rows=old_h;
+    landscape=true;
+    sv_fit_picture();
+    assert(SCOUT_VIDEO_H!=old_h && sv_v.rows==(unsigned)SCOUT_VIDEO_H);
+    for(int y=0;y<SCOUT_VIDEO_H;y++)
+        assert(picture[y*SCOUT_VIDEO_W]==y*old_h/SCOUT_VIDEO_H && picture[y*SCOUT_VIDEO_W+SCOUT_VIDEO_W-1]==y*old_h/SCOUT_VIDEO_H);
+    landscape=false;
+
+    /* Some cameras send equalising pulses as wide as line pulses (about 3 us): still find the field. */
+    eq_us=3.1; pal=0; polarity=1; progressive=false; landscape=false;
+    scout_video_init(); scout_video_set_polarity(1);
+    for(unsigned k=0;k<600;k++) {
+        start_us=1000000.0+k*(sv_SNAP/(double)sv_RATE+1100.0);
+        assert(scout_video_capture());
+    }
+    assert(sv_v.field_timed && sv_v.half_lines==525 && sv_v.rows*20>=(unsigned)SCOUT_VIDEO_H*19);
+    eq_us=2.35;
+    /* A misread vertical interval (half a line out) must not move where lines land. */
+    {
+        const int64_t field=333667, half=636;
+        int64_t at=5000000;
+        scout_video_reset(); pal=0;
+        sv_v.hper16=sv_v.hsync16=20338; sv_v.hsync_reads=4;
+        for(int i=0;i<6;i++) sv_field_reference(at+=field);
+        assert(sv_v.field_timed && sv_v.half_lines==525);
+        const int64_t steady=sv_v.tv;
+        sv_field_reference(at+=field*3+half);
+        assert(sv_v.tv==steady);
+        at-=half;
+        sv_field_reference(at+=field*2-half);
+        at+=half;
+        sv_field_reference(at+=field);
+        assert(llabs((sv_v.tv-steady+field/2)%field-field/2)<40);
+        /* If every reading says the grid has moved, follow it. */
+        for(int i=0;i<12;i++) sv_field_reference((at+=field)+half);
+        assert(llabs((sv_v.tv-steady+field/2)%field-field/2-half)<80);
+        assert(sv_v.field_timed);
+    }
+    /* Captures are aimed: every line of the frame is revisited quickly, in order, never left to chance. */
+    {
+        const int64_t field=333667;
+        scout_video_reset(); pal=0;
+        sv_v.hper16=20338; sv_v.tv_ok=sv_v.field_timed=sv_v.lv_ok=true; sv_v.half_lines=525; sv_v.field256=(int32_t)(field*256); sv_v.tv=20000;
+        int64_t now=1000, seen[262];
+        for(int i=0;i<262;i++) seen[i]=-1;
+        int64_t worst=0;
+        for(int n=0;n<120;n++) {
+            sv_v.tv=20000+(now*20-20000)/field*field;   /* vertical syncs keep arriving */
+            const int64_t wait=sv_aim_wait_us(now);
+            assert(wait>=0 && wait<=17000);
+            now+=wait;
+            const double line=fmod((double)(now*20-sv_v.tv),(double)field)/(field/262.5);
+            /* Consecutive captures advance ten lines through one sweep. */
+            static double before;
+            if(n) { const double step=fmod(line-before+262.5,262.5); assert(step>8.5 && step<11.5); }
+            before=line;
+            for(int d=1;d<=11;d++) {   /* the whole lines one capture holds */
+                const int l=((int)line+d)%262;
+                if(seen[l]>=0 && n>60 && now-seen[l]>worst) worst=now-seen[l];
+                seen[l]=now;
+            }
+            now+=6500;   /* capture and decode */
+        }
+        for(int i=0;i<262;i++) assert(seen[i]>=0 && now-seen[i]<600000);
+        assert(worst<600000);
+        /* The sweep passes the vertical sync once a trip. If the clock is getting old, go back for it. */
+        sv_v.tv=20000+(now*20-20000)/field*field;
+        now+=700000;
+        int vsync_looks=0;
+        for(int n=0;n<4;n++) {
+            now+=sv_aim_wait_us(now);
+            const double line=fmod((double)(now*20-sv_v.tv),(double)field)/(field/262.5);
+            if(fabs(line-256.0)<1.5) vsync_looks++;
+            now+=6500;
+        }
+        assert(vsync_looks==2);   /* every other capture, so the sweep still moves */
+        sv_v.tv_ok=false;
+        assert(sv_aim_wait_us(now)==0);   /* no frame clock yet: capture straight away */
+    }
+    /* Closed loop: the decoder locks, then its own aimed captures must keep every picture row fresh. */
+    {
+        pal=0; polarity=1; progressive=false; landscape=false;
+        scout_video_init(); scout_video_set_polarity(1);
+        double at=3000000.0;
+        for(int k=0;k<300;k++) { start_us=at; assert(scout_video_capture()); at+=7919.0; }
+        assert(sv_v.field_timed && sv_v.rows*20>=(unsigned)SCOUT_VIDEO_H*19);
+        uint32_t oldest=0; unsigned drawn_rows=0, captures=0, stale=0;
+        const double began=at;
+        while(at<began+2000000.0) {
+            at+=(double)sv_aim_wait_us((int64_t)at);
+            start_us=at;
+            assert(scout_video_capture());
+            captures++;
+            at+=4000.0+(captures*2654435761u%9000u);   /* uneven decode and drawing time */
+            if(captures%23==0) at+=90000.0;             /* a page redraw */
+            assert(sv_v.tv_ok);                          /* never lose the frame clock */
+            if(at<began+600000.0) continue;
+            const uint32_t ms=(uint32_t)(now_us/1000);
+            for(int y=8;y<SCOUT_VIDEO_H-8;y++) { const uint32_t age=ms-sv_v.preferred_ms[y]; if(age>oldest) oldest=age; if(age>700) stale++; }
+        }
+        for(int y=0;y<SCOUT_VIDEO_H;y++) drawn_rows+=sv_v.preferred_ms[y]>(uint32_t)(began/1000);
+        printf("aimed: captures=%u rows=%u oldest_ms=%u stale=%u timed=%d\n",captures,drawn_rows,oldest,stale,sv_v.field_timed);
+        assert(drawn_rows>=(unsigned)SCOUT_VIDEO_H-2);
+        assert(oldest<=700 && stale==0);
+    }
+    /* A weak signal leaves rows missing for a while: only what changed is drawn, not the whole picture. */
+    scout_video_init();
+    for(int y=0;y<SCOUT_VIDEO_H;y++) if(y!=5) sv_v.row_seen[y/8]|=1u<<(y%8);
+    sv_v.rows=SCOUT_VIDEO_H-1;
+    sv_v.last_row_us=200000;
+    drawn=0;
+    scout_video_render(200000);
+    assert(drawn==(unsigned)SCOUT_VIDEO_H);
+    sv_v.row_dirty[40/8]|=1u<<(40%8);
+    sv_v.last_row_us=400000;
+    drawn=0;
+    scout_video_render(400000);
+    assert(drawn==1);
+    sv_v.row_dirty[4/8]|=1u<<(4%8);   /* the missing row is blended from its neighbours: redraw it with them */
+    sv_v.last_row_us=600000;
+    drawn=0;
+    scout_video_render(600000);
+    assert(drawn==2);
+
     scout_video_reset();
     memset(sv_s_u2,0,sv_U2N*sizeof(*sv_s_u2));
     assert(sv_active_video_quality(0,0,500,false)==sv_LINE_CLEAN);
@@ -137,8 +270,26 @@ int main(void) {
     sv_draw_line(0,0,0,0,500,false);
     assert(picture[0]==120 && picture[SCOUT_VIDEO_W-1]==40);
     sv_s_u2[95]-=230;
+    /* A camera's colour signal on a flat grey line: no checker pattern in the picture. */
+    for (unsigned i=0;i<sv_U2N;i++) sv_s_u2[i]=(int32_t)i*20+(int32_t)lround(30*sin(2*M_PI*3.579545*i*0.1));
+    memset(sv_v.row_seen,0,sizeof(sv_v.row_seen));
+    sv_draw_line(0,0,1,0,500,true);
+    {
+        int low=255, high=0;
+        for(int x=2;x<SCOUT_VIDEO_W-2;x++) { const int v=picture[SCOUT_VIDEO_W+x]; if(v<low)low=v; if(v>high)high=v; }
+        assert(low>=30 && high<=50);   /* unfiltered the same line swings more than 100 either way */
+    }
+    /* Colour peaks and picture detail trip many single samples: such a line is still drawn. */
+    for (unsigned i=0;i<sv_U2N;i++) sv_s_u2[i]=(int32_t)i*20;
+    for (unsigned i=100;i<580;i+=20) sv_s_u2[i]+=230;
+    assert(sv_active_video_quality(0,0,500,false)==sv_LINE_REJECTED);
+    assert(sv_line_quality(0,0,500,false,1052/16)==sv_LINE_IMPULSES);
+    for (unsigned i=100;i<580;i+=2) sv_s_u2[i]+=600;   /* a line that really is broken */
+    assert(sv_line_quality(0,0,500,false,1052/16)==sv_LINE_REJECTED);
+    for (unsigned i=0;i<sv_U2N;i++) sv_s_u2[i]=(int32_t)i*20;
     sv_s_u2[621]+=230;
     assert(sv_active_video_quality(0,0,500,false)==sv_LINE_CLEAN);
+    sv_v.row_seen[0]=1;
     memset(picture,120,SCOUT_VIDEO_W);
     sv_draw_line(0,512,0,0,500,true);
     assert(picture[0]==40 && picture[SCOUT_VIDEO_W-1]==120);

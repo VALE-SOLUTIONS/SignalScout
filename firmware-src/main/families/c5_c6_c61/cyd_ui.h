@@ -474,6 +474,10 @@ static void scout_full_set(unsigned view) {
         cyd_set_orientation_transient(true, scout_full_flipped);
     }
     scout_full_view = (uint8_t)view;
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    sv_full_res = view == SCOUT_FULL_VIDEO;
+#endif
+    sv_fit_picture();
     scout.video_full = view == SCOUT_FULL_VIDEO;
     scout.video_full_state = 0;
     scout_video_invalidate();
@@ -4398,31 +4402,8 @@ static void scout_detect_channel(void) {
     if (before != scout.scan.mode) scout.dirty = true;
 }
 
-static void scout_scan_refresh(int64_t now) {
-    if (scout.page != SCOUT_SCAN_PAGE) return;   /* the menu cycle also sweeps under other pages */
-    const bool held = scout.scan.mode == FPV_HIT || scout.scan.mode == FPV_LOCK;
-    /* Leave the tuner on the video channel while acquiring or recovering field sync. */
-    const bool fresh_video = sv_v.tv_ok && sv_v.last_row_us && scout.scan.last_sync &&
-                             now - sv_v.last_row_us < SCOUT_VIDEO_RECENT_US &&
-                             now - scout.scan.last_sync < SCOUT_VIDEO_RECENT_US;
-    /* One waterfall row = 20 sweep slices. While held on a channel a slice used to wait 200 ms
-     * (4 s per row); 50 ms gives ~1 s per row for a few ms of retune every 50 ms. */
-#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
-    /* The bar sweep shares the radio: every 20 ms it doubled the time to find a channel. */
-    const int64_t sweep_period = scout.scan.mode == FPV_SCAN ? 200000 : 50000;
-#else
-    const int64_t sweep_period = scout.scan.mode == FPV_SCAN ? 20000 : 50000;
-#endif
-    if (scout.scan.mode != FPV_VERIFY && (!held || fresh_video || scout_full_view >= SCOUT_FULL_WATERFALL) &&
-        now - scout.spectrum_tick >= sweep_period)
-        scout_update_spectrum(now);
-#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
-    const int64_t redraw_us = held ? 500000 : 400000;   /* a full redraw costs ~45 ms here and slows the scan */
-#else
-    const int64_t redraw_us = 150000;
-#endif
-    if (scout.dirty || now - scout.last_draw >= redraw_us)
-        scout_draw(esp_timer_get_time());
+/* Puts newly decoded rows on the screen, in whichever view is up. */
+static void scout_video_present(int64_t now) {
     if (scout.video_live) {
         if (scout.video_full) {
             const scout_channel_t channel = scout_current_channel();
@@ -4441,6 +4422,35 @@ static void scout_scan_refresh(int64_t now) {
             scout_video_render_mode(esp_timer_get_time(),overlay);
         } else if (!scout_full_view) scout_video_render(esp_timer_get_time());
     }
+}
+
+static void scout_scan_refresh(int64_t now) {
+    if (scout.page != SCOUT_SCAN_PAGE) return;   /* the menu cycle also sweeps under other pages */
+    const bool held = scout.scan.mode == FPV_HIT || scout.scan.mode == FPV_LOCK;
+    /* Leave the tuner on the video channel while acquiring or recovering field sync. */
+    const bool fresh_video = sv_v.tv_ok && sv_v.last_row_us && scout.scan.last_sync &&
+                             now - sv_v.last_row_us < SCOUT_VIDEO_RECENT_US &&
+                             now - scout.scan.last_sync < SCOUT_VIDEO_RECENT_US;
+    /* One waterfall row = 20 sweep slices. While held on a channel a slice used to wait 200 ms
+     * (4 s per row); 50 ms gives ~1 s per row for a few ms of retune every 50 ms. */
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    /* The bar sweep shares the radio: every 20 ms it doubled the time to find a channel. Full-screen
+     * video shows no bars, so it only sweeps often enough (4 s a band) to keep signal levels current. */
+    const int64_t sweep_period = scout.scan.mode == FPV_SCAN || scout_full_view == SCOUT_FULL_VIDEO ? 200000 : 50000;
+#else
+    const int64_t sweep_period = scout.scan.mode == FPV_SCAN ? 20000 : 50000;
+#endif
+    if (scout.scan.mode != FPV_VERIFY && (!held || fresh_video || scout_full_view >= SCOUT_FULL_WATERFALL) &&
+        now - scout.spectrum_tick >= sweep_period)
+        scout_update_spectrum(now);
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+    const int64_t redraw_us = held ? 500000 : 400000;   /* a full redraw costs ~45 ms here and slows the scan */
+#else
+    const int64_t redraw_us = 150000;
+#endif
+    if (scout.dirty || now - scout.last_draw >= redraw_us)
+        scout_draw(esp_timer_get_time());
+    scout_video_present(now);
     bool sync = scout_analog_live(scout.scan.last_sync, now);
     /* Geiger rate = link quality / 10 clicks per second (LQ 100 % -> 10/s), at least 1 while locked. */
     const int lq = scout_lq();
@@ -5528,12 +5538,25 @@ static void scout_page_step(int64_t now) {
         /* Vertical sync is ~0.2 ms in every 17 ms and expires unless it is caught again quickly:
          * capture for a burst on each pass, not once. */
         const int64_t burst_end = esp_timer_get_time() + 50000;
+        int64_t next_show = 0;   /* the first capture of the burst shows at once */
 #else
         const int64_t burst_end = 0;
 #endif
         do {
             const int64_t previous_row = sv_v.last_row_us;
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+            /* The screen has just been fed; now wait for the lines wanted next. */
+            for (const int64_t until = esp_timer_get_time() + sv_aim_wait_us(esp_timer_get_time() + sv_arm_us);
+                 esp_timer_get_time() < until;) {}
+#endif
             if (!scout_video_capture()) { scout.capture_errors++; break; }
+#if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169
+            /* Show rows as they arrive: once a pass was about 9 pictures a second. */
+            if (scout.video_live && (!scout.video_full || scout.video_full_state == 2) && esp_timer_get_time() >= next_show) {
+                scout_video_present(esp_timer_get_time());
+                next_show = esp_timer_get_time() + 30000;
+            }
+#endif
             /* New decoded rows with a current horizontal pulse train also confirm sync (keeps the lock).
              * Alerts use analog_rf_at instead, so they stop with the transmitter. */
             if (sv_v.last_row_us > previous_row && sv_v.last_sync_us == sv_v.last_row_us &&

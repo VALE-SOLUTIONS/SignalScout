@@ -26,8 +26,11 @@
 #undef SCOUT_VIDEO_W
 #undef SCOUT_VIDEO_H
 #undef SCOUT_VIDEO_X
+#undef SCOUT_MAX_VIDEO_H
+#define SCOUT_MAX_VIDEO_H 240
+static bool sv_full_res __attribute__((unused));   /* full-screen video is up: decode a row for every screen line */
 #define SCOUT_VIDEO_W (cyd_landscape() ? cyd_width() : 184)
-#define SCOUT_VIDEO_H (cyd_landscape() ? 118 : 138)
+#define SCOUT_VIDEO_H (sv_full_res ? 240 : cyd_landscape() ? 118 : 138)
 #define SCOUT_VIDEO_X ((cyd_width() - SCOUT_VIDEO_W) / 2)
 #endif
 #if CONFIG_CYD_C5_BOARD_WAVESHARE_TOUCH169

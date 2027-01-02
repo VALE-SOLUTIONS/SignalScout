@@ -60,6 +60,7 @@ static struct {
     int32_t hper16;                                /* measured line period x16 (samples) */
     int32_t hsync16;                               /* line period from horizontal pulses alone */
     unsigned hsync_reads;
+    unsigned field_outliers;                       /* vertical intervals in a row that disagreed with the clock */
     unsigned half_lines;                          /* measured half-lines per video field */
     bool tv_ok, field_timed;
     int64_t tv;                                    /* field reference: first broad pulse, sample ticks */
@@ -70,6 +71,7 @@ static struct {
     uint8_t row_dirty[SCOUT_MAX_VIDEO_H / 8 + 1];
     char overlay[64];
     uint32_t preferred_ms[SCOUT_MAX_VIDEO_H];
+    int w, h;                                      /* view size the picture is laid out for */
 } sv_v = { .pol = 1, .hper16 = sv_NTSC_LINE16 };
 
 /* round(atan(n / 128) * 1024 / (2 * pi)) for the first octant. */
@@ -264,17 +266,19 @@ static void sv_draw_line(int32_t e, int32_t edge_offset256, int row, int32_t por
     const unsigned mask = 1u << (row % 8);
     const bool known_row = line && (sv_v.row_seen[row / 8] & mask);
     bool changed = !known_row;
-    int32_t offset = a0 * 256 + edge_offset256, phase = sv_phase_at(offset);
+    int32_t offset = a0 * 256 + edge_offset256;
+    /* Each pixel averages one colour-subcarrier period (5.59 samples NTSC, 4.51 PAL), which removes a colour
+     * camera's chroma; taken over a pixel's own width it shows as a fine checker pattern. */
+    const int32_t trap = sv_v.pal ? 1155 : 1430, lead = (trap - step) / 2;
     /* Fractional alignment can extend past the nominal span checked for noise. */
     const bool mask_impulses = known_row && (!core_clean ||
         !sv_phase_span_clear(offset / 512, a0 / 2, low, high) ||
         !sv_phase_span_clear((a0 + w) / 2, (offset + width * step - 1) / 512 + 1, low, high));
     for (int x = 0; x < width; ++x) {
-        const int32_t next = offset + step, end_phase = sv_phase_at(next);
-        const int32_t level = sv_v.pol * (end_phase - phase) * (16 * sv_RATE) / step;
+        const int32_t next = offset + step;
+        const int32_t level = sv_v.pol * (sv_phase_at(offset - lead + trap) - sv_phase_at(offset - lead)) * (16 * sv_RATE) / trap;
         const bool reliable = !mask_impulses || sv_phase_span_clear(offset / 512, (next - 1) / 512 + 1, low, high);
         offset = next;
-        phase = end_phase;
         if (!reliable) continue;
         const int gray = (level - B) * 255 / span;
         if (line) {
@@ -300,17 +304,27 @@ static int sv_next_row(int row, int height) {
     return row;
 }
 
+static bool sv_row_bit(const uint8_t *bits, int row) { return bits[row / 8] & (1u << (row % 8)); }
+
 static bool sv_display_row_dirty(int row, int source, bool overlay_changed) {
-    return (sv_v.row_dirty[source / 8] & (1u << (source % 8))) || (overlay_changed && row < 20);
+    if (sv_row_bit(sv_v.row_dirty, source) || (overlay_changed && row < 20)) return true;
+    if (sv_v.rows == (unsigned)SCOUT_VIDEO_H || sv_row_bit(sv_v.row_seen, source)) return false;
+    /* A missing row is filled from the rows near it, so it changes when they do. */
+    for (int d = 1; d < sv_MAX_INTERPOLATED_GAP; d++)
+        if ((source >= d && sv_row_bit(sv_v.row_dirty, source - d)) ||
+            (source + d < SCOUT_VIDEO_H && sv_row_bit(sv_v.row_dirty, source + d))) return true;
+    return false;
 }
 
+static void sv_fit_picture(void);
 static const char *sv_footer;   /* full-screen view: a line along the bottom of the picture */
 static bool sv_render_viewport(bool readback, const char *overlay, bool overlay_changed) {
     const int width = SCOUT_VIDEO_W, height = SCOUT_VIDEO_H;
     const int out_height = overlay && cyd_landscape() ? cyd_height() : height;
     const int origin_y = overlay ? (cyd_height() - out_height) / 2 : SCOUT_VIDEO_Y;
-    /* Until every source row is present, newly decoded rows can change interpolation. */
-    const bool full = readback || sv_v.rows != (unsigned)height || sv_v.last_render_rows != (unsigned)height;
+    /* A row appearing for the first time changes how its neighbours are filled in: draw everything.
+     * Otherwise only what changed, also while some rows are still missing (a weak signal). */
+    const bool full = readback || sv_v.rows != sv_v.last_render_rows;
     bool rendered = false;
     int upper = sv_next_row(0, height);
     if (upper == height) return false;
@@ -331,7 +345,7 @@ static bool sv_render_viewport(bool readback, const char *overlay, bool overlay_
         } else for (int r = 0; r < rows; r++) {
             const int row = overlay ? (y + r) * height / out_height : y + r;
             uint16_t *out = pixels + r * width;
-            if (sv_v.rows != (unsigned)height && row > upper) {
+            while (sv_v.rows != (unsigned)height && row > upper && upper < height) {
                 lower = upper;
                 upper = sv_next_row(upper + 1, height);
             }
@@ -387,6 +401,7 @@ static void scout_video_invalidate(void) {
 }
 
 static void scout_video_render_mode(int64_t now, const char *overlay) {
+    sv_fit_picture();
     if (!sv_picture || !sv_v.rows || now < sv_v.next_render_us) return;
     const bool changed = overlay && strcmp(sv_v.overlay,overlay);
     if (!changed && sv_v.last_row_us <= sv_v.last_render_us) return;
@@ -427,6 +442,23 @@ static void sv_field_reference(int64_t ticks)
         /* Both ends of one serration train may identify the same field. */
         if (elapsed256 < period256 / 2) return;
         const int64_t fields = (elapsed256 + period256 / 2) / period256;
+        if (sv_v.field_timed && fields <= 240) {
+            /* Once timed, keep a steady frame clock and only nudge it. A vertical interval read half a line
+             * out (noise on a broad pulse) would move every line drawn until the next good one. */
+            const int64_t error = (elapsed256 - fields * period256) / 256, line = sv_v.hper16 / 16;
+            if (llabs(error) <= line / 4) {
+                sv_v.field_outliers = 0;
+                sv_v.field256 += (int32_t)(error * 256 / (fields * 16));
+                sv_v.tv += (fields * period256 + 128) / 256 + error / 8;
+                sv_v.hper16 = (sv_v.field256 + 4 * sv_half_lines()) / (8 * sv_half_lines());
+                sv_v.tv_ok = true;
+            } else if (++sv_v.field_outliers >= 8) {   /* they all say it moved: follow */
+                sv_v.field_outliers = 0;
+                sv_v.tv = ticks;
+                sv_v.tv_ok = true;
+            }
+            return;
+        }
         if (fields <= 240) {
             const int32_t measured_field = (int32_t)((elapsed256 + fields / 2) / fields);
             unsigned half_lines = sv_half_lines();
@@ -456,20 +488,26 @@ static int64_t sv_field_max_age(void) {
 /* Retain the previous row when a burst corrupts the active picture. */
 enum { sv_LINE_REJECTED, sv_LINE_CLEAN, sv_LINE_IMPULSES };
 
-static unsigned sv_active_video_quality(int32_t edge, int32_t porch, int32_t depth, bool pal) {
+/* limit: how many single samples may fall outside the picture's range before the line is dropped. */
+static unsigned sv_line_quality(int32_t edge, int32_t porch, int32_t depth, bool pal, unsigned limit) {
     const int32_t active = edge + (pal ? 210 : 188);
     const int32_t width = pal ? 1040 : 1052;
     if (active + width > sv_SNAP - 2) return sv_LINE_REJECTED;
     const int32_t low = porch - 3 * depth / 2, high = porch + 3 * depth;
     unsigned impulses = 0, bad_windows = 0;
     for (int32_t p = active; p < active + width; p += 2) {
-        if (sv_phase_outside(p / 2, low, high) && ++impulses >= 8) return sv_LINE_REJECTED;
+        if (sv_phase_outside(p / 2, low, high) && ++impulses >= limit) return sv_LINE_REJECTED;
     }
     for (int32_t p = active; p + sv_LWIN <= active + width; p += sv_LWIN) {
         const int32_t level = sv_level(p, p + sv_LWIN);
         if ((level < porch - depth / 2 || level > high) && ++bad_windows >= 5) return sv_LINE_REJECTED;
     }
     return impulses ? sv_LINE_IMPULSES : sv_LINE_CLEAN;
+}
+
+/* The strict count, used to rank channels: an off-tune neighbour has more spikes than the real one. */
+static unsigned sv_active_video_quality(int32_t edge, int32_t porch, int32_t depth, bool pal) {
+    return sv_line_quality(edge, porch, depth, pal, 8);
 }
 
 static unsigned sv_horizontal_timing(int32_t *span) {
@@ -514,6 +552,32 @@ static void sv_clear_rows(void) {
     sv_v.next_render_us = 0;
     memset(sv_v.row_seen, 0, sizeof(sv_v.row_seen));
     memset(sv_v.preferred_ms, 0, sizeof(sv_v.preferred_ms));
+}
+
+/* The picture is stored at the view's size. When the view changes (full screen in and out), rescale
+ * what is there so it carries over at once, instead of reading the old rows at the new width. */
+static uint8_t *sv_spare;
+static void sv_fit_picture(void) {
+    const int w = SCOUT_VIDEO_W, h = SCOUT_VIDEO_H, old_w = sv_v.w, old_h = sv_v.h;
+    if (w == old_w && h == old_h) return;
+    sv_v.w = w;
+    sv_v.h = h;
+    if (!old_w || !sv_v.rows) return;
+    if (sv_picture && !sv_spare)
+        sv_spare = heap_caps_malloc(CYD_MAX_W * SCOUT_MAX_VIDEO_H, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    uint8_t seen[sizeof(sv_v.row_seen)];
+    memcpy(seen, sv_v.row_seen, sizeof(seen));
+    sv_clear_rows();
+    if (!sv_picture || !sv_spare) return;
+    memcpy(sv_spare, sv_picture, (size_t)old_w * old_h);
+    for (int y = 0; y < h; y++) {
+        const int from = y * old_h / h;
+        if (!(seen[from / 8] & (1u << (from % 8)))) continue;
+        for (int x = 0; x < w; x++) sv_picture[y * w + x] = sv_spare[from * old_w + x * old_w / w];
+        sv_v.row_seen[y / 8] |= 1u << (y % 8);
+        sv_v.row_dirty[y / 8] |= 1u << (y % 8);
+        sv_v.rows++;
+    }
 }
 
 /* A fixed source line keeps downsampled edges from alternating between two rows. */
@@ -572,6 +636,7 @@ static int32_t sv_line_offset(unsigned j) {
 static void sv_process_snapshot(int64_t boundary_us)
 {
     const int64_t now = esp_timer_get_time(), tick_end = boundary_us * sv_RATE;
+    sv_fit_picture();
     sv_discriminate(DUMP_BUF);
 #ifdef SCOUT_VIDEO_PROBE
     sv_perf.phase_us += esp_timer_get_time() - now;
@@ -622,11 +687,13 @@ static void sv_process_snapshot(int64_t boundary_us)
             }
         } else if (p->cls == sv_P_BROAD) {
             /* First broad pulse of the field: an equalising pulse half a line before;
-             * last one: an equalising pulse half a line after (5 PAL / 6 NTSC broad pulses). */
+             * last one: an equalising pulse half a line after (5 PAL / 6 NTSC broad pulses).
+             * Any short pulse at half-line spacing is one: some cameras send them about as wide as
+             * line pulses, and line pulses are a whole line apart. */
             const int64_t t = tick_end - (sv_SNAP - p->edge);
-            if (j && sv_s_p[j - 1].cls == sv_P_EQ && llabs(p->edge - sv_s_p[j - 1].edge - half) < 40)
+            if (j && sv_s_p[j - 1].cls != sv_P_BROAD && llabs(p->edge - sv_s_p[j - 1].edge - half) < 40)
                 sv_field_reference(t);
-            else if (j + 1 < sv_s_np && sv_s_p[j + 1].cls == sv_P_EQ && llabs(sv_s_p[j + 1].edge - p->edge - half) < 40) {
+            else if (j + 1 < sv_s_np && sv_s_p[j + 1].cls != sv_P_BROAD && llabs(sv_s_p[j + 1].edge - p->edge - half) < 40) {
                 sv_field_reference(t - (int64_t)(sv_v.pal ? 4 : 5) * half);
             }
         }
@@ -662,7 +729,8 @@ static void sv_process_snapshot(int64_t boundary_us)
         const int32_t depth = porch - sv_level(p->edge + 20, p->edge + 80);
         const int32_t expected = (sv_v.B16 - sv_v.S16) / 16;
         if (depth <= 0 || depth * 2 < expected || depth > expected * 2) continue;
-        const unsigned quality = sv_active_video_quality(p->edge, porch, depth, sv_v.pal);
+        /* Drawing drops only broken lines (1 sample in 16): detail and colour peaks are part of a good one. */
+        const unsigned quality = sv_line_quality(p->edge, porch, depth, sv_v.pal, (sv_v.pal ? 1040 : 1052) / 16);
         if (quality == sv_LINE_REJECTED) continue;
         if (preferred) sv_v.preferred_ms[row] = now_ms;
         if (!sv_v.rows) sv_v.first_row_us = now;
@@ -702,12 +770,36 @@ static void scout_video_init(void) {
         sv_picture = heap_caps_malloc(CYD_MAX_W * SCOUT_MAX_VIDEO_H, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     scout_video_reset();
 }
+/* One capture holds about 12 picture lines. Taken whenever the decoder was free, they came from all over
+ * the frame at different moments (some lines over a second old), so anything moving showed as slices
+ * shifted sideways. Take them in order instead, each one just below the last: one sweep down the picture,
+ * where neighbouring slices are a frame apart. Returns how long to wait before starting the capture. */
+#define sv_SLAB_STEP 10                  /* lines the sweep moves per capture; two lines of overlap */
+static uint16_t sv_next_line;            /* of the field, counted from the vertical sync */
+static int32_t sv_arm_us = 300;          /* from asking for a capture to its first sample; measured */
+static int64_t sv_aim_wait_us(int64_t now) {
+    if (!sv_v.tv_ok || !sv_v.field_timed || !sv_v.lv_ok || now * sv_RATE - sv_v.tv > sv_RATE * sv_field_max_age()) return 0;
+    const int64_t field = sv_v.field256, line = field * 2 / sv_half_lines();
+    int64_t at = ((now * sv_RATE - sv_v.tv) * 256) % field;
+    if (at < 0) at += field;
+    unsigned target = sv_next_line;
+    /* The sweep passes the vertical sync once a trip; one bad look and the clock would expire. */
+    static unsigned stale;
+    if (now * sv_RATE - sv_v.tv > sv_RATE * 600000LL && (++stale & 1)) target = sv_half_lines() / 2 - 6;
+    else sv_next_line = (uint16_t)((sv_next_line + sv_SLAB_STEP) % (sv_half_lines() / 2));
+    int64_t wait = (target * line - at) % field;
+    if (wait < 0) wait += field;
+    if (wait > field - 2 * line) wait = 0;   /* only just passed: the overlap still covers it */
+    return wait / (256 * sv_RATE);
+}
 static bool scout_video_capture(void) {
     uint32_t elapsed;
 #ifdef SCOUT_VIDEO_PROBE
     const int64_t begin = esp_timer_get_time();
 #endif
+    const int64_t asked = esp_timer_get_time();
     if (fast_capture(sv_SNAP, 2, &elapsed)) return false; /* 20 MS/s, finite snapshot */
+    if (opt_last_t0 >= asked && opt_last_t0 - asked < 3000) sv_arm_us = (int32_t)(opt_last_t0 - asked);
 #ifdef SCOUT_VIDEO_PROBE
     const int64_t complete = esp_timer_get_time();
     sv_perf.capture_us += complete - begin;
