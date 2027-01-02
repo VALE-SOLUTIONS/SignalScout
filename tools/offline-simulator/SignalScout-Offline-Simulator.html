@@ -376,6 +376,8 @@
     .screen[data-theme=phosphor][data-tone=white] { --ui-bg:#050606; --ui-panel:#0e1010; --ui-line:#414847; --ui-ink:#dce5e3; --ui-muted:#a5b0ae; --ui-accent:#f3f9f7; --ui-selected:#28312f; }
     .screen[data-theme=phosphor][data-tone=amber] { --ui-bg:#0a0702; --ui-panel:#151005; --ui-line:#5e451f; --ui-ink:#f5d39b; --ui-muted:#c9a776; --ui-accent:#ffbf5b; --ui-selected:#3c2810; }
     .screen[data-theme=cyberpunk] { --ui-bg:#100e1a; --ui-panel:#21192c; --ui-line:#745180; --ui-ink:#f7ebff; --ui-muted:#c1b5d1; --ui-accent:#72f6ec; --ui-selected:#302037; --ui-live:#ff81cd; }
+    .screen[data-theme=epaper] { --ui-bg:#eae6dc; --ui-panel:#ded9cc; --ui-line:#6e6b63; --ui-ink:#181b1a; --ui-muted:#57554e; --ui-accent:#222625; --ui-selected:#cdc7b8; }
+    .screen[data-theme=custom] { --ui-bg:var(--w-bg); --ui-panel:var(--w-panel); --ui-line:var(--w-line); --ui-ink:var(--w-ink); --ui-muted:var(--w-muted); --ui-accent:var(--w-accent); --ui-selected:var(--w-selected); }
     .screen[data-theme]:not([data-theme=classic]) { background:var(--ui-bg); color:var(--ui-ink); --mint:var(--ui-accent); }
     .screen[data-theme]:not([data-theme=classic]) :is(button:not(.video), select, input) { background:var(--ui-panel); border:1px solid var(--ui-line); color:var(--ui-ink); border-radius:0; }
     .screen[data-theme]:not([data-theme=classic]) :is(.bar, .badge, .graph) { background:var(--ui-panel); border-color:var(--ui-line); }
@@ -445,6 +447,8 @@
             <option value="apostle">Apostle</option>
             <option value="phosphor">Phosphor</option>
             <option value="cyberpunk">Cyberpunk</option>
+            <option value="epaper">E-Paper (Mono)</option>
+            <option value="custom">Custom</option>
           </select>
           <div id="preview-tone-field" hidden>
             <label for="preview-tone">Phosphor color</label>
@@ -453,6 +457,9 @@
               <option value="white">White</option>
               <option value="amber">Amber</option>
             </select>
+          </div>
+          <div id="preview-custom-field" hidden>
+            <div id="preview-custom-colors" style="display:grid;gap:4px;margin-top:6px;"></div>
           </div>
       </fieldset>
       <label id="board-label">Display board<select id="board"><option value="cyd">RockBase NM-CYD-C5</option><option value="watch">Waveshare C5 Touch LCD 1.69</option><option value="lcd147">Waveshare C5 LCD 1.47</option></select></label>
@@ -522,11 +529,17 @@
     catch { return {}; }
   }
   const saved = load();
-  const themeChoices = ["board", "classic", "apostle", "phosphor", "cyberpunk"];
+  const themeChoices = ["board", "classic", "apostle", "phosphor", "cyberpunk", "epaper", "custom"];
   const toneChoices = ["green", "white", "amber"];
+  const defaultCustomHex = "eae6dc ded9cc 6e6b63 181b1a 57554e 222625 cdc7b8";
+  const normalizeCustomHex = value => {
+    const parts = typeof value === "string" ? value.trim().split(/\s+/).map(v => v.replace(/^#/, "").toLowerCase()) : [];
+    return parts.length === 7 && parts.every(v => /^[0-9a-f]{6}$/.test(v)) ? parts.join(" ") : null;
+  };
   const settings = {
     theme: themeChoices.includes(saved.theme) ? saved.theme : "board",
     tone: toneChoices.includes(saved.tone) ? saved.tone : "green",
+    custom: normalizeCustomHex(saved.custom) || defaultCustomHex,
     logMode: saved.logMode === "signal" ? "signal" : "chrono",
     orientation: saved.orientation === "Landscape" ? "Landscape" : "Portrait",
     startup: Object.hasOwn(startPages, saved.startup) ? saved.startup : "menu",
@@ -1194,18 +1207,22 @@
   /* ---- Waveshare 1.69 watch: the firmware's screens, colours and wording --------------------------------------- */
   const themeHex = { classic:'0a0e14 1a2535 454e58 eef3fa 91a1b6 40dabe 113a35', apostle:'070b09 112019 3c3420 ffe3a9 c58f43 ffb82e 4a3416',
     'phosphor-green':'010703 061009 285333 a7f4b4 83b491 4dff79 123c20', 'phosphor-white':'050606 0e1010 414847 dce5e3 a5b0ae f3f9f7 28312f',
-    'phosphor-amber':'0a0702 151005 5e451f f5d39b c9a776 ffbf5b 3c2810', cyberpunk:'100e1a 21192c 745180 f7ebff c1b5d1 72f6ec 302037' };
+    'phosphor-amber':'0a0702 151005 5e451f f5d39b c9a776 ffbf5b 3c2810', cyberpunk:'100e1a 21192c 745180 f7ebff c1b5d1 72f6ec 302037',
+    epaper:'eae6dc ded9cc 6e6b63 181b1a 57554e 222625 cdc7b8' };
   /* The same shades scout_theme.h derives from the seven flashed colours. */
   const rgb = hex => [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16));
   const cssRgb = c => `rgb(${c.join(',')})`;
   const mixRgb = (a, b, part) => a.map((v, i) => Math.floor((v * (255 - part) + b[i] * part + 127) / 255));
+  const rgbLum = c => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
   const themeShown = () => settings.theme !== 'board' ? settings.theme : settings.board === 'watch' ? 'apostle' : 'classic';
   function watchColours() {
     /* Board default (nothing flashed) is the firmware's built-in Apostle, a few shades of which differ from the flashed one. */
     if (settings.theme === 'board') return { bg:'#070b09', low:'#101a12', panel:'#112019', line:'#77552a', off:'#3c3420', ink:'#ffe3a9', muted:'#c58f43', accent:'#ffb82e', header:'#d38b35', hfg:'#080b09', selected:'#4a3416' };
     const name = themeShown() === 'phosphor' ? 'phosphor-' + settings.tone : themeShown();
-    const [bg, panel, line, ink, muted, accent, selected] = (themeHex[name] || themeHex.apostle).split(' ').map(rgb);
-    const colour = { bg, low:mixRgb(bg, panel, 128), panel, line, off:line, ink, muted, accent, header:mixRgb(accent, bg, 40), hfg:bg, selected };
+    const raw = name === 'custom' ? (normalizeCustomHex(settings.custom) || defaultCustomHex) : (themeHex[name] || themeHex.apostle);
+    const [bg, panel, line, ink, muted, accent, selected] = raw.split(' ').map(rgb);
+    const header = mixRgb(accent, bg, 40), hfg = rgbLum(header) > 135 ? [20, 23, 22] : [244, 240, 232];
+    const colour = { bg, low:mixRgb(bg, panel, 128), panel, line, off:line, ink, muted, accent, header, hfg, selected };
     return Object.fromEntries(Object.entries(colour).map(([key, value]) => [key, cssRgb(value)]));
   }
   const jamText = () => state.jam24 && state.jam58 ? '2.4 + 5.8 GHZ JAMMING' : state.jam58 ? '5.8 GHZ JAMMING' : state.jam24 ? '2.4 GHZ JAMMING' : '';
@@ -1337,11 +1354,29 @@
     $("preview-theme").value = settings.theme;
     $("preview-tone").value = settings.tone;
     $("preview-tone-field").hidden = settings.theme !== "phosphor";
+    $("preview-custom-field").hidden = settings.theme !== "custom";
+    const curParts = (normalizeCustomHex(settings.custom) || defaultCustomHex).split(" ");
+    curParts.forEach((h, i) => {
+      const inp = $("sim-custom-hex-" + i);
+      if (inp && document.activeElement !== inp) inp.value = "#" + h;
+    });
     const palette = getComputedStyle(screen);
     const color = (name, fallback) => palette.getPropertyValue(name).trim() || fallback;
     graphColors = { bg:color("--ui-bg", "#0a1119"), grid:color("--ui-line", "#1c3441"), trace:color("--ui-accent", "#66e1c8"), themed:themeShown() !== "classic" };
     if (settings.board === "watch") { const w = watchColours(); graphColors = { bg:w.bg, grid:w.off, trace:w.accent, themed:true }; }
   }
+  const simCustomLabels = ["Background", "Panel", "Line", "Text", "Muted", "Accent", "Selected"];
+  $("preview-custom-colors").innerHTML = simCustomLabels.map((lbl, i) =>
+    `<label style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:.82em;"><span>${lbl}</span><input id="sim-custom-hex-${i}" type="text" maxlength="7" spellcheck="false" style="width:7.2em;font-family:monospace;padding:2px 5px;"></label>`).join("");
+  simCustomLabels.forEach((_, i) => $("sim-custom-hex-" + i).addEventListener("input", event => {
+    const clean = event.target.value.trim().replace(/^#/, "").toLowerCase();
+    if (!/^[0-9a-f]{6}$/.test(clean)) return;
+    const parts = (normalizeCustomHex(settings.custom) || defaultCustomHex).split(" ");
+    parts[i] = clean;
+    settings.custom = parts.join(" ");
+    persist();
+    render();
+  }));
   for (const [id, key] of [["preview-theme", "theme"], ["preview-tone", "tone"]]) $(id).addEventListener("change", event => {
     settings[key] = event.target.value;
     persist();
@@ -2097,6 +2132,8 @@
       if (!choice) return;
       if (themeChoices.includes(choice.theme)) settings.theme = choice.theme;
       if (toneChoices.includes(choice.tone)) settings.tone = choice.tone;
+      const custom = normalizeCustomHex(choice.custom);
+      if (custom) settings.custom = custom;
       if (!Object.hasOwn(profiles, choice.board)) { render(); return; }
       Object.assign(parts[choice.board], choice.parts);
       if (choice.board !== settings.board) { $("board").value = choice.board; $("board").dispatchEvent(new Event("change")); }

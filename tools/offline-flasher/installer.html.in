@@ -29,7 +29,7 @@
     li { margin: 6px 0; }
     li::marker { color: var(--green); font: 12px var(--mono); }
     button, select, input { font: inherit; }
-    button, select, input[type=number] { background: var(--field); color: var(--ink); border: 1px solid var(--field-line); border-radius: 5px; min-height: 38px; padding: 5px 11px; }
+    button, select, input[type=number], input[type=text] { background: var(--field); color: var(--ink); border: 1px solid var(--field-line); border-radius: 5px; min-height: 38px; padding: 5px 11px; }
     button { cursor: pointer; }
     button:hover:enabled { border-color: var(--green); }
     button.primary, button[aria-selected=true] { background: var(--selected); border-color: var(--green); color: var(--selected-ink); }
@@ -82,6 +82,12 @@
     .swatches li { margin: 0; font: 11px var(--mono); color: var(--muted); }
     .swatches i { display: block; height: 30px; border: 1px solid var(--field-line); margin-bottom: 3px; }
     .swatches b { display: block; font-weight: 400; color: var(--ink); }
+    .custom-colors { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 10px 0 4px; }
+    .custom-item { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 4px 8px; align-items: center; }
+    .custom-item label { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
+    .custom-item input[type=color] { width: 34px; height: 34px; padding: 2px; border: 1px solid var(--field-line); border-radius: 5px; background: var(--field); cursor: pointer; }
+    .custom-item input[type=text] { width: 100%; min-width: 0; min-height: 34px; padding: 4px 8px; font: 12px var(--mono); }
+    .custom-item input[type=text]:invalid { border-color: var(--amber); }
   </style>
 </head>
 <body>
@@ -124,6 +130,8 @@
             <option value="apostle">Apostle</option>
             <option value="phosphor">Phosphor</option>
             <option value="cyberpunk">Cyberpunk</option>
+            <option value="epaper">E-Paper (Mono)</option>
+            <option value="custom">Custom</option>
           </select>
           <div id="preview-tone-field" hidden>
             <label for="preview-tone">Phosphor color</label>
@@ -132,6 +140,10 @@
               <option value="white">White</option>
               <option value="amber">Amber</option>
             </select>
+          </div>
+          <div id="preview-custom-field" hidden>
+            <div class="custom-colors" id="custom-colors" role="group" aria-label="Custom theme colours"></div>
+            <p class="note">Type 6-digit hex values (e.g. <code>#eae6dc</code>) or use the pickers.</p>
           </div>
         <ul class="swatches" id="swatches" aria-label="Colours written to the board"></ul>
         <p class="note" id="swatch-note"></p>
@@ -288,10 +300,20 @@
       "phosphor-white": "050606 0e1010 414847 dce5e3 a5b0ae f3f9f7 28312f",
       "phosphor-amber": "0a0702 151005 5e451f f5d39b c9a776 ffbf5b 3c2810",
       cyberpunk: "100e1a 21192c 745180 f7ebff c1b5d1 72f6ec 302037",
+      epaper: "eae6dc ded9cc 6e6b63 181b1a 57554e 222625 cdc7b8",
+    };
+    const defaultCustom = themeColors.epaper.split(" ");
+    let customColors = [...defaultCustom];
+    const normalizeHex = value => {
+      const clean = String(value || "").trim().replace(/^#/, "");
+      return /^[0-9a-fA-F]{6}$/.test(clean) ? clean.toLowerCase() : null;
     };
     function themeName() {
       const theme = get("preview-theme").value;
       return theme === "phosphor" ? `phosphor-${get("preview-tone").value}` : theme;
+    }
+    function activeThemeColors() {
+      return get("preview-theme").value === "custom" ? customColors.join(" ") : themeColors[themeName()];
     }
     function describeTheme() {
       const theme = get("preview-theme"), tone = get("preview-tone");
@@ -310,7 +332,7 @@
         part(choice.addon && choice.addon === "buzzer"),
         part(choice.addon ? choice.addon === "motor" : choice.motor && choice.motor === "yes")], 4);
       view.setUint16(10, validCapacity(choice.battery) ? Number(choice.battery) : 0, true);
-      const colors = themeColors[themeName()];
+      const colors = activeThemeColors();
       if (colors) {   // seven RGB565 colours; the firmware shades the rest from them
         record[9] = 1;
         colors.split(" ").forEach((hex, i) => {
@@ -334,15 +356,18 @@
     const swatchNames = ["Background", "Panel", "Line", "Text", "Muted", "Accent", "Selected"];
     const pageVars = ["bg", "panel", "line", "ink", "muted", "green", "selected", "soft", "field", "field-line", "selected-ink", "status-bg", "pill-line", "header"];
     const blend = (a, b, part) => "#" + [0, 2, 4].map(i => Math.floor((parseInt(a.slice(i, i + 2), 16) * (255 - part) + parseInt(b.slice(i, i + 2), 16) * part + 127) / 255).toString(16).padStart(2, "0")).join("");
+    const hexLum = h => 0.2126 * parseInt(h.slice(0, 2), 16) + 0.7152 * parseInt(h.slice(2, 4), 16) + 0.0722 * parseInt(h.slice(4, 6), 16);
     function applyPageTheme() {
-      const id = get("board").value, chosen = themeColors[themeName()], watch = optionBoards[id]?.simulator === "watch";
+      const id = get("board").value, chosen = activeThemeColors(), watch = optionBoards[id]?.simulator === "watch";
       const shown = chosen || (watch ? themeColors.apostle : null), style = document.documentElement.style;
       for (const name of pageVars) style.removeProperty("--" + name);
+      style.removeProperty("color-scheme");
       if (shown) {
         const [bg, panel, line, ink, muted, accent, selected] = shown.split(" ");
         const values = [bg, panel, line, ink, muted, accent, selected].map(v => "#" + v)
           .concat(blend(ink, muted, 128), blend(bg, panel, 128), blend(line, muted, 64), "#" + ink, blend(bg, panel, 128), "#" + line, blend(accent, bg, 40));
         pageVars.forEach((name, i) => style.setProperty("--" + name, values[i]));
+        style.colorScheme = hexLum(bg) > 128 ? "light" : "dark";
       }
       for (const target of ["swatches", "flash-swatches"]) get(target).replaceChildren(...(chosen ? chosen.split(" ").map((hex, i) => {
         const item = document.createElement("li"), chip = document.createElement("i"), label = document.createElement("b");
@@ -355,22 +380,73 @@
     }
 
     const previewThemeKey = "signalscout-theme";
+    function saveTheme() {
+      try {
+        localStorage.setItem(previewThemeKey, JSON.stringify({
+          theme: get("preview-theme").value, tone: get("preview-tone").value, custom: customColors.join(" "),
+        }));
+      } catch { /* Still applied for this visit. */ }
+    }
+    function syncCustomInputs() {
+      customColors.forEach((hex, i) => {
+        const picker = get(`custom-color-${i}`), text = get(`custom-hex-${i}`);
+        if (picker) picker.value = "#" + hex;
+        if (text && document.activeElement !== text) text.value = "#" + hex;
+      });
+    }
+    function buildCustomInputs() {
+      const box = get("custom-colors");
+      box.replaceChildren(...swatchNames.map((name, i) => {
+        const item = document.createElement("div"); item.className = "custom-item";
+        const label = document.createElement("label"); label.htmlFor = `custom-hex-${i}`; label.textContent = name;
+        const picker = document.createElement("input"); picker.type = "color"; picker.id = `custom-color-${i}`;
+        picker.value = "#" + customColors[i]; picker.setAttribute("aria-label", `${name} colour picker`);
+        const text = document.createElement("input"); text.type = "text"; text.id = `custom-hex-${i}`;
+        text.value = "#" + customColors[i]; text.maxLength = 7; text.spellcheck = false;
+        text.pattern = "^#?[0-9a-fA-F]{6}$"; text.setAttribute("aria-label", `${name} hex colour`);
+        const commit = hex => {
+          customColors[i] = hex;
+          saveTheme();
+          const board = get("board").value;
+          if (optionBoards[board]) optionsChanged(board); else updateSimulator();
+        };
+        picker.addEventListener("input", () => {
+          const hex = normalizeHex(picker.value);
+          if (!hex) return;
+          text.value = "#" + hex;
+          commit(hex);
+        });
+        text.addEventListener("input", () => {
+          const hex = normalizeHex(text.value);
+          if (!hex) return;
+          picker.value = "#" + hex;
+          commit(hex);
+        });
+        item.append(label, picker, text);
+        return item;
+      }));
+    }
     function syncThemeControls() {
       get("preview-tone-field").hidden = get("preview-theme").value !== "phosphor";
+      get("preview-custom-field").hidden = get("preview-theme").value !== "custom";
     }
     try {
       const saved = JSON.parse(localStorage.getItem(previewThemeKey)) || {};
+      if (typeof saved.custom === "string") {
+        const parts = saved.custom.trim().split(/\s+/).map(normalizeHex);
+        if (parts.length === 7 && parts.every(Boolean)) customColors = parts;
+      }
       for (const [id, value] of [["preview-theme", saved.theme], ["preview-tone", saved.tone]]) {
         const select = get(id);
         if (Array.from(select.options).some(option => option.value === value)) select.value = value;
       }
     } catch { /* Defaults are usable when storage is blocked. */ }
+    buildCustomInputs();
+    syncCustomInputs();
     syncThemeControls();
     for (const id of ["preview-theme", "preview-tone"]) get(id).addEventListener("change", () => {
       syncThemeControls();
-      try {
-        localStorage.setItem(previewThemeKey, JSON.stringify({theme: get("preview-theme").value, tone: get("preview-tone").value}));
-      } catch { /* Still applied for this visit. */ }
+      saveTheme();
       const board = get("board").value;
       if (optionBoards[board]) optionsChanged(board); else updateSimulator();
     });
@@ -391,7 +467,7 @@
       if (validCapacity(choice.battery)) parts.mah = Number(choice.battery);
       get("simulator-frame").contentWindow.postMessage({ scoutConfig: {
         board: board?.simulator, parts, tone: get("preview-tone").value,
-        theme: get("preview-theme").value
+        theme: get("preview-theme").value, custom: customColors.join(" ")
       } }, "*");
     }
     window.addEventListener("message", event => {

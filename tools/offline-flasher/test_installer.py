@@ -115,12 +115,13 @@ def run(site, screenshots=None):
                 glass = simulator.locator('#screen')
                 expect(theme).to_have_value('board')
                 expect(tone).to_be_hidden()
-                for name, background in [('apostle', 'rgb(7, 11, 9)'), ('phosphor', 'rgb(1, 7, 3)'), ('cyberpunk', 'rgb(16, 14, 26)')]:
+                for name, background in [('apostle', 'rgb(7, 11, 9)'), ('phosphor', 'rgb(1, 7, 3)'), ('cyberpunk', 'rgb(16, 14, 26)'), ('epaper', 'rgb(234, 230, 220)')]:
                     theme.select_option(name)
                     if name == 'phosphor':
                         expect(tone).to_be_visible()
                     else:
                         expect(tone).to_be_hidden()
+                    expect(page.locator('#preview-custom-field')).to_be_hidden()
                     page.locator('#tab-simulator').click()
                     expect(glass).to_have_attribute('data-theme', name)
                     expect(glass).to_have_css('background-color', background)
@@ -128,6 +129,17 @@ def run(site, screenshots=None):
                     expect(page.locator('html')).to_have_css('background-color', background)
                     page.locator('#tab-configurator').click()
                     expect(page.locator('#swatches li')).to_have_count(7)
+                # Custom theme: typing hex colours live-updates the page and simulator preview.
+                theme.select_option('custom')
+                expect(page.locator('#preview-custom-field')).to_be_visible()
+                page.locator('#custom-hex-0').fill('#123456')
+                page.locator('#custom-hex-5').fill('abcdef')
+                expect(page.locator('html')).to_have_css('background-color', 'rgb(18, 52, 86)')
+                expect(page.locator('#swatches li')).to_have_count(7)
+                page.locator('#tab-simulator').click()
+                expect(glass).to_have_attribute('data-theme', 'custom')
+                expect(glass).to_have_css('background-color', 'rgb(18, 52, 86)')
+                page.locator('#tab-configurator').click()
                 theme.select_option('phosphor')
                 for color, background in [('white', 'rgb(5, 6, 6)'), ('green', 'rgb(1, 7, 3)'), ('amber', 'rgb(10, 7, 2)')]:
                     tone.select_option(color)
@@ -232,11 +244,16 @@ def run(site, screenshots=None):
                 # The chosen theme reaches the board in the same record (seven colours); "Board default" sends none.
                 for theme, tone, colors in (('phosphor', 'amber', '0a0702 151005 5e451f f5d39b c9a776 ffbf5b 3c2810'),
                                             ('cyberpunk', None, '100e1a 21192c 745180 f7ebff c1b5d1 72f6ec 302037'),
+                                            ('epaper', None, 'eae6dc ded9cc 6e6b63 181b1a 57554e 222625 cdc7b8'),
+                                            ('custom', None, '112233 223344 334455 ffeecc ccbb99 44aaee 552211'),
                                             ('board', None, None)):
                     page.locator('#board').select_option('waveshare-c5-touch169')
                     page.locator('#tab-configurator').click()
                     page.locator('#preview-theme').select_option(theme)
                     if tone: page.locator('#preview-tone').select_option(tone)
+                    if theme == 'custom':
+                        for i, hx in enumerate(colors.split()):
+                            page.locator(f'#custom-hex-{i}').fill('#' + hx)
                     page.locator('#tab-flasher').click()
                     expect(page.locator('#connect')).to_be_enabled(timeout=20000)
                     page.evaluate("window.__mockFlash='16MB'")
